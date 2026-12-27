@@ -219,7 +219,11 @@ export class Dyno {
     // and the effects passes in it), plus what the busy ride adds. Without a rehearsal, allow a
     // third more than the landing. (The landing runs at the display's refresh when it can, so on a
     // fast machine this errs slow by up to a frame's slack: fine for a warning.)
-    const frameMs = !live ? 0 : reh ? live.medianMs + reh.extraMs + reh.cpuMs : live.medianMs * 1.35;
+    // But a card that keeps up with the display is loafing, its clocks turned down, and the off-screen draws
+    // then look far slower than the ride really is (one that rode at a steady 60 was told 39). Unless they
+    // were dreadful, such a machine is given the benefit of the doubt, and the governor watches the ride.
+    const held = !!live && live.medianMs < 17.6, added = live ? live.medianMs + (reh ? reh.extraMs + reh.cpuMs : live.medianMs * 0.35) : 0;
+    const frameMs = held && (!reh || reh.rideMs + reh.cpuMs < 45) ? Math.min(added, 20) : added;
     const fps = frameMs ? 1000 / frameMs : 0;
     const advice: string[] = [];
     let level: DynoLevel = 'ok';

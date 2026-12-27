@@ -299,13 +299,11 @@ class App {
       gate.classList.remove('hidden');
       $('#gate-ok').onclick = () => gate.classList.add('hidden');
     }
-    // A slow machine starts at a lower resolution; the frame rate lifts it again if it can. Running
-    // light also tones the detail down (fewer particles; render/quality.ts), and the governor in
-    // World.adaptQuality only climbs back part of the way.
-    if (r.level === 'slow' && this.world.pixelRatio > 0.75) { this.world.pixelRatio = 0.75; this.world.renderer.setPixelRatio(0.75); }
-    if (r.light && !params.has('detail')) {
-      setQualityLevel(r.level === 'slow' || r.level === 'none' ? 1 : 2);
-      this.world.detailCap = 2;
+    // The rehearsal says what this machine can carry: aim for 60 or for 30, and set out with the detail
+    // that fits. The governor (World.adaptQuality) trims from there.
+    if (!params.has('detail')) {
+      this.world.setOut(r.estimate.fps);
+      if (r.light) this.world.detailCap = 2;
     }
   }
 
@@ -326,7 +324,7 @@ class App {
     const sign = door.querySelector('.sign');
     if (sign) sign.textContent = mint ? 'Back to the fields' : 'Minterator';
     this.world = new World(pack);
-    if (prev) this.world.detailCap = prev.detailCap;
+    if (prev) { this.world.detailCap = prev.detailCap; this.world.aim = prev.aim; }
     await this.world.init(this.canvas, params.has('webgl'), prev?.renderer);
     this.world.fxEnabled = params.get('fx') !== 'off';
     const locked = this.fx?.locked ?? (FX_LOOKS.includes(params.get('fx') as FxLook) ? params.get('fx') as FxLook : null);

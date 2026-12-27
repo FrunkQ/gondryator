@@ -10,6 +10,7 @@
 // song can send the edge of the sunlight sweeping in (`sunEdges`).
 
 import * as THREE from 'three/webgpu';
+import { QUALITY } from './quality';
 import {
   Fn, uniform, uv, vec2, vec3, vec4, float, mix, max, min, abs, exp, pow, dot, sin, cos, atan, asin, sqrt, normalize, length, fract,
   smoothstep, clamp, step, normalWorldGeometry, cameraViewMatrix, positionWorld, positionLocal, cameraPosition, texture, texture3D, Loop, output, interleavedGradientNoise, screenCoordinate, mx_noise_float,
@@ -122,7 +123,8 @@ export const sunReaching = Fn(([p]) => {
 export const sunlightNode = () => AIR.sun.mul(sunReaching(positionWorld));
 
 // ------------------------------------------------------------------ clouds
-const STRIPS = 64;
+/** The painting is done in tiles: this many across, and up. */
+const STRIPS = 64, BANDS = 4, TILES = STRIPS * BANDS;
 const BASE = 1200, TOP = 2150;
 
 /** Tiling 3D noise for the clouds: r billows (inverted Worley over Perlin), g finer billows. */
@@ -184,6 +186,7 @@ export class Sky {
   private bakedDir = new THREE.Vector3(0, -1, 0);
   private bakeSun = uniform(new THREE.Vector3(0, 1, 0));
   private x0 = uniform(0);
+  private y0 = uniform(0);
   private quad: THREE.QuadMesh;
   /** 0..1, how much of the sky has cloud in it (a pack's haze sets it). */
   readonly amount = uniform(0.5);
@@ -259,7 +262,7 @@ export class Sky {
     paint.toneMapped = false;
     paint.fragmentNode = Fn(() => {
       const az = this.x0.add(uv().x.div(STRIPS)).sub(0.5).mul(2 * Math.PI);
-      const el = pow(uv().y, 1.6).mul(Math.PI / 2);
+      const el = pow(this.y0.add(uv().y.div(BANDS)), 1.6).mul(Math.PI / 2);
       const d = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el)).negate()).toVar();
       const up = d.y.max(0.02);
       const t0 = float(BASE).div(up), t1 = float(TOP).div(up), ds = t1.sub(t0).min(14000).div(steps).toVar();
@@ -310,22 +313,25 @@ export class Sky {
       this.bakeSun.value.copy(this.wanted);
       this.bakedDir.copy(this.wanted);
     }
-    // A strip a frame; after a seek (or at the very start) in eight frames, so the sky is never stale.
-    const rt = this.pans[1 - this.front], n = this.jump ? 8 : 1;
+    // Four tiles a frame, or one on a machine with less to spare; after a seek (or at the very start) many,
+    // so the sky is never stale for long.
+    const rt = this.pans[1 - this.front], n = QUALITY.level >= 3 ? (this.jump ? 32 : 4) : this.jump ? 8 : 1;
     render(() => {
       const auto = renderer.autoClear;
       renderer.autoClear = false;
       renderer.setRenderTarget(rt);
-      for (let i = 0; i < n && this.strip < STRIPS; i++, this.strip++) {
-        rt.viewport.set(this.strip * this.w / STRIPS, 0, this.w / STRIPS, this.h);
+      for (let i = 0; i < n && this.strip < TILES; i++, this.strip++) {
+        const col = Math.floor(this.strip / BANDS), row = this.strip % BANDS;
+        rt.viewport.set(col * this.w / STRIPS, row * this.h / BANDS, this.w / STRIPS, this.h / BANDS);
         rt.scissor.copy(rt.viewport); rt.scissorTest = true;
-        this.x0.value = this.strip / STRIPS;
+        this.x0.value = col / STRIPS;
+        this.y0.value = row / BANDS;
         this.quad.render(renderer);
       }
       renderer.setRenderTarget(null);
       renderer.autoClear = auto;
     });
-    if (this.strip >= STRIPS) {
+    if (this.strip >= TILES) {
       this.strip = -1;
       this.front = 1 - this.front;
       if (this.jump) this.fade.value = this.front;

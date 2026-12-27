@@ -1218,13 +1218,22 @@ export class World {
    * the same steps back up in reverse, detail before sharpness, no further than `detailCap`.
    */
   adaptQuality(fps: number, dt: number) {
-    if (fps < 45) { this.slowFor += dt; this.fastFor = 0; } else if (fps > 58) { this.fastFor += dt; this.slowFor = 0; } else { this.slowFor = this.fastFor = 0; }
+    // Too slow is three quarters of the aim (45 of 60, or 27 of 30); room to spare is a full 60, or 44 when
+    // aiming for 30. In between, leave well alone: a picture that keeps changing is worse than either.
+    const slow = this.aim === 60 ? 45 : 27, fast = this.aim === 60 ? 58 : 44;
+    if (fps < slow) { this.slowFor += dt; this.fastFor = 0; } else if (fps > fast) { this.fastFor += dt; this.slowFor = 0; } else { this.slowFor = this.fastFor = 0; }
+    this.sinceRaise += dt;
     // The stage (the Minterator) is one big shader over the whole sky: soft patterns that need
     // no more than one pixel per CSS pixel, so it never goes above 1.
-    const max = Math.min(window.devicePixelRatio, this.mode === 'stage' ? 1 : 1.5);
+    const max = Math.min(window.devicePixelRatio, this.mode === 'stage' ? 1 : 1.5, this.ratioCap);
     let next = this.pixelRatio;
     if (this.slowFor > 1.5) {
       this.slowFor = 0;
+      // What was just turned up was too much for this machine: not again on this ride.
+      if (this.sinceRaise < 12) { if (this.raised === 'detail') this.detailCap = Math.max(0, QUALITY.level - 1); else if (this.raised === 'pixels') this.ratioCap = Math.max(0.5, this.pixelRatio - 0.1); }
+      this.raised = null;
+      // Trimmed this far and still not near 60: an average machine. Hold 30 instead, and look better for it.
+      if (this.aim === 60 && this.pixelRatio <= 0.75 && QUALITY.level <= 1) { this.aim = 30; perf.mark('aiming for 30 fps'); return; }
       if (this.pixelRatio > 0.75) next = Math.max(0.75, this.pixelRatio - 0.15);
       else if (QUALITY.level > 0) { setQualityLevel(QUALITY.level - 1); perf.mark(`detail → ${QUALITY.level}`); }
       else next = Math.max(0.5, this.pixelRatio - 0.1);
@@ -1232,11 +1241,30 @@ export class World {
     if (next > max) next = max;
     if (this.fastFor > 6) {
       this.fastFor = 0;
-      if (this.pixelRatio < 0.75) next = Math.min(0.75, this.pixelRatio + 0.1);
-      else if (QUALITY.level < this.detailCap) { setQualityLevel(QUALITY.level + 1); perf.mark(`detail → ${QUALITY.level}`); }
-      else next = Math.min(max, this.pixelRatio + 0.1);
+      const raise = (what: 'detail' | 'pixels') => { this.raised = what; this.sinceRaise = 0; };
+      if (this.pixelRatio < 0.75) { next = Math.min(0.75, max, this.pixelRatio + 0.1); raise('pixels'); }
+      else if (QUALITY.level < this.detailCap) { setQualityLevel(QUALITY.level + 1); raise('detail'); perf.mark(`detail → ${QUALITY.level}`); }
+      else if (this.pixelRatio < max) { next = Math.min(max, this.pixelRatio + 0.1); raise('pixels'); }
     }
     if (next !== this.pixelRatio) { this.pixelRatio = next; this.renderer.setPixelRatio(next); }
+  }
+  /** Frames a second to hold: 60 on a machine that can, 30 (and prettier for it) on an average one. */
+  aim: 60 | 30 = 60;
+  private ratioCap = 9;
+  private raised: 'detail' | 'pixels' | null = null;
+  private sinceRaise = 1e9;
+  /**
+   * Set out as this machine should: from the station's rehearsal of the ride's busiest moment
+   * (`fps`, at full detail and the present resolution).
+   */
+  setOut(fps: number) {
+    if (!fps) return;
+    this.aim = fps >= 46 ? 60 : 30;
+    if (fps >= 46) return;
+    setQualityLevel(fps >= 36 ? 2 : fps >= 24 ? 1 : 0);
+    // (Never more pixels than one to the point here, and three quarters if it would crawl.)
+    const px = Math.min(this.pixelRatio, fps >= 30 ? 1 : 0.75);
+    if (px !== this.pixelRatio) { this.pixelRatio = px; this.renderer.setPixelRatio(px); }
   }
   /** The most detail the governor will climb back to (lower on a light machine). */
   detailCap = 3;
