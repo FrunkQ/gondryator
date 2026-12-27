@@ -611,6 +611,8 @@ class App {
         ? new Visualiser(this.pack, s, this.world.camera)
         : new Spawner(this.pack, this.rig, s, this.world.camera, undefined, pools);
     this.world.scene.add(this.driver.group);
+    const ride = this.driver;
+    this.world.poles = ride instanceof Spawner ? () => ride.poles() : null;
     // Star Guitar has a second window: invented worlds across the aisle, on the same beat.
     if (this.other && this.pack.rig.lookYaw && !params.has('noother')) {
       this.other.reset(-1e9);

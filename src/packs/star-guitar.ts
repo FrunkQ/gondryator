@@ -47,7 +47,7 @@ export const STAR_GUITAR: Pack = {
       tints: { industrial: ['#ffffff', '#dfe3e0', '#f2e6dc'], town: ['#ffffff', '#ffe4c8', '#ffd9cc', '#f7f0d8'], country: ['#ffffff', '#ffeccc'] } },
     { id: 'row', depth: 62, depthJitter: 2, scale: 0.8, scaleByVel: 0.1, pitchCenter: 64, heightPerSemitone: 0.06,
       crowd: { gap: 7, scale: 0.8, models: { industrial: ['tree'], town: ['plane-tree'], country: ['cypress', 'tree'] } },
-      models: { industrial: ['factory-block', 'town-block'], town: ['town-block'], country: ['tree-line', 'cypress-row', 'tree-line'] },
+      models: { industrial: ['factory-block', 'town-block', 'factory-block-low', 'town-block-gable'], town: ['town-block', 'town-block-gable', 'town-block-mansard'], country: ['tree-line', 'cypress-row', 'tree-line'] },
       tints: { industrial: ['#ffffff', '#e6e2da'], town: ['#ffffff', '#ffe0c0', '#ffd0c0', '#fff2c8', '#e8f0ff'], country: ['#ffffff', '#fff0d0'] } },
     { id: 'far', depth: 170, depthJitter: 30, scale: 0.85, scaleByVel: 0.3,
       models: { industrial: ['cooling-tower', 'silo', 'chimney', 'pylon', 'water-tower'], town: ['church-tower', 'water-tower', 'silo', 'pylon'], country: ['hill', 'church-tower', 'water-tower'] },
@@ -65,8 +65,9 @@ export const STAR_GUITAR: Pack = {
   ambient: [
     { depthMin: 12, depthMax: 120, density: { industrial: 1.3, town: 1.7, country: 3 },
       models: { industrial: ['tree', 'bush', 'birch-clump', 'bush'], town: ['plane-tree', 'tree', 'bush', 'birch-clump'], country: ['tree', 'cypress', 'bush', 'plane-tree', 'tree-clump'] }, scale: [0.8, 1.3] },
-    { depthMin: 600, depthMax: 900, density: { industrial: 0.35, town: 0.35, country: 0.5 },
-      models: { industrial: ['far-hill'], town: ['far-hill'], country: ['far-hill'] }, scale: [0.7, 1.4] },
+    // Hedgerow trees and copses across the middle distance, so the fields run back in belts.
+    { depthMin: 95, depthMax: 165, density: { industrial: 1.6, town: 1.4, country: 2.4 },
+      models: { industrial: ['tree-line', 'tree-clump'], town: ['tree-line', 'plane-tree'], country: ['tree-line', 'tree-line', 'tree-clump'] }, scale: [0.8, 1.5] },
   ],
   // Held and sliding notes: the melody as a mountain ridge on the horizon, the bass as low hills.
   ridges: [
@@ -89,13 +90,15 @@ export const STAR_GUITAR: Pack = {
   ],
   themeCycle: ['industrial', 'town', 'country'],
   themeBySection: { breakdown: 'country', intro: 'industrial' },
-  haze: 0.6,
+  clouds: 0.5,
+  // Low sun behind the train at both ends of the song: long shadows, light through the leaves, haze
+  // that glows. Round to our side of the line in the middle, so the houses stand in full sun.
   light: [
-    { at: 0.0, sky: '#9fb6cf', horizon: '#ecdccb', sun: '#ffdcb8', sunIntensity: 2.0, sunElevation: 14, fog: 0.0016 },
-    { at: 0.3, sky: '#8fb2d6', horizon: '#dfe4e6', sun: '#fff4e2', sunIntensity: 2.2, sunElevation: 35 },
-    { at: 0.6, sky: '#86aed8', horizon: '#e2e2d8', sun: '#fff2d8', sunIntensity: 2.3, sunElevation: 48, fog: 0.0012 },
-    { at: 0.85, sky: '#8a9fc0', horizon: '#f0c99a', sun: '#ffc88a', sunIntensity: 1.8, sunElevation: 15 },
-    { at: 1.0, sky: '#6f7fa8', horizon: '#f3a774', sun: '#ff9e60', sunIntensity: 1.3, sunElevation: 4, fog: 0.0018 },
+    { at: 0.0, sky: '#4f7fb8', horizon: '#dcbfa2', sun: '#ffcf9a', sunIntensity: 3.6, sunElevation: 13, sunAzimuth: -70, fog: 0.0019 },
+    { at: 0.3, sky: '#3f78bd', horizon: '#bccbd6', sun: '#fff0da', sunIntensity: 4.3, sunElevation: 32, sunAzimuth: -112, fog: 0.0011 },
+    { at: 0.6, sky: '#3b74bb', horizon: '#b9cad8', sun: '#fff2e0', sunIntensity: 4.4, sunElevation: 42, sunAzimuth: -124, fog: 0.001 },
+    { at: 0.85, sky: '#4a71a8', horizon: '#dfb98f', sun: '#ffc07a', sunIntensity: 3.7, sunElevation: 15, sunAzimuth: -78, fog: 0.0017 },
+    { at: 1.0, sky: '#46598c', horizon: '#e39a6a', sun: '#ff9450', sunIntensity: 3.0, sunElevation: 5, sunAzimuth: -64, fog: 0.0022 },
   ],
   title: { template: 'station-board' },
   // The main window stays photographic, like the original; the looks bloom as you turn round to the

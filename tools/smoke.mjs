@@ -1,12 +1,12 @@
 // Smoke test from a fresh clone: checks what you need, builds, then plays the generated demo song
 // on the train and in the Minterator in a headless browser, and fails on any error.
 //   npm run smoke            (after npm install)
-//   npm run smoke -- --quick (the train only)   npm run smoke -- --timeout 600 (seconds per ride)
+//   npm run smoke -- --quick (the train only)   npm run smoke -- --all (every ride)   npm run smoke -- --timeout 600 (seconds per ride)
 // Exit codes: 0 fine, 1 the project is broken, 2 something is missing on this machine (not the
 // project's fault: install it and run again), 3 inconclusive: it timed out without errors (software
 // rendering can be very slow on some machines). This is a check for contributors and CI; for a
 // first look at the app, `npm run dev` and the ?demo URL is all you need.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const argv = process.argv.slice(2);
@@ -43,14 +43,22 @@ step('Building (npm run build)');
 const build = spawnSync('npm', ['run', 'build'], { stdio: 'inherit', shell: process.platform === 'win32' });
 if (build.status !== 0) fail('the build failed (see the TypeScript or Vite errors above).');
 
-// 3. Play the generated demo song.
+// 3. Play the generated demo song, on each ride at once (they don't depend on each other). --all adds the other rides.
 const rides = quick ? [['train', '']] : [['train', ''], ['Minterator', 'pack=minterator']];
-for (const [name, q] of rides) {
-  step(`Playing the generated demo on the ${name} (software rendering: this can take a few minutes; giving up after ${perRide} s)`);
-  const r = spawnSync(process.execPath, ['tools/e2e.mjs', '--webgl', '--virtual', '--nodebug', '--strict', '--w', '320', '--h', '180',
-    '--shots', '1.5', '--progress', '--timeout', String(perRide), '--out', `.smoke/${name.replace(/\W+/g, '-')}`, '--query', `${q}&nodeep&nowarm&quick&start=0`], { stdio: 'inherit', env: { ...process.env, CHROME: chrome } });
-  if (r.status === 2) env('the headless check could not start (see above).');
-  if (r.status === 3) { console.error(`\n? Inconclusive: the ${name} was still going after ${perRide} s, with no errors. This machine renders slowly without a GPU in headless mode; try --timeout 900, or just check it by eye with npm run dev and the ?demo URL.`); process.exit(3); }
-  if (r.status !== 0) fail(`the ${name} hit errors or never started (see above). Screenshots are in .smoke/.`);
-}
+if (argv.includes('--all')) rides.push(['ghost train', 'pack=halloween'], ['starship', 'pack=starship']);
+step(`Playing the generated demo on the ${rides.map(r => r[0]).join(' and the ')} (software rendering: this can take a few minutes; giving up after ${perRide} s)`);
+const results = await Promise.all(rides.map(([name, q]) => new Promise(done => {
+  const p = spawn(process.execPath, ['tools/e2e.mjs', '--webgl', '--virtual', '--nodebug', '--strict', '--w', '320', '--h', '180',
+    '--shots', '1.5', '--progress', '--timeout', String(perRide), '--out', `.smoke/${name.replace(/\W+/g, '-')}`, '--query', `${q}&nodeep&nowarm&quick&start=0`], { env: { ...process.env, CHROME: chrome } });
+  for (const [from, to] of [[p.stdout, console.log], [p.stderr, console.error]]) {
+    let rest = '';
+    from.on('data', d => { const lines = (rest + d).split(/\r?\n/); rest = lines.pop(); for (const l of lines) if (l.trim()) to(`[${name}] ${l}`); });
+    from.on('end', () => { if (rest.trim()) to(`[${name}] ${rest}`); });
+  }
+  p.on('close', status => done({ name, status }));
+})));
+if (results.some(r => r.status === 2)) env('the headless check could not start (see above).');
+const bad = results.filter(r => r.status !== 0 && r.status !== 3).map(r => r.name), slow = results.filter(r => r.status === 3).map(r => r.name);
+if (bad.length) fail(`the ${bad.join(' and the ')} hit errors or never started (see above). Screenshots are in .smoke/.`);
+if (slow.length) { console.error(`\n? Inconclusive: the ${slow.join(' and the ')} was still going after ${perRide} s, with no errors. This machine renders slowly without a GPU in headless mode; try --timeout 900, or just check it by eye with npm run dev and the ?demo URL.`); process.exit(3); }
 console.log('\n✓ All good: it builds, and the demo plays without errors. Run "npm run dev" and open the printed URL to ride it yourself.');

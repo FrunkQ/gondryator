@@ -480,6 +480,13 @@ export class Analyzer {
     return { best, score };
   }
 
+  /** How many of these beats have a kick or a snare on them. */
+  private drumBeats(from: number, to: number) {
+    let n = 0;
+    for (let i = Math.max(0, from); i < to; i++) if (this.onsets.some(o => (o.kind === 'kick' || o.kind === 'snare') && Math.abs(o.frame - this.beatFrames[i]) <= 3)) n++;
+    return n;
+  }
+
   /** Chroma distance between the beat before f and the beat starting at f.
    * Chords and bass lines tend to change on downbeats. */
   private harmonicChange(prevBeat: number, f: number) {
@@ -618,7 +625,9 @@ export class Analyzer {
       if (this.bars.length > 0) {
         const { best, score } = this.bestPhase(sb - 8, Math.min(stable, sb + 8));
         const cur = sb % 4;
-        if (best !== cur && score[best] > 1.25 * score[cur] + 0.2) this.phaseVotes++;
+        // Without drums there is nothing firm to move the bar line for: hold it, so the drums come back on the one.
+        if (this.drumBeats(sb - 8, Math.min(stable, sb + 8)) < 5) this.phaseVotes = 0;
+        else if (best !== cur && score[best] > 1.25 * score[cur] + 0.2) this.phaseVotes++;
         else this.phaseVotes = 0;
         if (this.phaseVotes >= 2) {
           len = (((best - cur) % 4) + 4) % 4 || 4;

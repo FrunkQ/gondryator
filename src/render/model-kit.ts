@@ -89,22 +89,6 @@ export function lathe(points: [number, number][], color: number, seg = 16): Part
   return colorize(g, color, 0.8);
 }
 
-/** One Italian cypress at x, about 10 m tall at scale 1: a leafy flame, not a cone. */
-export function cypress(x: number, scale: number, color: number, seed: number): Part[] {
-  const H = 10 * scale, R = 1.15 * scale;
-  const flame = lathe([[0, 0.4], [R * 0.75, 0.9], [R, H * 0.28], [R * 0.92, H * 0.55], [R * 0.62, H * 0.8], [R * 0.25, H * 0.95], [0, H]], color, 9);
-  flame.translate(x, 0, 0);
-  // A few tufts break up the outline.
-  let k = seed * 7919 + 13;
-  const rnd = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
-  const tufts: Part[] = [];
-  for (let i = 0; i < 5; i++) {
-    const y = H * (0.2 + rnd() * 0.6), r = R * (0.9 - (y / H) * 0.6), a = rnd() * Math.PI * 2;
-    tufts.push(sphere(R * 0.45, x + Math.cos(a) * r * 0.7, y, Math.sin(a) * r * 0.7, color, 1, 1.6, 1, 6));
-  }
-  return [...T(SURF.foliage, flame, ...tufts), cyl(0.18 * scale, 0.22 * scale, 0.6, x, 0.3, 0, 0x4a3828, 6)];
-}
-
 export function merge(parts: Part[]): THREE.BufferGeometry {
   // ExtrudeGeometry/Lathe are non-indexed or indexed inconsistently; normalise.
   const norm = parts.map(p => {
@@ -113,35 +97,37 @@ export function merge(parts: Part[]): THREE.BufferGeometry {
     if (!q.getAttribute('normal')) q.computeVertexNormals();
     return q;
   });
-  const g = mergeGeometries(norm, false)!;
+  // Leaf sprays go last, shuffled, so that drawing only the first so many thins every clump evenly.
+  const sprays = norm.filter(q => q.userData.spray), solid = norm.filter(q => !q.userData.spray);
+  if (sprays.length) {
+    const all = mergeGeometries(sprays, false)!, n = all.getAttribute('position').count / 6, order = Array.from({ length: n }, (_, k) => k);
+    let s = 77;
+    for (let k = n - 1; k > 0; k--) { s = (s * 48271) % 2147483647; const j = s % (k + 1); [order[k], order[j]] = [order[j], order[k]]; }
+    for (const a of Object.values(all.attributes) as THREE.BufferAttribute[]) {
+      const w = a.itemSize * 6, src = a.array.slice() as Float32Array;
+      order.forEach((from, to) => a.array.set(src.subarray(from * w, from * w + w), to * w));
+    }
+    solid.push(all);
+  }
+  const g = mergeGeometries(solid, false)!;
+  g.userData = { sprays: sprays.reduce((n, q) => n + q.getAttribute('position').count, 0) };
   g.computeBoundingBox();
   g.computeBoundingSphere();
   return g;
 }
 
-/** Windows as thin dark panels on the +z face of a block. */
-export function windowsOnFace(w: number, h: number, zFace: number, rows: number, cols: number, y0: number, color = 0x2c3540): Part[] {
+/** Windows on the +z face of a block: a pale frame with a glazing bar, dark glass set in it, a sill. */
+export function windowsOnFace(w: number, h: number, zFace: number, rows: number, cols: number, y0: number, color = 0x2c3540, frame = 0xd9d5cb): Part[] {
   const out: Part[] = [];
   const cw = w / cols, rh = (h - y0) / rows;
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    out.push(T1(SURF.glass, box(cw * 0.5, rh * 0.45, 0.08, -w / 2 + cw * (c + 0.5), y0 + rh * (r + 0.5), zFace + 0.04, color)));
+    const ww = cw * 0.5, wh = rh * 0.48, x = -w / 2 + cw * (c + 0.5), y = y0 + rh * (r + 0.5);
+    out.push(T1(SURF.paint, box(ww + 0.16, wh + 0.16, 0.05, x, y, zFace + 0.025, frame)));
+    out.push(T1(SURF.glass, box(ww, wh, 0.04, x, y, zFace + 0.035, color)));
+    out.push(T1(SURF.paint, box(0.05, wh, 0.03, x, y, zFace + 0.05, frame)), T1(SURF.paint, box(ww, 0.045, 0.03, x, y + wh * 0.14, zFace + 0.05, frame)));
+    out.push(T1(SURF.concrete, box(ww + 0.34, 0.1, 0.18, x, y - wh / 2 - 0.12, zFace + 0.09, 0xb9b3a6)));
   }
   return out;
-}
-
-/** A leafy crown: overlapping blobs of different sizes around a centre, darker underneath. */
-export function canopy(x: number, y: number, z: number, r: number, color: number, seed: number, flat = 0.85): Part[] {
-  let k = seed * 9301 + 49297;
-  const rnd = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
-  const out: Part[] = [sphere(r * 0.8, x, y, z, color, 1, flat, 1, 9)];
-  const c = new THREE.Color(color);
-  for (let i = 0; i < 7; i++) {
-    const a = rnd() * Math.PI * 2, e = (rnd() - 0.3) * 0.9;
-    const d = r * (0.45 + rnd() * 0.35);
-    const shade = c.clone().multiplyScalar(0.8 + rnd() * 0.35 + (e > 0 ? 0.1 : -0.1));
-    out.push(sphere(r * (0.4 + rnd() * 0.25), x + Math.cos(a) * d, y + e * r * 0.7, z + Math.sin(a) * d, shade.getHex(), 1, flat, 1, 7));
-  }
-  return T(SURF.foliage, ...out);
 }
 
 /** A lumpy rock: an icosphere with its vertices pushed in and out (deterministic). */

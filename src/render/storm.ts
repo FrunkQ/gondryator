@@ -84,36 +84,42 @@ export class Storm {
   /** Every object the storm may show later (for shader warm-up). */
   get hidden(): THREE.Object3D[] { return [...this.bolts, ...(this.rain ? [this.rain] : [])]; }
 
-  /** How hard a strike at t lights things at time s (a flicker: flash, dip, flash, fade). */
+  /** How hard a strike at t lights things at time s: one flash that swells and dies away. Never a flicker
+   * (three bright flashes a second over a whole window can harm some people). */
   private static shape(d: number) {
-    if (d < 0 || d > 1.1) return 0;
-    if (d < 0.07) return 1;
-    if (d < 0.13) return 0.25;
-    if (d < 0.22) return 0.85;
-    return 0.85 * Math.exp(-(d - 0.22) * 7);
+    if (d < -0.05 || d > 1.1) return 0;
+    if (d < 0) return 1 + d / 0.05;
+    return Math.exp(-d * 4.5);
   }
 
+  private static readonly APART = 1.2;  // seconds between strikes, at the least
   /** The strikes that may still be lighting the sky at s: [time, strength, seed]. */
   private strikes(s: number, sc: Score): [number, number, number][] {
     const out: [number, number, number][] = [];
     const chance = this.pack.storm?.lightning ?? 0;
     if (!chance) return out;
-    const from = s - 1.1;
-    for (const sec of sc.sections) if (sec.t > from && sec.t <= s && sec.t > 0.5) out.push([sec.t, 1, Math.round(sec.t * 100)]);
-    for (const m of sc.moments ?? []) if ((m.kind === 'drop' || m.kind === 'lift') && m.t > from && m.t <= s) out.push([m.t, 1, Math.round(m.t * 100) + 1], [m.t + 0.35, 0.8, Math.round(m.t * 100) + 2]);
-    for (const c of sc.sounds ?? []) if (c.kind === 'impact' && c.t > from && c.t <= s) out.push([c.t, 0.9, Math.round(c.t * 100) + 3]);
+    // Looked at well before and after, so that which strike gives way to which doesn't change as it plays.
+    const from = s - 8;
+    const till = Math.min(s + 8, sc.frontierSec);
+    for (const sec of sc.sections) if (sec.t > from && sec.t <= till && sec.t > 0.5) out.push([sec.t, 1, Math.round(sec.t * 100)]);
+    for (const m of sc.moments ?? []) if ((m.kind === 'drop' || m.kind === 'lift') && m.t > from && m.t <= till) out.push([m.t, 1, Math.round(m.t * 100) + 1]);
+    for (const c of sc.sounds ?? []) if (c.kind === 'impact' && c.t > from && c.t <= till) out.push([c.t, 0.9, Math.round(c.t * 100) + 3]);
     // The big snares, a few of them, more in loud parts.
     const E = sc.events;
     let lo = 0, hi = E.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (E[m].t < from) lo = m + 1; else hi = m; }
-    for (let i = lo; i < E.length && E[i].t <= s; i++) {
+    for (let i = lo; i < E.length && E[i].t <= till; i++) {
       const e = E[i];
       if (e.kind !== 'snare' || e.vel < 0.7) continue;
       const energy = sectionAt(sc, e.t).section?.energy ?? 0.5;
       const seed = Math.round(e.t * 100) + 5;
       if (hash(seed) < chance * (0.08 + 0.35 * energy)) out.push([e.t, 0.7, seed]);
     }
-    return out;
+    // The big ones first; anything too close to one already striking is left out.
+    out.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const kept: typeof out = [];
+    for (const x of out) if (kept.every(k => Math.abs(k[0] - x[0]) >= Storm.APART)) kept.push(x);
+    return kept.filter(k => k[0] > s - 1.1 && k[0] <= s + 0.05);
   }
 
   update(s: number, dt: number, sc: Score | null, running: boolean, trainPos: THREE.Vector3, speed: number) {

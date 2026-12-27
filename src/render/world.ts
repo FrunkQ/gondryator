@@ -10,9 +10,13 @@ import type { Score } from '../score/types';
 import type { Pack } from '../packs/types';
 import type { CameraRig } from './rig';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
+import { Meadow } from './meadow';
+import { Wires } from './wires';
+import { Horizon } from './horizon';
+import { buildCarriage, type Carriage } from './carriage';
+import { Sky, AIR, hazeNode, sunlightNode } from './sky';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { makeGroundMaterial, makeWindowGlassMaterial, makeGrassMaterial, makeShipSkyMaterial, makeCanopyMaterial, makeConsoleMaterial, U as SU } from './shaders';
+import { makeGroundMaterial, makeShipSkyMaterial, makeCanopyMaterial, makeConsoleMaterial, U as SU } from './shaders';
 import { makePipeline, FX_UNIFORMS } from './fx';
 import { FLAGS } from './flags';
 import { perf } from '../ui/frames';
@@ -23,6 +27,7 @@ const TILE = 300;
 const tmpPos = new THREE.Vector3();
 const tmpQuat = new THREE.Quaternion();
 const ZAX = new THREE.Vector3(0, 0, 1);
+const GRASSY = new THREE.Color(0.16, 0.18, 0.07);
 const FLASH = new THREE.Color(0xd8d0ff);
 
 export class World {
@@ -37,8 +42,8 @@ export class World {
   private skyColors!: THREE.BufferAttribute;
   private sunDisc!: THREE.Mesh;
   /** Physical sky (Rayleigh/Mie scattering with clouds) for outdoor packs. */
-  private phys: SkyMesh | null = null;
-  private envSky: SkyMesh | null = null;
+  /** The real sky (render/sky.ts), on rides through the open air by day. */
+  private phys: Sky | null = null;
   private envScene = new THREE.Scene();
   private pmrem: THREE.PMREMGenerator | null = null;
   private envRT: THREE.RenderTarget | null = null;
@@ -52,8 +57,6 @@ export class World {
   private fog = new THREE.FogExp2(0xdddddd, 0.0015);
   private tiles: { mesh: THREE.Mesh; index: number }[] = [];
   private groundMats = new Map<string, THREE.Material>();
-  private ballast!: THREE.Mesh;
-  private ballastTex!: THREE.Texture;
   private followers: THREE.Object3D[] = [];
   private lastLightU = -1;
   readonly stations = new THREE.Group();
@@ -103,20 +106,19 @@ export class World {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.04;
     if (this.mode === 'train' && FLAGS.physSky && !this.ship && !this.cart) {
-      this.phys = new SkyMesh();
-      this.phys.scale.setScalar(6000);
-      this.phys.frustumCulled = false;
-      this.phys.cloudCoverage.value = 0.35 + 0.25 * (this.pack.haze ?? 0);
-      this.phys.cloudDensity.value = 0.5;
-      this.phys.cloudScale.value = 0.00025;
-      (this.phys.material as any).fog = false;
-      sc.add(this.phys);
+      const gl = (this.renderer.backend as any).gl as WebGL2RenderingContext | undefined;
+      const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+      const software = !!gl && !!ext && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
+      if (software) setQualityLevel(0);
+      this.phys = new Sky(software ? 0 : QUALITY.level >= 2 && !gl ? 2 : 1);
+      this.phys.amount.value = this.pack.clouds ?? 0.5;
+      sc.add(this.phys.dome);
       this.sky.visible = false;
       this.sunDisc.visible = false;
-      this.envSky = new SkyMesh();
-      this.envSky.scale.setScalar(100);
-      this.envSky.showSunDisc.value = 0;
-      this.envScene.add(this.envSky);
+      this.envScene.add(this.phys.envDome);
+      // The sun, the haze and the sky all read the same air (render/sky.ts).
+      (this.sun as any).colorNode = sunlightNode();
+      sc.fogNode = hazeNode as any;
     }
     if (this.mode === 'train') {
       // The ground (fields, a river or a road), then what only a railway has: grass, rails, wires.
@@ -209,20 +211,31 @@ export class World {
     // Outdoors the sun rakes in from the side (long shadows, modelled forms); still never from behind the scenery.
     const side = this.mode === 'train' ? 0.35 : 0.8;
     const dir = new THREE.Vector3(Math.sin(az) * Math.cos(elev), Math.sin(elev), (Math.cos(az) * side + 0.15) * Math.cos(elev)).normalize();
+    if (a.sunAzimuth !== undefined) {
+      // Placed by hand: degrees round from straight out of the main window, negative towards the back
+      // of the train. (Kept on that side, shadows trail behind their objects, so nothing is announced
+      // before its beat.)
+      const z = THREE.MathUtils.degToRad(a.sunAzimuth + ((b.sunAzimuth ?? a.sunAzimuth) - a.sunAzimuth) * f);
+      dir.set(Math.sin(z) * Math.cos(elev), Math.sin(elev), -Math.cos(z) * Math.cos(elev));
+    }
     this.sun.position.copy(dir).multiplyScalar(100);
     this.sunDir.copy(dir);
+    AIR.sunDir.value.copy(dir);
     this.night = THREE.MathUtils.clamp((12 - (a.sunElevation + (b.sunElevation - a.sunElevation) * f)) / 12, 0, 1);
     if (this.phys) {
       // Physical sky: the sun's height sets the colour; haze thickens towards evening.
-      const sp = dir.clone();
-      for (const k of [this.phys, this.envSky!]) {
-        k.sunPosition.value.copy(sp);
-        const hz = this.pack.haze ?? 0;
-        k.turbidity.value = 2.5 + 6 * u + 6 * hz;
-        k.rayleigh.value = (1.2 + 1.8 * u) * (1 - 0.55 * hz);
-        k.mieCoefficient.value = 0.004 + 0.004 * u + 0.006 * hz;
-        k.mieDirectionalG.value = 0.82;
-      }
+      this.phys.setSun(dir);
+      AIR.sun.value.copy(sunC).multiplyScalar(inten);
+      AIR.zenith.value.copy(sky);
+      AIR.horizon.value.copy(hor);
+      AIR.glow.value.copy(sunC).multiplyScalar(0.4 + 0.12 * inten);
+      AIR.above.value.copy(sky).lerp(hor, 0.45);
+      AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
+      AIR.haze.value = this.fog.density;
+      // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
+      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1);
+      this.phys.drift.value = u * 26000;
+      AIR.wind.value.set(u * 1400, u * 500); // cloud shadows cross the fields as the song goes by
       if (FLAGS.env && (Math.abs(u - this.lastEnvU) > 0.04 || this.lastEnvU < 0)) {
         this.lastEnvU = u;
         try {
@@ -231,7 +244,7 @@ export class World {
           this.toScreen(() => { this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any); });
           if (this.scene.environment !== this.envRT!.texture) this.scene.environment = this.envRT!.texture;
           perf.mark('sky reflections re-baked');
-          this.scene.environmentIntensity = 0.5;
+          this.scene.environmentIntensity = 1;
         } catch { /* reflections stay as they were */ }
       }
     }
@@ -239,8 +252,10 @@ export class World {
     this.sun.intensity = inten * 1.35;
     this.hemi.color.copy(sky).lerp(new THREE.Color(0xffffff), 0.35);
     this.hemi.groundColor.set(0xa89f80).lerp(sunC, 0.15);
-    this.hemi.intensity = this.ship ? 0.45 : this.cart ? 0.75 : this.phys ? 0.3 + 0.2 * (inten / 2.3) : 1.3 + 0.4 * (inten / 2.3);
+    this.hemi.intensity = this.ship ? 0.45 : this.cart ? 0.75 : this.phys ? 0 : 1.3 + 0.4 * (inten / 2.3);
     this.baseHemi = this.hemi.intensity;
+    // (Other rides light their leaves with the hemisphere above, plus a little of what surrounds them.)
+    if (!this.phys) { AIR.above.value.copy(sky).multiplyScalar(0.25); AIR.below.value.copy(sky).multiplyScalar(0.08); }
     (this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(sunC).lerp(new THREE.Color(0xffffff), 0.5);
     this.sunDisc.userData.dir = dir;
 
@@ -319,148 +334,45 @@ export class World {
     }
   }
 
-  /** Grass tufts beside the line in tiles of 60 m that leapfrog as the train moves. */
-  private grassTiles: THREE.InstancedMesh[] = [];
-  /** Tufts per 60 m tile at a standstill; at speed only some are drawn (they only smear). */
-  private static readonly GRASS = 700;
+  /** The grass and flowers beside the line (render/meadow.ts). */
+  private meadow: Meadow | null = null;
   private buildGrass() {
-    const card = (rot: number) => new THREE.PlaneGeometry(0.9, 0.5, 1, 1).translate(0, 0.25, 0).rotateY(rot);
-    const geo = mergeGeometries([card(0), card(Math.PI / 3), card(-Math.PI / 3)], false)!;
-    const mat = makeGrassMaterial(this.cart ? 0.4 : 1);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (let t = 0; t < 3; t++) {
-      const N = World.GRASS;
-      const mesh = new THREE.InstancedMesh(geo, mat, N);
-      let seed = 1234 + t * 77;
-      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      for (let i = 0; i < N; i++) {
-        // Denser near the line, thinning out into the field; a gap for the neighbouring track, and
-        // only the odd tuft over the branch lines' gravel (render/branches.ts), so their rails read clearly.
-        let d = 5.9 + Math.pow(rnd(), 1.6) * 16;
-        if (d > 8.3 && rnd() > 0.12) d += 7.4;
-        const z = -d;
-        p.set(rnd() * 60, 0, z);
-        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI);
-        const s0 = 0.6 + rnd() * 0.9;
-        sc.set(s0, s0 * (0.7 + rnd() * 0.8), s0);
-        mesh.setMatrixAt(i, m4.compose(p, q, sc));
-      }
-      mesh.frustumCulled = false;
-      mesh.receiveShadow = true;
-      mesh.userData.tile = -999;
-      this.grassTiles.push(mesh);
-      this.scene.add(mesh);
-    }
+    this.meadow = new Meadow(x => !!this.branches?.runsAt(x), this.cart ? 0.35 : 1);
+    this.scene.add(this.meadow.group);
   }
 
   private buildTrack() {
-    // Ballast + sleepers of the neighbouring track, scrolled by texture offset.
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 64;
-    const g = c.getContext('2d')!;
-    g.fillStyle = '#7d766c'; g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 300; i++) { g.fillStyle = `rgba(${90 + Math.random() * 60},${85 + Math.random() * 50},${80 + Math.random() * 40},0.8)`; g.fillRect(Math.random() * 64, Math.random() * 64, 2, 2); }
-    g.fillStyle = '#5a4c3e'; g.fillRect(22, 4, 20, 56);
-    this.ballastTex = new THREE.CanvasTexture(c);
-    this.ballastTex.colorSpace = THREE.SRGBColorSpace;
-    this.ballastTex.wrapS = this.ballastTex.wrapT = THREE.RepeatWrapping;
-    this.ballastTex.repeat.set(800 / 0.65, 1);
-    this.ballast = new THREE.Mesh(new THREE.PlaneGeometry(800, 3.6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.ballastTex }));
-    this.ballast.position.set(0, 0.06, -4.3);
-    this.scene.add(this.ballast);
     // Our own track bed under the carriage, mostly hidden.
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(800, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6e675d }));
     bed.position.set(0, 0.05, 0);
     this.scene.add(bed);
-    // Branch lines beside ours: more of them in towns and yards than in the country (render/branches.ts).
+    // The next track, and branch lines beside it: more of them in towns and yards than in the country (render/branches.ts).
     this.branches = new BranchLines(x => this.themeForX(x));
     this.scene.add(this.branches.group);
-    const railMat = new THREE.MeshStandardMaterial({ color: 0xb8b9bb, metalness: 0.9, roughness: 0.3 });
-    for (const z of [-3.6, -5.0]) {
-      const r = new THREE.Mesh(new THREE.BoxGeometry(800, 0.16, 0.08), railMat);
-      r.position.set(0, 0.2, z);
-      this.scene.add(r);
-      this.followers.push(r);
-    }
-    const wireMat = new THREE.MeshStandardMaterial({ color: 0x3e4246 });
-    for (const [y, z] of [[6.62, -4.45], [7.15, -4.45], [7.15, -7.2]]) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(800, 0.03, 0.03), wireMat);
-      w.position.set(0, y, z);
-      this.scene.add(w);
-      this.followers.push(w);
+    // Contact and catenary wire over the line beside ours, out of sight unless you look up.
+    const wireMat = new THREE.MeshStandardMaterial({ color: 0x1c1e20 });
+    const w = new THREE.Mesh(new THREE.BoxGeometry(800, 0.02, 0.02), wireMat);
+    w.position.set(0, 6.1, -4.45);
+    this.scene.add(w);
+    this.followers.push(w);
+    if (this.phys) {
+      this.wires = new Wires();
+      this.horizon = new Horizon();
+      this.scene.add(this.wires.mesh, this.horizon.group);
     }
     this.followers.push(bed);
   }
 
   // ------------------------------------------------------------------ carriage
+  private carriage: Carriage | null = null;
+  private horizon: Horizon | null = null;
+  private wires: Wires | null = null;
+  /** Every wired pole standing now (the spawner knows). */
+  poles: (() => { model: string; x: number; y: number; z: number; sy: number; sz: number }[]) | null = null;
   private buildCabin() {
-    const W = this.pack.window;
-    const eye = this.pack.rig.eyeHeight;
-    // Interior light: a little self-illumination so the carriage never goes black against the view.
-    const lit = (c: THREE.ColorRepresentation) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, emissive: new THREE.Color(c).multiplyScalar(0.22) });
-    const wall = lit(W.wall);
-    const frame = lit(W.frame);
-    const dark = lit(0x6d665c);
-    const cabin = new THREE.Group();
-    const floorY = eye - 1.45, ceilY = eye + 1.05;
-    const winBottom = eye + W.bottom, winTop = winBottom + W.height;
-    const pitch = W.width + W.pillar;
-    const nWin = 7;
-    const halfLen = (nWin * pitch) / 2 + 0.6;
-    // Collect boxes per material, then merge: the whole carriage is three draw calls.
-    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-    const add = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
-      const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-      if (!parts.has(m)) parts.set(m, []);
-      parts.get(m)!.push(g);
-    };
-    const wallSide = (zc: number, sign: number) => {
-      add(halfLen * 2, winBottom - floorY, 0.08, 0, (winBottom + floorY) / 2, zc, wall);
-      add(halfLen * 2, ceilY - winTop, 0.08, 0, (winTop + ceilY) / 2, zc, wall);
-      // Pillars between windows, and solid wall past the end windows.
-      for (let k = 0; k <= nWin; k++) add(W.pillar, W.height, 0.08, (k - nWin / 2) * pitch, (winBottom + winTop) / 2, zc, wall);
-      const endW = halfLen - (nWin / 2) * pitch;
-      for (const sx of [-1, 1]) add(endW, W.height, 0.08, sx * (halfLen - endW / 2), (winBottom + winTop) / 2, zc, wall);
-      for (let k = 0; k < nWin; k++) {
-        const cx = (k - (nWin - 1) / 2) * pitch;
-        // Slim rubber-mounted frames, nearly flush with the wall, like a real carriage window.
-        const t = 0.035;
-        add(W.width, t, 0.05, cx, winBottom + t / 2, zc + 0.01 * sign, frame);
-        add(W.width, t, 0.05, cx, winTop - t / 2, zc + 0.01 * sign, frame);
-        add(t, W.height, 0.05, cx - W.width / 2 + t / 2, (winBottom + winTop) / 2, zc + 0.01 * sign, frame);
-        add(t, W.height, 0.05, cx + W.width / 2 - t / 2, (winBottom + winTop) / 2, zc + 0.01 * sign, frame);
-      }
-      // Window ledge.
-      add(halfLen * 2, 0.03, 0.07, 0, winBottom - 0.015, zc + 0.035 * sign, dark);
-    };
-    wallSide(-W.distance, 1);
-    wallSide(2.5, -1);
-    // Floor, ceiling, end walls.
-    const depth = 2.5 + W.distance + 0.1, mid = (2.5 - W.distance) / 2;
-    add(halfLen * 2, 0.05, depth, 0, floorY, mid, dark);
-    add(halfLen * 2, 0.05, depth, 0, ceilY, mid, wall);
-    for (const sx of [-1, 1]) add(0.1, ceilY - floorY, depth, sx * halfLen, (ceilY + floorY) / 2, mid, wall);
-    // A small fold-down table under the centre window.
-    add(0.7, 0.04, 0.4, 0, winBottom - 0.25, -W.distance + 0.25, dark);
-    for (const [m, gs] of parts) cabin.add(new THREE.Mesh(mergeGeometries(gs, false)!, m));
-    // Glass in the viewing-side windows: sheen, dust, and rain when the music breaks down.
-    const glass = makeWindowGlassMaterial();
-    for (let k = 0; k < nWin; k++) {
-      const pane = new THREE.Mesh(new THREE.PlaneGeometry(W.width - 0.1, W.height - 0.1), glass);
-      pane.position.set((k - (nWin - 1) / 2) * pitch, (winBottom + winTop) / 2, -W.distance + 0.01);
-      pane.renderOrder = 10;
-      cabin.add(pane);
-      if (this.pack.rig.lookYaw) {
-        // And across the aisle, the other window.
-        const back = pane.clone();
-        back.position.z = 2.5 - 0.01;
-        back.rotation.y = Math.PI;
-        cabin.add(back);
-      }
-    }
-    this.train.add(cabin);
+    this.carriage = buildCarriage(this.pack);
+    this.train.add(this.carriage.group);
   }
-
 
   // ------------------------------------------------------------------ fairground cart
   /**
@@ -1101,7 +1013,7 @@ export class World {
     } else FX_UNIFORMS.blurK.value = 0;
     const trainX = tmpPos.x;
     this.sky.position.set(trainX, 0, tmpPos.z);
-    this.phys?.position.set(trainX, 0, tmpPos.z);
+    this.phys?.dome.position.set(trainX, 0, tmpPos.z);
     this.shipSky?.position.set(trainX, this.pack.rig.eyeHeight, tmpPos.z);
     // Keep the shadow box centred on what the camera sees.
     this.sun.target.position.set(trainX, 0, tmpPos.z - 30);
@@ -1112,17 +1024,10 @@ export class World {
     this.updateCoaster(rig, trainX);
     for (const f of this.followers) f.position.x = trainX;
     this.branches?.update(trainX, rig);
-    if (this.ballast) this.ballast.position.x = trainX;
-    if (this.ballastTex) this.ballastTex.offset.x = (((trainX - 400) / 800) * this.ballastTex.repeat.x) % 1;
-    const g0 = Math.floor(trainX / 60) - 1;
-    // Grass thins as the train speeds up: full at the station, about a third at cruising speed,
-    // where it only blurs (the instances are in random order, so any first n are an even spread).
-    const v = Math.abs(rig.speedAt(s)), keep = THREE.MathUtils.clamp(1 - (v - 6) / 14 * 0.65, 0.35, 1);
-    for (const t of this.grassTiles) t.count = Math.round(World.GRASS * keep * QUALITY.density);
-    for (let k = 0; k < this.grassTiles.length; k++) {
-      const idx = g0 + k, tile = this.grassTiles[((idx % 3) + 3) % 3];
-      if (tile.userData.tile !== idx) { tile.userData.tile = idx; tile.position.x = idx * 60; }
-    }
+    if (this.carriage) this.carriage.rain.visible = SU.rain.value > 0.01;
+    this.meadow?.update(trainX, this.camera);
+    this.horizon?.update(trainX);
+    if (this.wires && this.poles) this.wires.update(this.poles(), this.camera, this.renderer.domElement.height);
     // Ground tiles, themed by the section the train is in when it passes them.
     const first = Math.floor(trainX / TILE) - 3;
     for (let k = 0; k < this.tiles.length; k++) {
@@ -1186,6 +1091,7 @@ export class World {
       await compile(tile);
       tile.material = was;
     });
+    if (this.carriage) extra = [...extra, this.carriage.rain];
     for (const o of extra) jobs.push(async () => {
       if (o.userData.warm) return;
       o.userData.warm = true;
@@ -1204,6 +1110,7 @@ export class World {
   /** Shader builds still queued. */
   get warmPending() { return this.warmJobs.length + (this.warming ? 1 : 0); }
   private warming = false;
+  private lastStep = 0;
   /** Run the next warm-up job, if the last one has finished. Called once a frame. */
   private stepWarmup() {
     if (this.warming || !this.warmJobs.length) return;
@@ -1226,6 +1133,9 @@ export class World {
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */
   render() {
     this.stepWarmup();
+    const now = performance.now();
+    this.phys?.step(this.renderer, Math.min(0.1, (now - this.lastStep) / 1000), f => this.toScreen(f));
+    this.lastStep = now;
     this.toScreen(() => this.draw());
   }
   /** A warm-up build in progress has the renderer pointed at its own targets: step round it to draw. */

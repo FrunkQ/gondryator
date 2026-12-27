@@ -9,7 +9,8 @@
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Spawner, type GazeSource } from './spawner';
-import { makeSceneryMaterial, makeSpaceMaterial, U } from './shaders';
+import { Pools } from './pool';
+import { makeSceneryMaterial, makeLeafMaterial, makeSpaceMaterial, U } from './shaders';
 import type { Pack } from '../packs/types';
 import type { CameraRig } from './rig';
 import { sectionAt, type Score } from '../score/types';
@@ -57,7 +58,7 @@ export class OtherSide {
     // Its own copy of the scenery material: in space the paint is always a little psychedelic.
     this.material = makeSceneryMaterial({ trip: this.trip });
     (this.material as any).side = THREE.DoubleSide; // the mirror flips triangle winding
-    this.spawner = new Spawner(pack, rig, score, camera, this.material);
+    this.spawner = new Spawner(pack, rig, score, camera, this.material, new Pools(200, this.material, makeLeafMaterial({ trip: this.trip })));
     this.spawner.group.scale.z = -1;
     this.group.add(this.spawner.group);
     // Space: half a sphere of stars on the far side, and a starry floor to hide the fields.

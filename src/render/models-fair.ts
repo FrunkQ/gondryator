@@ -4,10 +4,10 @@
 // SURF.glow is self-lit, so carved faces, lit windows, lamps and ghosts shine through the night.
 
 import * as THREE from 'three/webgpu';
-import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, canopy, rockBlob, colorize, merge, windowsOnFace, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, rockBlob, colorize, merge, windowsOnFace, tmpM, tmpQ, tmpE, type Part } from './model-kit';
 
 // Kept for parity with the other model files (some helpers are unused here).
-void canopy; void windowsOnFace;
+void windowsOnFace;
 
 // --- palette -----------------------------------------------------------------------------------
 const PUMPKIN = 0xe0701c;

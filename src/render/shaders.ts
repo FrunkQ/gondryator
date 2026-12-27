@@ -13,9 +13,11 @@ import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, select, abs, floor, fract, sin, cos, clamp, smoothstep, step,
   positionGeometry, normalGeometry, positionWorld, normalWorld, vertexColor, fwidth, length, max, min, dot, bumpMap, time,
   mx_noise_float, mx_worley_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
-  asin, texture, exp, normalize, cross, If, Loop, mod, log2, sqrt,
-} from 'three/tsl';
-import { instancePosition, instanceTint, instanceSeed } from './instancing';
+  asin, texture, exp, normalize, cross, If, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
+import { instancePosition, instanceTint, instanceSeed, instanceSize } from './instancing';
+import { AIR, leafLit } from './sky';
+import { meadow, LUSH, DRY } from './meadow';
+import { hillside } from './horizon';
 
 /** Uniforms shared by every procedural material and the post effects; the FX director writes them. */
 export const U = {
@@ -39,6 +41,10 @@ export const U = {
 export const SURF = {
   plaster: 0, brick: 1, concrete: 2, metal: 3, tile: 4, glass: 5, foliage: 6, wood: 7, straw: 8, grass: 9, stone: 10, paint: 11,
   gas: 12, rock: 13, glow: 14, lavender: 15,
+  // Leaf sprays (foliage.ts); fronts drawn whole by the shader: houses, and brick works; birch bark.
+  leaf: 16, facade: 17, works: 18, birch: 19,
+  // Hills under wood and pasture.
+  hill: 20,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -110,11 +116,15 @@ export function makePlainMaterial(): THREE.MeshStandardNodeMaterial {
 
 export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStandardNodeMaterial {
   const TRIP = opts.trip ?? U.trip;
-  const m = new THREE.MeshStandardNodeMaterial();
+  // (Both sides drawn: leaves are single triangles.)
+  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
   // vertexColors stays off: colorNode multiplies the baked vertex colour itself so the trip layer
   // can replace it; the per-object tint goes on top.
   const id = attribute('mat', 'float');
-  const p = positionGeometry, n = normalGeometry;
+  // Patterns are laid out in metres at the object's true size (a stretched wall gets more bricks, not
+  // longer ones), and each copy starts somewhere else in them.
+  const n = normalGeometry, P = positionGeometry.mul(instanceSize), seed = instanceSeed;
+  const p = P.add(vec3(floor(seed.mul(97)).mul(3), 0, floor(seed.mul(53)).mul(3)));
   const is = (k: number) => step(abs(id.sub(k)), 0.5);
 
   const uv = planar(p, n);
@@ -190,13 +200,50 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const rockCol = float(0.55).add(smoothstep(0.05, 0.3, crater).mul(0.25)).add(smoothstep(0.02, 0.18, pits).mul(0.2)).add(mottle.mul(0.18)).add(fine.mul(0.06).mul(fadeFine));
   const spikes = mx_noise_float(p.mul(vec3(9.0, 2.0, 9.0))).mul(0.5).add(0.5);
   const lavCol = float(0.7).add(spikes.mul(0.5));
+  // --- fronts: storeys and bays of windows at true size, each copy with its own spacing, frames and
+  // curtains; brick works get tall many-paned ones. Everything here is in metres from the bay's middle.
+  const isFacade = is(SURF.facade), isWorks = is(SURF.works), isFront = isFacade.add(isWorks);
+  const rs = (k: number) => hash(seed.mul(k).add(k));
+  const upright = step(abs(n.y), 0.5).mul(isFront);
+  const storey = mix(float(2.75).add(rs(91).mul(0.5)), float(4.6), isWorks);
+  const bay = mix(float(1.75).add(rs(37).mul(0.9)), float(2), isWorks);
+  const wallX = along(P, n), cX = wallX.div(bay).add(mix(rs(71), float(0.5), isWorks)), cY = P.y.sub(mix(float(0.35), float(0.6), isWorks)).div(storey);
+  const winId = floor(vec2(cX, cY)), fx = fract(cX).sub(0.5).mul(bay), fy = fract(cY).sub(0.52).mul(storey);
+  const hx = mix(float(0.4).add(rs(13).mul(0.18)), float(0.7), isWorks), hy = mix(float(0.62).add(rs(29).mul(0.16)), float(1.6), isWorks);
+  const boxD = (w: any, h: any) => max(abs(fx).sub(w), abs(fy).sub(h));
+  const px = length(fwidth(P)).mul(0.6).add(0.001);
+  const soft = (d: any) => smoothstep(px, px.negate(), d);
+  const winR = hash(winId.x.mul(7.3).add(winId.y.mul(57.1)).add(seed.mul(311)).add(n.x.mul(13)));
+  const ground = step(cY, 1).mul(isFacade);                                        // the ground floor has a door
+  const door = ground.mul(step(0.72, winR));
+  const isWin = upright.mul(step(0, cY)).mul(step(winR, 0.94));
+  const hole = soft(boxD(hx, hy)).mul(isWin);
+  const barX = mix(abs(fx), abs(fract(fx.div(0.47)).sub(0.5)).mul(0.47), isWorks), barY = mix(abs(fy.sub(0.22)), abs(fract(fy.div(0.53)).sub(0.5)).mul(0.53), isWorks);
+  const pane = soft(boxD(hx.sub(0.07), hy.sub(0.07))).mul(soft(float(0.03).sub(barX))).mul(soft(float(0.025).sub(barY))).mul(hole);
+  const sillD = max(abs(fy.add(hy).add(0.07)).sub(0.06), abs(fx).sub(hx.add(0.14)));
+  const lintelD = max(abs(fy.sub(hy).sub(0.1)).sub(0.09), abs(fx).sub(hx.add(0.14)));
+  const dressing = max(soft(sillD), soft(lintelD).mul(step(0.35, rs(43)))).mul(isWin);
+  const cornice = soft(abs(fy.sub(storey.mul(0.47))).sub(0.05)).mul(upright).mul(step(0.5, rs(67))).mul(isFacade);
+  // In the shade of the reveal at the top and the sunny side; curtains drawn to different widths.
+  const reveal = smoothstep(0.0, 0.3, hy.sub(fy)).mul(0.65).add(0.35);
+  const curtain = step(0.3, winR).mul(step(hx.mul(fract(winR.mul(7)).mul(0.9).add(0.12)), abs(fx))).mul(isFacade);
+  // Weather: damp rising from the ground, streaks under the sills, moss where it stays wet.
+  const drip = smoothstep(1.3, 0.0, fy.add(hy).negate()).mul(step(fy, hy.negate())).mul(smoothstep(hx.add(0.2), hx.sub(0.1), abs(fx))).mul(isWin).mul(mx_noise_float(vec3(wallX.mul(7), P.y.mul(0.4), seed.mul(9))).mul(0.5).add(0.5));
+  const damp = smoothstep(1.5, 0.0, P.y.add(big.sub(0.5).mul(1.6)));
+  const roofy = is(SURF.tile), walls = is(SURF.brick).add(is(SURF.plaster)).add(is(SURF.stone)).add(is(SURF.concrete)).add(isFront);
+  const mossN = mx_noise_float(p.mul(0.7).add(seed.mul(40))).mul(0.5).add(0.5).add(fine.mul(0.12));
+
+  // --- leaves: which side of the spray the sun is on
+  const isLeaf = is(SURF.leaf);
+  const sunSide = dot(normalWorldGeometry, AIR.sunDir);
+  const behind = smoothstep(0.1, -0.35, sunSide);
   const patternF = float(1)
-    .add(is(SURF.brick).mul(brickCol.sub(1)))
+    .add(is(SURF.brick).add(isWorks).mul(brickCol.sub(1)))
     .add(is(SURF.stone).mul(stoneCol.sub(1)))
     .add(is(SURF.metal).mul(metalCol.sub(1)))
     .add(is(SURF.tile).mul(tileCol.sub(1)))
     .add(is(SURF.concrete).mul(concCol.sub(1)))
-    .add(is(SURF.plaster).mul(plasterCol.sub(1)))
+    .add(is(SURF.plaster).add(isFacade).mul(plasterCol.sub(1)))
     .add(is(SURF.foliage).mul(leafCol.sub(1)))
     .add(is(SURF.wood).mul(grain))
     .add(is(SURF.straw).mul(fibre))
@@ -209,6 +256,21 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   let real: any = base.mul(patternF);
   // Rust streaks on walls, less on roofs (which the rain washes).
   real = mix(real, vec3(0.22, 0.1, 0.04), is(SURF.metal).mul(rust).mul(float(0.5).sub(abs(n.y).mul(0.35))));
+  // Dirt and moss on walls and roofs, then the windows let into them.
+  real = mix(real, real.mul(vec3(0.62, 0.6, 0.52)), damp.mul(walls).mul(0.75));
+  real = mix(real, real.mul(vec3(0.6, 0.57, 0.52)), drip.mul(0.7));
+  real = mix(real, vec3(0.075, 0.095, 0.032), smoothstep(0.52, 0.72, mossN).mul(roofy.mul(0.75).add(walls.mul(damp).mul(0.5))));
+  const own = float(0.84).add(rs(17).mul(0.26));                 // each building's own paint, a little
+  real = real.mul(mix(vec3(1), vec3(own.add(rs(19).mul(0.05)), own, own.sub(rs(19).mul(0.07))), walls.add(roofy).min(1)));
+  real = mix(real, mix(vec3(0.5, 0.47, 0.41), vec3(0.34, 0.31, 0.27), isWorks), max(dressing, cornice).mul(0.85));
+  real = mix(real, mix(vec3(0.5, 0.49, 0.46), vec3(0.07, 0.09, 0.09), isWorks), hole.mul(pane.oneMinus()));
+  const inWin = mix(vec3(0.022, 0.027, 0.032), mix(vec3(0.4, 0.36, 0.29), vec3(0.28, 0.32, 0.33), fract(winR.mul(13))), curtain);
+  real = mix(real, inWin.mul(reveal), pane);
+  real = mix(real, hillside(positionWorld), is(SURF.hill));
+  // Leaves: green where the sun strikes them, brighter and yellower where it shines through.
+  const green = real.mul(mix(vec3(1), vec3(1.35, 1.02, 0.62), pow(seed, 3.0).mul(0.8)));
+  real = mix(real, mix(green.mul(0.95), green.mul(vec3(1.9, 1.75, 0.75)), behind), isLeaf);
+  real = mix(real, vec3(0.05, 0.045, 0.04), is(SURF.birch).mul(smoothstep(0.25, 0.45, mx_noise_float(p.mul(vec3(3, 9, 3))))));
   // Glass: dark, slightly blue, with curtains of varied colour behind.
   real = mix(real, vec3(0.25, 0.27, 0.3).add(winRnd.mul(0.1)), is(SURF.glass));
 
@@ -224,7 +286,8 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
 
   m.roughnessNode = float(0.9)
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
-    .sub(is(SURF.glass).mul(0.86))
+    .sub(max(is(SURF.glass), pane.mul(curtain.mul(0.5).oneMinus())).mul(0.86))
+    .sub(isLeaf.mul(0.32))
     .sub(is(SURF.tile).mul(0.25))
     .sub(is(SURF.paint).mul(0.55))
     .add(is(SURF.foliage).mul(0.05))
@@ -232,7 +295,8 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   m.metalnessNode = is(SURF.metal).mul(float(0.55).sub(rust.mul(0.45))).add(is(SURF.glass).mul(0.9)).mul(float(1).sub(TRIP));
 
   const height = float(0)
-    .add(is(SURF.brick).mul(brickH))
+    .add(is(SURF.brick).add(isWorks).mul(brickH).mul(hole.oneMinus()))
+    .add(isFront.mul(hole.mul(-2.5).add(dressing.mul(1.5)).add(cornice)))
     .add(is(SURF.stone).mul(stoneEdge.oneMinus()))
     .add(is(SURF.metal).mul(metalH.mul(0.5)))
     .add(is(SURF.tile).mul(tileH))
@@ -241,20 +305,16 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .add(is(SURF.plaster).mul(fine.mul(0.15).mul(fadeFine)))
     .add(is(SURF.rock).mul(smoothstep(0.0, 0.25, crater).mul(0.6).add(smoothstep(0.0, 0.15, pits).mul(0.4))))
     .add(is(SURF.lavender).mul(spikes));
-  m.normalNode = bumpMap(height, 0.035);
+  // A leaf with the sun behind it is lit from behind: its normal turns to the sun (see its colour above).
+  const leafN = cameraViewMatrix.mul(vec4(normalize(normalWorldGeometry.sub(AIR.sunDir.mul(sunSide.min(0).mul(2)))), 0)).xyz;
+  m.normalNode = mix(bumpMap(height, 0.035), leafN, isLeaf).normalize();
   // Trip looks make the scenery dance: a squash on the kick and a wobble that travels up.
   // (Once placed, the model is in world-aligned mesh space, ground at y = 0, so only shear and
   // squash about the ground: no scaling about the far-away mesh origin.)
-  m.positionNode = Fn(() => {
-    const at = instancePosition().toVar();
-    const h = at.y.max(0);
-    const lean = sin(U.beatPhase.mul(6.28318).add(at.x.mul(0.02))).mul(0.05).mul(TRIP);
-    const sq = U.kick.mul(0.12).mul(TRIP);
-    return vec3(at.x.add(h.mul(lean)), at.y.sub(h.mul(sq)), at.z.add(h.mul(lean).mul(0.4)));
-  })();
+  m.positionNode = sway(TRIP, is(SURF.leaf));
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
-  const winGlow = vec3(1.0, 0.72, 0.42).mul(lit).mul(is(SURF.glass)).mul(U.night).mul(1.6);
+  const winGlow = vec3(1.0, 0.72, 0.42).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
   const tripGlow = tripCol.mul(TRIP).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
@@ -263,27 +323,54 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   return m;
 }
 
+/** The scenery's leaves (the sprays of render/foliage.ts), apart from the rest because there are so many. */
+export function makeLeafMaterial(opts: { trip?: any } = {}): THREE.MeshLambertNodeMaterial {
+  const TRIP = opts.trip ?? U.trip;
+  const wp = positionWorld;
+  const green = vertexColor().rgb.mul(mix(vec3(1), vec3(1.35, 1.02, 0.62), pow(instanceSeed, 3.0).mul(0.8))).mul(instanceTint);
+  const trippy = varying(pow(palette(wp.y.mul(0.08).add(U.hue).add(sin(wp.x.mul(0.05).add(U.showTime.mul(0.3))).mul(0.4))), vec3(2.2)).mul(float(0.55).add(U.kick.mul(0.5))), 'vLeafTrip');
+  const m = leafLit(mix(green, trippy, TRIP), vec3(2.0, 1.84, 0.79));
+  m.positionNode = sway(TRIP, float(1));
+  return m;
+}
+/** Where a placed vertex goes: the trip's dance, and leaves stirring in the wind. */
+const sway = (TRIP: any, leaf: any) => Fn(() => {
+  const at = instancePosition().toVar();
+  const h = at.y.max(0);
+  const lean = sin(U.beatPhase.mul(6.28318).add(at.x.mul(0.02))).mul(0.05).mul(TRIP);
+  const sq = U.kick.mul(0.12).mul(TRIP);
+  // A slow lean and a quick shiver.
+  const stir = leaf.mul(h.mul(0.006).add(0.012)).mul(sin(U.showTime.mul(1.7).add(at.x.mul(0.2))).add(sin(U.showTime.mul(6.1).add(at.x.mul(3)).add(at.y.mul(2.3))).mul(0.5)));
+  return vec3(at.x.add(h.mul(lean)).add(stir), at.y.sub(h.mul(sq)), at.z.add(h.mul(lean).mul(0.4)));
+})();
+
 /** The ground: the themed field texture with grass and soil detail, plus the trip paint. */
 export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0 });
   const wp = positionWorld;
-  const d = length(cameraPosition.xz.sub(wp.xz));
-  const near = smoothstep(120, 10, d);
   const n1 = mx_noise_float(vec3(wp.x.mul(0.08), 0, wp.z.mul(0.08))).mul(0.5).add(0.5);
   const n2 = mx_noise_float(vec3(wp.x.mul(1.3), 0, wp.z.mul(1.3)));
-  const tufts = mx_worley_noise_float(vec3(wp.x.mul(3.0), 0, wp.z.mul(3.0)));
-  const detail = float(0.82).add(n1.mul(0.3)).add(n2.mul(0.06).mul(near)).add(tufts.mul(0.12).mul(near));
+  const detail = float(0.85).add(n1.mul(0.3));
   const { texture: _t } = { texture: null };
   void _t;
   const flow = mx_noise_float(vec3(wp.x.mul(0.01), U.showTime.mul(0.08), wp.z.mul(0.01)));
   const rings = length(wp.xz.sub(cameraPosition.xz)).mul(0.03).sub(U.showTime.mul(0.5)).add(flow);
   const tripCol = pow(palette(rings.add(U.hue)), vec3(2.2)).mul(float(0.35).add(U.kick.mul(0.4)));
-  // Grade the pastel field colours towards real grass and soil: richer and darker.
-  const field = pow(materialColor.rgb, vec3(1.5)).mul(vec3(0.95, 1.05, 0.8));
+  // The painted map says which field is which; the shader makes them: its edges wander, its colours are
+  // brought down to those of real crops and soil, and it grows the meadow's own grass by the line.
+  const wander = vec2(mx_noise_float(wp.xz.mul(0.06)), mx_noise_float(wp.xz.mul(0.06).add(31))).mul(3.5).add(vec2(n2).mul(0.35));
+  const crop = pow(texture(map, uv().add(wander.div(vec2(60, 5200 / 3)))).rgb, vec3(2.1)).mul(vec3(0.85, 0.86, 0.5));
+  const t = meadow(wp.xz);
+  const lawn = mix(LUSH, DRY, smoothstep(0.42, 0.75, t)).mul(1.15);
+  const out = smoothstep(21, 36, abs(wp.z).add(n2.mul(4)));
+  const far = length(fwidth(wp.xz));
+  const clump = mx_noise_float(wp.xz.mul(vec2(1.1, 2.3))).mul(0.5).add(0.5), stalk = mx_noise_float(wp.xz.mul(vec2(7, 3.5))).mul(0.5).add(0.5);
+  const texel = mix(float(1), clump.mul(0.55).add(0.72), clamp(float(1).sub(far.mul(0.8)), 0, 1)).mul(mix(float(1), stalk.mul(0.7).add(0.65), clamp(float(1).sub(far.mul(4)), 0, 1)));
+  const field = mix(lawn, crop, out.mul(0.85)).mul(texel);
   // One ground runs under both windows: on a two-window ride only the far side takes the paint.
   const trip = max(U.trip, U.tripFar.mul(smoothstep(0.0, 4.0, wp.z.sub(cameraPosition.z))));
   m.colorNode = vec4(mix(field.mul(detail), tripCol, trip.mul(0.85)), 1);
-  m.normalNode = bumpMap(n2.mul(near).add(tufts.mul(near)), 0.08);
+  m.normalNode = bumpMap(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1)), 0.35);
   m.emissiveNode = tripCol.mul(trip).mul(U.kick.mul(0.5));
   return m;
 }
@@ -303,49 +390,6 @@ export function makeDanceFloorMaterial(): THREE.MeshStandardNodeMaterial {
   m.colorNode = mix(vec3(0.06, 0.055, 0.07), vec3(0.6), edge.mul(0.2));
   m.emissiveNode = col.mul(on).mul(float(1).sub(edge)).mul(1.4);
   m.roughnessNode = float(0.18).add(edge.mul(0.5)).add(mx_noise_float(wp.mul(2.0)).mul(0.05));
-  return m;
-}
-
-/** Carriage window glass: a faint sky sheen and dust, plus raindrops that refract the view and
- * streak backwards with the train's speed. */
-export function makeWindowGlassMaterial(): THREE.MeshBasicNodeMaterial {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-  const p = uv().mul(vec2(1.25, 0.82)); // metres on the pane
-  const t = U.showTime;
-  // Two layers: small beads that sit still, larger drops that run sideways and down.
-  const beads = mx_worley_noise_float(vec3(p.mul(26.0), 0.0));
-  const beadMask = smoothstep(0.3, 0.16, beads).mul(step(0.45, hash(floor(p.mul(26.0)).dot(vec2(1.0, 57.0)))));
-  const run = vec2(p.x.mul(9.0).add(t.mul(U.speed).mul(0.06)), p.y.mul(14.0).add(t.mul(0.7)));
-  const streak = mx_worley_noise_float(vec3(run.x, run.y.mul(0.35), 0.0));
-  const streakMask = smoothstep(0.22, 0.08, streak);
-  const drops = beadMask.max(streakMask).mul(U.rain);
-  // Refraction: drops act as little lenses, flipping and shrinking what is behind them.
-  const lens = vec2(beads.sub(0.15), streak.sub(0.15)).mul(0.06);
-  const behind = viewportSharedTexture(screenUV.sub(lens.mul(drops))).rgb;
-  const dust = mx_noise_float(vec3(p.mul(6.0), 1.0)).mul(0.5).add(0.5);
-  const sheen = vec3(0.75, 0.85, 1.0).mul(float(0.03).add(dust.mul(0.03)));
-  // A bright rim on the upper edge of each drop catches the sky.
-  const rim = smoothstep(0.3, 0.24, beads).sub(smoothstep(0.24, 0.18, beads)).max(0).mul(beadMask).mul(U.rain);
-  m.colorNode = behind.mul(float(1).sub(drops.mul(0.25))).add(sheen).add(drops.mul(0.05)).add(rim.mul(0.6));
-  m.opacityNode = clamp(drops.add(0.08).add(U.rain.mul(0.06)), 0, 1);
-  return m;
-}
-
-/** Grass tufts beside the line: crossed cards cut into blades, swaying, catching the low sun. */
-/** `dark` < 1: dead, dark grass for a night ride. */
-export function makeGrassMaterial(dark = 1): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, alphaTest: 0.5, roughness: 0.85 });
-  const q = uv();
-  const blade = abs(fract(q.x.mul(5.0)).mul(2.0).sub(1.0)).oneMinus();          // 0 at gaps, 1 at blade centre
-  const tall = hash(floor(q.x.mul(5.0)).add(positionWorld.x.mul(0.37).floor())).mul(0.5).add(0.5);
-  m.opacityNode = step(q.y, blade.mul(tall).mul(1.15));
-  const wp = positionWorld;
-  const tint = mx_noise_float(vec3(wp.x.mul(0.15), 0, wp.z.mul(0.15))).mul(0.5).add(0.5);
-  const base = dark < 1 ? mix(vec3(0.07, 0.06, 0.05), vec3(0.16, 0.13, 0.12), tint).mul(dark / 0.4) : mix(vec3(0.16, 0.22, 0.06), vec3(0.42, 0.42, 0.14), tint);
-  m.colorNode = mix(base.mul(0.5), base.mul(1.25), q.y);
-  // Sway in the wind (and with the music in trip looks).
-  const sway = sin(U.showTime.mul(2.2).add(wp.x.mul(0.6))).mul(0.08).add(U.kick.mul(U.trip).mul(0.2));
-  m.positionNode = positionLocal.add(vec3(sway.mul(q.y), 0, sway.mul(q.y).mul(0.5)));
   return m;
 }
 
@@ -766,7 +810,7 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
   // A soft shoulder so layered elements never blow out to white: colours stay colours.
   let arcCol = arcLin.div(float(1.0).add(dot(arcLin, vec3(0.3, 0.5, 0.2)).mul(0.8)));
   // Winding up for a lift (V.tension): rings converge on your gaze faster and faster, and the
-  // light strobes on the beat, eighths then sixteenths, as the moment nears.
+  // light breathes on the beat, deeper as the moment nears.
   // Not always rings: the wind-up takes the scene's bass style. Rings (shaped like the pulses) for
   // rings and circles, lines closing in on the horizon for the horizon and the road, a spiral for the swell.
   const angT0 = acos(clamp(dot(d, V.gaze), -1.0, 1.0));
@@ -777,13 +821,14 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
     select(bm.lessThan(3.5), abs(el).mul(1.3), angT0));
   const angT = angS.add(select(bm.greaterThan(3.5), th.mul(2.0 / (2.5 * 6.28318)), float(0.0)));
   const conv = pow(fract(angT.mul(2.5).add(U.showTime.mul(float(0.6).add(V.tension.mul(3.0))))), 18.0);
-  const strobeRate = select(V.tension.greaterThan(0.7), float(4.0), float(2.0));
-  const strobe = step(0.5, fract(U.beatPhase.mul(strobeRate))).mul(smoothstep(0.35, 0.9, V.tension));
+  // (One soft dip a beat. It was a strobe of eighths, then sixteenths: over a whole window, more than three
+  // flashes a second can bring on a seizure.)
+  const strobe = U.beatPhase.mul(6.28318).cos().oneMinus().mul(0.5).mul(smoothstep(0.35, 0.9, V.tension));
   // The lift lands (V.releaseT seconds ago): a shockwave out of your gaze.
   const shockX = angS.sub(V.releaseT.mul(2.6)).div(0.09);
   const shock = exp(shockX.mul(shockX).negate()).mul(exp(V.releaseT.mul(-1.2)));
   const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9)).add(vec3(shock.mul(1.4)));
-  arcCol = arcCol.mul(float(1.0).sub(strobe.mul(0.45))).add(windUp);
+  arcCol = arcCol.mul(float(1.0).sub(strobe.mul(0.25))).add(windUp);
   // The crash: an inverted flash that tears the old scene down.
   m.colorNode = mix(arcCol, vec3(1.0).sub(arcCol).add(V.crash.mul(0.6)), V.crash.mul(0.85));
   return m;

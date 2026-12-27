@@ -4,9 +4,27 @@
 // The helpers (box, cyl, sphere, lathe, T(SURF.x, ...) and so on) live in model-kit.ts.
 
 import * as THREE from 'three/webgpu';
-import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, cypress, merge, windowsOnFace, canopy, rockBlob, colorize, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, merge, windowsOnFace, rockBlob, colorize, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { canopy, cypress, hedgeBox, leafSkin } from './foliage';
 import { SPOOKY_MODELS } from './models-spooky';
 import { FAIR_MODELS } from './models-fair';
+
+/** A gutter along the front eaves, a chimney stack with its pots, and drainpipes down the corners. */
+const gutter = (w: number, y: number, z: number): Part[] => [T1(SURF.metal, box(w, 0.14, 0.16, 0, y - 0.02, z + 0.05, 0x3d4144))];
+const stack = (x: number, y: number, z: number): Part[] => [
+  T1(SURF.brick, box(0.75, 2, 0.75, x, y, z, 0x9b5a44)), T1(SURF.concrete, box(0.9, 0.12, 0.9, x, y + 1.02, z, 0xa79f90)), ...[-0.18, 0.18].map(k => T1(SURF.brick, cyl(0.11, 0.14, 0.45, x + k, y + 1.3, z, 0xb0694a, 6)))];
+const downpipes = (w: number, h: number, z: number): Part[] => [-1, 1].map(s => T1(SURF.metal, box(0.16, h, 0.2, s * (w / 2 - 0.3), h / 2, z + 0.1, 0x6d7072)));
+
+/** A rounded hill, `h` high and `w` to each side: placed close together, they run into one ridge. */
+const ridgeHill = (h: number, w: number, d: number): Part => {
+  const g = new THREE.PlaneGeometry(2, 2, 26, 14).rotateX(-Math.PI / 2), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), r = Math.min(1, Math.hypot(x, z));
+    p.setXYZ(i, x * w, h * (0.5 + 0.5 * Math.cos(r * Math.PI)) * (1 + 0.05 * Math.sin(x * 9) * Math.sin(z * 7)) - 0.3, z * d);
+  }
+  g.computeVertexNormals();
+  return T1(SURF.hill, colorize(g, 0x6f8a4a, 1));
+};
 
 export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ...SPOOKY_MODELS,
@@ -57,7 +75,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
   'fence-post': () => merge(T(SURF.wood, box(0.12, 1.25, 0.12, 0, 0.62, 0, 0xb9b2a3), box(0.14, 0.12, 0.14, 0, 1.3, 0, 0x8b8476))),
   'marker-post': () => merge([box(0.14, 1.1, 0.14, 0, 0.55, 0, 0xe9e5dc), box(0.16, 0.22, 0.16, 0, 1.1, 0, 0xb3453a)]),
-  'vine-stake': () => merge([box(0.08, 1.1, 0.08, 0, 0.55, 0, 0x7a5a3c), sphere(0.45, 0, 0.9, 0, 0x5f7a3a, 1, 0.6, 1, 6)]),
+  'vine-stake': () => merge([box(0.08, 1.1, 0.08, 0, 0.55, 0, 0x7a5a3c), ...leafSkin(sphere(0.34, 0, 0.95, 0, 0x5f7a3a, 1.2, 0.8, 0.8, 6), 90, 0.13, 0x5f7a3a, 4)]),
 
   // --- near structures (snare) ----------------------------------------------------
   'shed': () => merge([
@@ -69,17 +87,17 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     ...Array.from({ length: 10 }, (_, i) => box(0.08, 2.4, 0.04, -2.7 + i * 0.6, 1.3, 1.22, 0x7a3a28))),
   ]),
   'wall-house': () => merge([
-    T1(SURF.brick, box(5, 4.2, 4, 0, 2.1, 0, 0xb87a5c)), roof(5.4, 4.6, 1.6, 0, 4.2, 0, 0x8a4a35),
+    T1(SURF.brick, box(5, 4.2, 4, 0, 2.1, 0, 0xb87a5c)), roof(5.4, 4.8, 1.6, 0, 4.2, 0, 0x8a4a35), ...gutter(5.4, 4.2, 2.4), ...stack(1.6, 6, 0),
     ...windowsOnFace(5, 4.2, 2.0, 2, 2, 0.6, 0x4d5b66),
   ]),
   // Foreground variety: gardens, trees, lock-ups and little buildings, so the near window is not
   // all sheds and warehouses.
   'cottage': () => merge([
-    T1(SURF.plaster, box(5.5, 3.6, 4.2, 0, 1.8, 0, 0xf1e6cf)), roof(6, 4.8, 2, 0, 3.6, 0, 0x6e4b3a),
+    T1(SURF.plaster, box(5.5, 3.6, 4.2, 0, 1.8, 0, 0xf1e6cf)), roof(6, 5, 2, 0, 3.6, 0, 0x6e4b3a), ...gutter(6, 3.6, 2.5),
     T1(SURF.brick, box(0.7, 2.2, 0.7, 1.8, 5, -0.6, 0x9b5a44)),
     T1(SURF.wood, box(1, 2, 0.08, -1.2, 1, 2.12, 0x3f5e74)), box(1.8, 0.15, 1.2, -1.2, 2.3, 2.6, 0x6e4b3a),
     ...windowsOnFace(5.5, 3.6, 2.1, 1, 3, 0.9, 0x55606a),
-    ...T(SURF.foliage, box(5.5, 0.9, 0.7, 0, 0.45, 3.4, 0x58753a)),
+    ...hedgeBox(5.5, 0.9, 0.7, 0, 0.45, 3.4, 0x58753a),
   ]),
   'garages': () => {
     const parts: Part[] = [T1(SURF.concrete, box(12, 2.6, 5, 0, 1.3, 0, 0xb9b4aa)), T1(SURF.concrete, box(12.4, 0.25, 5.4, 0, 2.7, 0, 0x8e8a83))];
@@ -89,7 +107,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   },
   'allotment': () => {
     const parts: Part[] = [];
-    for (let i = 0; i < 5; i++) parts.push(...T(SURF.foliage, box(5, 0.35, 0.5, -1, 0.18, -2 + i * 1.1, i % 2 ? 0x6f9a44 : 0x8aa84e)));
+    for (let i = 0; i < 5; i++) parts.push(...hedgeBox(5, 0.35, 0.5, -1, 0.18, -2 + i * 1.1, i % 2 ? 0x6f9a44 : 0x8aa84e));
     // A little greenhouse and a water butt.
     parts.push(T1(SURF.glass, box(2.4, 2, 3, 3.6, 1, 0, 0xa8c4c8)), roof(2.6, 3.2, 0.7, 3.6, 2, 0, 0xcfe0e2));
     parts.push(cyl(0.4, 0.4, 1, -4.2, 0.5, 2, 0x2f5a3a, 10));
@@ -103,7 +121,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
   // A field hedge with a gap and an oak at the end: the foreground is mostly green in real life.
   'hedge': () => merge([
-    ...T(SURF.foliage, box(7, 1.7, 1.3, -4.5, 0.85, 0, 0x4f6b34)), ...T(SURF.foliage, box(6, 1.5, 1.2, 5.2, 0.75, 0.1, 0x587638)),
+    ...hedgeBox(7, 1.7, 1.3, -4.5, 0.85, 0, 0x4f6b34), ...hedgeBox(6, 1.5, 1.2, 5.2, 0.75, 0.1, 0x587638),
     T1(SURF.wood, box(2, 1.1, 0.08, 0.4, 0.75, 0.3, 0x8a7458)), T1(SURF.wood, box(0.15, 1.3, 0.15, -0.7, 0.65, 0.3, 0x5a4632)),
     cyl(0.3, 0.45, 4, 8.6, 2, -0.4, 0x5b4632, 7), ...canopy(8.6, 5.6, -0.4, 3, 0x4f7036, 71),
     ...canopy(-8.5, 1.2, 0.2, 1.2, 0x5f7d3e, 73, 0.7),
@@ -114,7 +132,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     for (let x = -5.25; x <= 5.3; x += 0.75) parts.push(T1(SURF.paint, box(0.1, 0.9, 0.06, x, 0.45, 3.4, 0xf2f0e8)));
     parts.push(T1(SURF.paint, box(10.6, 0.08, 0.05, 0, 0.7, 3.42, 0xf2f0e8)), T1(SURF.paint, box(10.6, 0.08, 0.05, 0, 0.3, 3.42, 0xf2f0e8)));
     const blooms = [0xd8486a, 0xf0c03a, 0x8a5cc8, 0xf08a3a, 0xe8e0f0];
-    for (let i = 0; i < 5; i++) parts.push(...T(SURF.foliage, box(1.6, 0.45, 0.8, -4.2 + i * 2.1, 0.25, 2.5, blooms[i])));
+    for (let i = 0; i < 5; i++) parts.push(...hedgeBox(1.6, 0.45, 0.8, -4.2 + i * 2.1, 0.25, 2.5, blooms[i]));
     parts.push(cyl(0.18, 0.25, 2.2, 3.5, 1.1, -1.5, 0x5b4632, 7), ...canopy(3.5, 3.2, -1.5, 1.7, 0x5c8a3a, 81));
     // The washing line: two poles, a line, and whatever is drying today.
     parts.push(T1(SURF.metal, box(0.08, 2.2, 0.08, -4.5, 1.1, -1, 0x9a9a96)), T1(SURF.metal, box(0.08, 2.2, 0.08, 0.5, 1.1, -1, 0x9a9a96)));
@@ -128,8 +146,8 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     const xs = [-1.4, -0.2, 1.1, 2];
     xs.forEach((x, i) => {
       const h = 5 + (i % 2) * 1.6;
-      parts.push(T1(SURF.paint, cyl(0.12, 0.18, h, x, h / 2, (i % 3) * 0.6 - 0.6, 0xe9e6dc, 6)));
-      parts.push(...canopy(x, h + 0.4, (i % 3) * 0.6 - 0.6, 1.3, 0x9cb85a, 60 + i, 1.3));
+      parts.push(T1(SURF.birch, cyl(0.06, 0.16, h, x, h / 2, (i % 3) * 0.6 - 0.6, 0xe9e6dc, 6)));
+      parts.push(...canopy(x, h - 0.5, (i % 3) * 0.6 - 0.6, 1.3, 0x86a24a, 60 + i, 1.7, { bark: 0xcfcabd, droop: 0.9, clumps: 9, fill: 0.75, leaf: 0.2 }));
     });
     return merge(parts);
   },
@@ -150,7 +168,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
       parts.push(...windowsOnFace(4, 6, 3.0, 2, 1, 0.6, 0x4d5b66).map(p => p));
       parts.push(T1(SURF.brick, box(0.5, 1.2, 0.8, x + 1.4, 7.4, -1, 0x8a4a35)));
     }
-    parts.push(roof(16.4, 6.6, 2.2, 0, 6, 0, 0x5d4f4a));
+    parts.push(T1(SURF.tile, roof(16.4, 6.8, 2.2, 0, 6, 0, 0x5d4f4a)), ...gutter(16.4, 6, 3.4));
     return merge(parts);
   },
   'barn': () => merge([
@@ -185,11 +203,13 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     T1(SURF.glass, box(14, 0.6, 0.06, 0, 5.8, 5.04, 0x6d7a84)),
   ]),
   'apartment': () => merge([
-    box(12, 14, 9, 0, 7, 0, 0xd9cdb6), box(12.3, 0.4, 9.3, 0, 14.2, 0, 0x9d8f7a),
-    ...windowsOnFace(12, 14, 4.5, 5, 6, 1.2, 0x56636e),
+    T1(SURF.facade, box(12, 14, 9, 0, 7, 0, 0xd9cdb6)), T1(SURF.concrete, box(12.4, 0.8, 9.4, 0, 14.3, 0, 0x9d8f7a)), T1(SURF.metal, box(2.5, 1.6, 2.5, 2, 15.4, -1, 0x9a9e9c)),
+    // Balconies up one side.
+    ...[1, 2, 3, 4].flatMap(k => [T1(SURF.concrete, box(3.4, 0.16, 1.2, -3.8, k * 2.8 + 0.2, 5, 0xb5ad9d)), T1(SURF.metal, box(3.4, 0.9, 0.05, -3.8, k * 2.8 + 0.75, 5.6, 0x5c666c))]),
+    ...downpipes(12, 14, 4.5),
   ]),
   'farmhouse': () => merge([
-    box(10, 5.5, 7, 0, 2.75, 0, 0xe6c999), roof(10.6, 7.6, 2.4, 0, 5.5, 0, 0xb4583a),
+    T1(SURF.plaster, box(10, 5.5, 7, 0, 2.75, 0, 0xd9bd8f)), roof(10.6, 7.8, 2.4, 0, 5.5, 0, 0xa8553a), ...gutter(10.6, 5.5, 3.9), ...stack(-3.6, 8, 0), ...stack(3.4, 8, 0),
     box(4, 3.5, 5, 6.8, 1.75, 0, 0xdcc08f), roof(4.3, 5.4, 1.4, 6.8, 3.5, 0, 0xa9533a),
     ...windowsOnFace(10, 5.5, 3.5, 2, 4, 0.8, 0x5a5048),
     cyl(0.25, 0.35, 3.2, -7, 1.6, 1, 0x4a3828, 7), ...canopy(-7, 4.4, 1, 2.3, 0x4f6e36, 31),
@@ -201,22 +221,43 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
 
   // --- lead row (heights follow pitch) -------------------------------------------------
+  // Town houses with three different tops. Their windows are drawn by the shader at true size (SURF.facade),
+  // so a taller one, for a higher note, has more floors, and no two copies share a front.
   'town-block': () => merge([
-    box(7, 10, 7, 0, 5, 0, 0xe8dcc4), box(7.4, 0.4, 7.4, 0, 10.2, 0, 0xa0563d),
-    ...windowsOnFace(7, 10, 3.5, 4, 3, 1.0, 0x4f5c66),
+    T1(SURF.facade, box(7, 10, 7, 0, 5, 0, 0xe8dcc4)), T1(SURF.concrete, box(7.5, 0.35, 7.5, 0, 9.9, 0, 0xc9bfac)), T1(SURF.concrete, box(7.2, 0.9, 7.2, 0, 10.4, 0, 0xb8ae9c)),
+    T1(SURF.metal, box(1.6, 1, 1.6, 1.6, 11.3, -1, 0x9a9e9c)), T1(SURF.metal, box(0.05, 2.6, 0.05, -2, 12, -1, 0x4c5054)), T1(SURF.metal, box(1.1, 0.04, 0.04, -2, 13, -1, 0x4c5054)), T1(SURF.metal, box(0.8, 0.04, 0.04, -2, 12.6, -1, 0x4c5054)),
+    ...downpipes(7, 9.8, 3.5),
   ]),
+  'town-block-gable': () => merge([
+    T1(SURF.facade, box(7, 9, 7, 0, 4.5, 0, 0xe3c9a6)), roof(7.7, 8, 2.8, 0, 9, 0, 0x9a4f38), ...gutter(7.8, 9, 4), ...downpipes(7, 9, 3.5),
+    ...stack(1.9, 11.6, -0.9), ...stack(-2.2, 11.2, 1),
+  ]),
+  'town-block-mansard': () => merge([
+    T1(SURF.facade, box(7, 8, 7, 0, 4, 0, 0xddd2bd)), T1(SURF.concrete, box(7.5, 0.3, 7.5, 0, 8.1, 0, 0xc9bfac)),
+    T1(SURF.tile, colorize(new THREE.CylinderGeometry(3.9, 5.1, 2.5, 4, 1).rotateY(Math.PI / 4).translate(0, 9.45, 0), 0x59606a)), T1(SURF.metal, box(5.4, 0.2, 5.4, 0, 10.75, 0, 0x7c8286)),
+    ...[-1.9, 0, 1.9].flatMap(x => [T1(SURF.paint, box(1.1, 1.5, 0.9, x, 9.2, 2.95, 0xd8d3c6)), T1(SURF.glass, box(0.75, 1.1, 0.06, x, 9.2, 3.42, 0x4f5c66)), T1(SURF.metal, box(1.3, 0.12, 1.1, x, 10, 2.95, 0x6a7076))]),
+    ...downpipes(7, 8, 3.5), ...stack(2.2, 11.2, -1.6),
+  ]),
+  // Mills and works: brick piers, tall iron-framed windows, a saw-tooth roof.
   'factory-block': () => merge([
-    T1(SURF.brick, box(8, 10, 8, 0, 5, 0, 0xa5654c)),
-    ...[-2.5, 0, 2.5].map(x => roof(1.2, 8, 1.2, x, 10, 0, 0x8a8c88)),
-    T1(SURF.brick, cyl(0.6, 0.8, 6, 2.5, 13, -2, 0x8a6b5c, 8)),
+    T1(SURF.works, box(8, 10, 8, 0, 5, 0, 0xa5654c)), ...[-4, -2, 0, 2, 4].map(x => T1(SURF.brick, box(0.45, 10.3, 0.4, x * 0.97, 5.15, 4.1, 0x98593f))),
+    T1(SURF.concrete, box(8.5, 0.3, 8.6, 0, 10.2, 0, 0xb3a894)),
+    ...[-2.6, 0, 2.6].map(x => T1(SURF.metal, roof(1.2, 8, 1.4, x, 10.3, 0, 0x8a8c88))),
+    T1(SURF.brick, cyl(0.55, 0.8, 7, 2.5, 13.5, -2, 0x8a6b5c, 10)), T1(SURF.brick, cyl(0.72, 0.65, 0.5, 2.5, 16.8, -2, 0x7a5a4c, 10)), T1(SURF.metal, box(2.2, 0.12, 2.6, -2.2, 3.1, 5.2, 0x6c7276)),
+  ]),
+  'factory-block-low': () => merge([
+    T1(SURF.works, box(11, 6.5, 8, 0, 3.25, 0, 0x9c6a50)), T1(SURF.concrete, box(11.4, 0.3, 8.4, 0, 6.6, 0, 0xb3a894)),
+    // Saw-tooth: glass to the north, slate to the south.
+    ...[-3.7, 0, 3.7].flatMap(x => [T1(SURF.tile, box(3.4, 0.16, 8, x + 0.15, 7.6, 0, 0x565c62, [0, 0, 0.5])), T1(SURF.glass, box(0.1, 1.7, 7.8, x - 1.3, 7.5, 0, 0x6d7a84))]),
+    T1(SURF.metal, cyl(0.35, 0.35, 5, 4.4, 9, -2, 0x8c8f8e, 10)), T1(SURF.metal, box(3, 3.4, 0.1, -3, 1.7, 4.05, 0x54646e)),
   ]),
   // A windbreak of Italian cypresses: flame-shaped, leafy, slightly different heights.
   // A hedgerow of field trees, oak and ash of different sizes: the countryside's skyline.
   'tree-line': () => {
-    const parts: Part[] = [...T(SURF.foliage, box(22, 1.4, 1.4, 0, 0.7, 0, 0x4d6a33))];
+    const parts: Part[] = [...hedgeBox(22, 1.4, 1.4, 0, 0.7, 0, 0x4d6a33)];
     [[-9, 1.1], [-5.5, 0.8], [-1.5, 1.25], [2.5, 0.9], [6, 1.15], [9.5, 0.75]].forEach(([x, k], i) => {
       parts.push(cyl(0.22 * k, 0.4 * k, 4 * k, x, 2 * k, 0, 0x5b4632, 7));
-      parts.push(...canopy(x, 4.6 * k + 1, 0, 2.6 * k, [0x4f7036, 0x5c7d3c, 0x47652f][i % 3], 90 + i));
+      parts.push(...canopy(x, 4.6 * k + 1, 0, 2.6 * k, [0x4f7036, 0x5c7d3c, 0x47652f][i % 3], 90 + i, 0.95, { leaf: 0.6, clumps: 9 }));
     });
     return merge(parts);
   },
@@ -225,7 +266,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     const crops = [0xd9c25a, 0x8fae4c, 0xc9b066, 0x6f9440];
     const parts: Part[] = [];
     for (let i = 0; i < 8; i++) parts.push(T1(SURF.grass, box(18, 0.12 + (i % 2) * 0.1, 0.9, 0, 0.08, -3.6 + i * 1.05, crops[(i >> 1) % crops.length])));
-    parts.push(...T(SURF.foliage, box(18, 1.5, 1.1, 0, 0.75, -5, 0x4f6b34)));
+    parts.push(...hedgeBox(18, 1.5, 1.1, 0, 0.75, -5, 0x4f6b34));
     parts.push(T1(SURF.wood, box(2.4, 1.1, 0.08, 5, 0.6, 4.6, 0x8a7458)), T1(SURF.wood, box(0.15, 1.3, 0.15, 3.7, 0.65, 4.6, 0x5a4632)));
     parts.push(cyl(0.7, 0.7, 1.2, -6, 0.6, 1, 0xd8c070, 12), cyl(0.7, 0.7, 1.2, -4.4, 0.6, 1.6, 0xcfb866, 12));
     // The scarecrow, arms out.
@@ -263,20 +304,21 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     T1(SURF.stone, box(6, 22, 6, 0, 11, 0, 0xd8c7a4)), cone(4.6, 7, 0, 25.5, 0, 0x9a5a3e, 4).rotateY(Math.PI / 4),
     box(1.4, 2.8, 0.1, 0, 17, 3.05, 0x3f3a34), box(6.6, 1, 6.6, 0, 22, 0, 0xc2b08c),
   ]),
-  'hill': () => merge([T1(SURF.grass, sphere(30, 0, 0, 0, 0x8a9a5b, 1.6, 0.55, 1, 14))]),
+  'hill': () => merge([ridgeHill(15, 58, 30)]),
   'chimney': () => merge([T1(SURF.brick, cyl(1.4, 2.4, 40, 0, 20, 0, 0xa8644a, 12)), cyl(1.6, 1.6, 1.5, 0, 39, 0, 0x8c4a3c, 12), T1(SURF.metal, box(16, 9, 12, 8, 4.5, -4, 0xa9aaa5))]),
 
   // --- ambient ------------------------------------------------------------------------
   'tree': () => merge([cyl(0.22, 0.38, 3.4, 0, 1.7, 0, 0x5b4632, 7), cyl(0.08, 0.12, 2, 0.6, 3.6, 0.2, 0x5b4632, 5),
     ...canopy(0, 4.6, 0, 2.6, 0x587a3d, 11)]),
-  'plane-tree': () => merge([cyl(0.35, 0.5, 4.5, 0, 2.25, 0, 0x9c917d, 8), ...canopy(0, 6.6, 0, 3.8, 0x6b8a45, 23)]),
+  'plane-tree': () => merge([cyl(0.3, 0.45, 4.8, 0, 2.4, 0, 0x8f8571, 8), ...canopy(0, 6.6, 0, 3.8, 0x6b8a45, 23, 0.85, { bark: 0x8f8571, clumps: 15 })]),
   'cypress': () => merge(cypress(0, 0.85, 0x2d4628, 2)),
   'bush': () => merge(canopy(0, 0.8, 0, 1.3, 0x6d8442, 5, 0.6)),
-  'far-hill': () => merge([T1(SURF.grass, sphere(120, 0, -10, 0, 0x93a46a, 2.2, 0.45, 1, 16))]),
+  'far-hill': () => merge([ridgeHill(44, 260, 120)]),
 
   // --- the other window: Provence ---------------------------------------------------------
-  'poplar': () => merge([cyl(0.18, 0.3, 2.5, 0, 1.25, 0, 0x6b5a45, 6), ...T(SURF.foliage,
-    sphere(1.4, 0, 6.5, 0, 0x4f6e32, 1, 3.4, 1, 9), sphere(1.1, 0.4, 9.5, 0.2, 0x5a7a38, 1, 2.6, 1, 8), sphere(0.9, -0.3, 4.2, -0.2, 0x46642c, 1, 1.8, 1, 7))]),
+  'poplar': () => merge([cyl(0.18, 0.3, 2.5, 0, 1.25, 0, 0x6b5a45, 6),
+    ...leafSkin(sphere(1.4, 0, 6.5, 0, 0x4f6e32, 1, 3.4, 1, 9), 700, 0.4, 0x4f6e32, 5, { droop: -0.8 }), ...leafSkin(sphere(1.1, 0.4, 9.5, 0.2, 0x5a7a38, 1, 2.6, 1, 8), 420, 0.36, 0x5a7a38, 6, { droop: -0.8 }),
+    ...leafSkin(sphere(0.9, -0.3, 4.2, -0.2, 0x46642c, 1, 1.8, 1, 7), 260, 0.34, 0x46642c, 7, { droop: -0.8 })]),
   'lavender-row': () => merge([
     ...[-4, -2, 0, 2, 4].map(z => T1(SURF.lavender, colorize(new THREE.CylinderGeometry(0.55, 0.55, 12, 10, 1).rotateZ(Math.PI / 2).scale(1, 0.75, 1).translate(0, 0.2, z), 0x8f78c9, 0.6))),
     ...[-3, -1, 1, 3].map(z => box(12, 0.02, 1.2, 0, 0.01, z, 0x9b7d5a)),
@@ -377,11 +419,8 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     T1(SURF.glow, sphere(0.6, 0, 18.5, 0, 0xffffff, 1, 1, 1, 8)),
   ]),
   // Held notes. Segments overlap so a row of them reads as one shape; scaled in height by pitch.
-  'ridge': () => merge([
-    T1(SURF.rock, sphere(10, 0, 0, 0, 0x8f897d, 1.25, 1.5, 0.9, 12)),
-    T1(SURF.stone, sphere(5.2, 0, 11.2, 0, 0xf4f3ee, 1.5, 0.55, 1.0, 10)),
-  ]),
-  'ridge-low': () => merge([T1(SURF.grass, sphere(8, 0, 0, 0, 0x7d8f50, 1.3, 1, 1, 12))]),
+  'ridge': () => merge([ridgeHill(15, 26, 16)]),
+  'ridge-low': () => merge([ridgeHill(8, 20, 12)]),
   'lavender-ridge': () => merge([T1(SURF.lavender, sphere(7, 0, 0, 0, 0x8d78c4, 1.4, 0.9, 1, 12))]),
   'light-ribbon': () => merge([
     T1(SURF.glow, colorize(new THREE.CylinderGeometry(0.28, 0.28, 9.6, 8, 1).rotateZ(Math.PI / 2), 0xbfe8ff)),
@@ -534,7 +573,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     ];
     for (let i = 0; i <= 6; i++) parts.push(T1(SURF.paint, box(0.1, 2.5, 4.1, -4.5 + i * 1.5, 1.45, 0, 0xf4f2ec)));
     parts.push(T1(SURF.paint, box(9.1, 0.1, 0.1, 0, 4.2, 0, 0xf4f2ec)));
-    parts.push(...T(SURF.foliage, sphere(0.6, -3, 1.2, 1.2, 0x5f8a3e), sphere(0.7, 1.5, 1.3, 1, 0x6e9440), sphere(0.5, 3.4, 1.1, -1, 0x557a36)));
+    parts.push(...leafSkin(sphere(0.6, -3, 1.2, 1.2, 0x5f8a3e), 80, 0.22, 0x5f8a3e, 1), ...leafSkin(sphere(0.7, 1.5, 1.3, 1, 0x6e9440), 90, 0.22, 0x6e9440, 2), ...leafSkin(sphere(0.5, 3.4, 1.1, -1, 0x557a36), 70, 0.2, 0x557a36, 3));
     return merge(parts);
   },
   // Ruined abbey arches: a broken stone wall with tall pointed windows open to the sky.

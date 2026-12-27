@@ -5,7 +5,7 @@
 // SURF.glow is self-lit, so fire, embers, eyes and candle flames burn through the night.
 
 import * as THREE from 'three/webgpu';
-import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, canopy, rockBlob, colorize, merge, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, rockBlob, colorize, merge, tmpM, tmpQ, tmpE, type Part } from './model-kit';
 
 // --- palette -----------------------------------------------------------------------------------
 const CHAR = 0x1c1816;      // charcoal

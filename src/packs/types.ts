@@ -200,9 +200,9 @@ export interface Pack {
   themeCycle: ThemeName[];
   themeBySection?: Partial<Record<string, ThemeName>>;
   /** Lighting keyframes over track position 0..1. */
-  /** 0..1: how milky the sky is (Star Guitar's bleached summer haze is about 0.6). */
-  haze?: number;
-  light: { at: number; sky: string; horizon: string; sun: string; sunIntensity: number; sunElevation: number; fog?: number }[];
+  light: { at: number; sky: string; horizon: string; sun: string; sunIntensity: number; sunElevation: number; sunAzimuth?: number; fog?: number }[];
+  /** 0..1: how much of the sky has cloud in it (rides with a real sky; 0.5 when left out). */
+  clouds?: number;
   /**
    * The card the ride waits at while the song is read: 'station-board' (a lineside shed with the
    * name board, a departures strip and a platform clock) or 'launch-screen' (a floating screen
@@ -245,5 +245,5 @@ export interface Pack {
   storm?: { rain?: string; lightning?: number; pulse?: string };
   /** The far window's disco takeover on breaks and drops (render/otherside.ts). Default true. */
   farTakeover?: boolean;
-  window: { width: number; height: number; bottom: number; pillar: number; distance: number; frame: string; wall: string };
+  window: { width: number; height: number; bottom: number; pillar: number; distance: number; frame: string; wall: string; /** Seat cloth. */ seat?: string };
 }

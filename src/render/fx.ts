@@ -7,7 +7,7 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, uniform, Fn, vec2, vec3, vec4, float, screenUV, mix, abs, atan, cos, sin, length, mod, fract, floor, step,
-  mx_noise_float, select, mrt, output, emissive, normalView, directionToColor, colorToDirection, sample, luminance, hash, dot, clamp, smoothstep, convertToTexture, max, pow, time, interleavedGradientNoise, screenCoordinate,
+  mx_noise_float, select, mrt, output, emissive, normalView, directionToColor, colorToDirection, sample, luminance, hash, dot, clamp, smoothstep, If, perspectiveDepthToViewZ, convertToTexture, max, min, pow, time, interleavedGradientNoise, screenCoordinate,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -146,11 +146,20 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     u = abs(fract(u.mul(0.5)).mul(2.0).sub(1.0)).oneMinus();
     // RGB split, radial, kicked by snares.
     const off = u.sub(0.5).mul(W.rgb.mul(float(0.004).add(U.snare.mul(0.012))).add(W.glitch.mul(0.01)));
-    // Motion blur from the train's travel: near things smear sideways, far things stay sharp.
     const viewZ = scenePass.getViewZNode();
-    // (the carriage itself, within a few metres, travels with the camera and stays sharp)
-    const smear = clamp(W.blurK.div(max(viewZ.negate(), 0.5)), 0, 0.05).mul(smoothstep(2.5, 3.5, viewZ.negate()));
-    const blurStep = W.blurDir.mul(smear).div(5.0);
+    const z0 = viewZ.negate();
+    // Motion blur from the train's travel, like a shutter: every pixel gathers along the line of
+    // travel, and each thing it meets on the way is let in only if its own smear reaches this far.
+    // So a near pole spreads softly over the fields behind it, the fields never bleed onto the pole,
+    // and the carriage (within a few metres) moves with the camera and stays sharp. The steps are
+    // jittered: a fine grain instead of ghosts.
+    const reachOf = (z: any) => clamp(W.blurK.div(max(z, 3.5)), 0, 0.05).mul(smoothstep(2.6, 3.4, z)).mul(0.5);
+    const depthTex = scenePass.getTextureNode('depth');
+    // (three's WebGL2 code for a depth lookup at a given level doesn't compile; there the plain one will do.)
+    const webgpu = (renderer.backend as any).isWebGPUBackend;
+    const depthAt = (at: any) => perspectiveDepthToViewZ(webgpu ? depthTex.sample(at).level(0).r : depthTex.sample(at).r, float(camera.near), float(camera.far)).negate();
+    const own = reachOf(z0).toVar();
+    const jitter = interleavedGradientNoise(screenCoordinate.xy.add(fract(time.mul(7.0)).mul(61.0)));
     // Warp: a zoom smear towards the centre (a section jump, or the hyperspace look on the kick).
     const zb = W.warp.mul(0.22).add(W.hyper.mul(float(0.02).add(U.kick.mul(0.06))));
     // The clean view (the main window of a two-window ride): only the motion blur, and the warp
@@ -159,11 +168,34 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const zc = W.warp.mul(W.warpAll).mul(0.22);
     const clean = vec3(0).toVar();
     const acc = vec3(0).toVar();
-    for (let i = 0; i < 6; i++) {
-      const o = blurStep.mul(i - 2.5).sub(u.sub(0.5).mul(zb.mul(i / 5)));
-      acc.addAssign(vec3(src.sample(u.add(off).add(o)).r, src.sample(u.add(o)).g, src.sample(u.sub(off).add(o)).b));
-      clean.addAssign(src.sample(uv0.add(blurStep.mul(i - 2.5)).sub(uv0.sub(0.5).mul(zc.mul(i / 5)))).rgb);
-    }
+    If(S.lessThan(0.999), () => {
+      const sum = src.sample(uv0).level(0).rgb.div(max(own, 0.0006)).toVar(), wsum = float(1).div(max(own, 0.0006)).toVar();
+      const most = clamp(W.blurK.div(4.2), 0, 0.05).mul(0.5).toVar();
+      If(z0.greaterThan(2.6).and(W.blurK.greaterThan(0.001)), () => {
+        const N = 14;
+        for (let k = 0; k < N; k++) {
+          const o = jitter.add(k).div(N).mul(2).sub(1).mul(most);
+          const at = uv0.add(W.blurDir.mul(o));
+          const z = depthAt(at);
+          const theirs = reachOf(z);
+          const reach = mix(min(theirs, own), theirs, step(z, z0.add(0.4)));
+          const w = smoothstep(reach.add(0.0009), reach.sub(0.0009), abs(o)).mul(step(2.6, z)).div(max(reach, 0.0006));
+          sum.addAssign(src.sample(at).level(0).rgb.mul(w)); wsum.addAssign(w);
+        }
+      });
+      clean.assign(sum.div(wsum));
+      If(zc.greaterThan(0.0005), () => {
+        for (let k = 1; k < 6; k++) clean.addAssign(src.sample(uv0.sub(uv0.sub(0.5).mul(zc.mul(k / 5)))).level(0).rgb);
+        clean.divAssign(6);
+      });
+    });
+    If(S.greaterThan(0.001), () => {
+      const blurStep = W.blurDir.mul(own).mul(2 / 6);
+      for (let i = 0; i < 6; i++) {
+        const o = blurStep.mul(jitter.add(i - 3)).sub(u.sub(0.5).mul(zb.mul(i / 5)));
+        acc.addAssign(vec3(src.sample(u.add(off).add(o)).level(0).r, src.sample(u.add(o)).level(0).g, src.sample(u.sub(off).add(o)).level(0).b));
+      }
+    });
     // Trip looks repaint the sky: a rolling sunburst in the palette, spinning with the kicks.
     const skyMask = smoothstep(1500.0, 2500.0, viewZ.negate()).mul(W.trip);
     const sc = uv0.sub(vec2(0.5, 0.35)).mul(vec2(W.aspect, 1));
@@ -181,7 +213,7 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const streak = smoothstep(head.sub(len), head, rr).mul(float(1).sub(smoothstep(head, head.add(0.003), rr))).mul(smoothstep(0.55, 0.56, hash(lane.add(7.0)))).mul(smoothstep(0.02, 0.12, rr)).mul(thin);
     const streakCol = mix(vec3(0.75, 0.9, 1.0), palette(lh.add(U.hue)), 0.45).mul(streak).mul(W.warp.mul(wAll).mul(1.6).add(W.hyper.mul(S).mul(0.6)));
     const flash = pow(W.warp.mul(wAll), 4.0).mul(0.45);
-    return vec4(mix(clean.div(6.0), mix(acc.div(6.0), skyCol, skyMask), S).add(streakCol).add(flash), 1);
+    return vec4(mix(clean, mix(acc.div(6.0), skyCol, skyMask), S).add(streakCol).add(flash), 1);
   })();
 
   const warpedTex = convertToTexture(warped);

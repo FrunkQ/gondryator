@@ -10,6 +10,7 @@ import { sampleEnvelope, type Envelope, type Score, type ScoreEvent } from '../s
 import type { CameraRig } from './rig';
 import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
+import { isWired } from './wires';
 
 interface LayerState {
   layer: PackLayer;
@@ -128,6 +129,15 @@ export class Spawner {
     this.consumed = i;
     this.ingest();
   }
+
+  /** The poles that carry wires, as they stand now (render/wires.ts). */
+  poles() {
+    this.wired.length = 0;
+    for (const l of this.live) if (isWired(l.obj.model) && l.obj.vx === 0) this.wired.push(l.obj);
+    for (const items of this.ambientCells.values()) for (const l of items) if (isWired(l.obj.model)) this.wired.push(l.obj);
+    return this.wired;
+  }
+  private wired: PooledObject[] = [];
 
   /** Pull newly committed score events into layer queues. */
   private ingest() {

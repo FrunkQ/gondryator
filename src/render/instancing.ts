@@ -9,7 +9,7 @@
 // materials use to make every copy of a model look a little different.
 
 import * as THREE from 'three/webgpu';
-import { attribute, vec3, vec4, dot, Fn, positionGeometry, normalGeometry, normalLocal, varying } from 'three/tsl';
+import { attribute, vec3, vec4, dot, Fn, positionGeometry, normalGeometry, normalLocal, varying, sqrt } from 'three/tsl';
 
 const STRIDE = 16;
 const row = (k: number) => attribute('inst' + k, 'vec4');
@@ -17,6 +17,8 @@ const row = (k: number) => attribute('inst' + k, 'vec4');
 /** The instance's tint and seed, in the fragment shader. */
 export const instanceTint = varying(row(3).xyz, 'vInstTint');
 export const instanceSeed = varying(row(3).w, 'vInstSeed');
+/** How far the instance is stretched along each of its own axes: patterns drawn at true size need it. */
+export const instanceSize = varying(sqrt(vec3(row(0).x.mul(row(0).x).add(row(2).x.mul(row(2).x)), row(1).y.mul(row(1).y), row(0).z.mul(row(0).z).add(row(2).z.mul(row(2).z)))), 'vInstSize');
 
 /** Model space to the mesh's space, for the instance being drawn; sets the normal as it goes. */
 export const placeInstance = Fn(([p]) => {
@@ -37,8 +39,9 @@ export class Instances {
   readonly array: Float32Array;
   private buffer: THREE.InstancedInterleavedBuffer;
   private geo: THREE.InstancedBufferGeometry;
+  readonly sprays: number;
 
-  constructor(model: THREE.BufferGeometry, material: THREE.Material, readonly capacity: number) {
+  constructor(model: THREE.BufferGeometry, material: THREE.Material, readonly capacity: number, leaf?: THREE.Material) {
     this.array = new Float32Array(capacity * STRIDE);
     this.buffer = new THREE.InstancedInterleavedBuffer(this.array, STRIDE, 1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
@@ -47,14 +50,38 @@ export class Instances {
     g.index = model.index;
     for (let k = 0; k < 4; k++) g.setAttribute('inst' + k, new THREE.InterleavedBufferAttribute(this.buffer, 4, k * 4));
     g.instanceCount = 0;
+    this.sprays = model.userData.sprays ?? 0;
     this.mesh = new THREE.Mesh(g, material);
+    // The leaves are drawn by a mesh of their own, from the same vertices and placements.
+    if (this.sprays && leaf) {
+      const solid = g.getAttribute('position').count - this.sprays;
+      const l = this.leafGeo = new THREE.InstancedBufferGeometry();
+      for (const [k, v] of Object.entries(g.attributes)) l.setAttribute(k, v as THREE.BufferAttribute);
+      l.instanceCount = 0;
+      g.setDrawRange(0, solid);
+      l.setDrawRange(solid, this.sprays);
+      const crown = new THREE.Mesh(l, leaf);
+      crown.frustumCulled = false;
+      crown.castShadow = crown.receiveShadow = true;
+      this.mesh.add(crown);
+    }
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.userData.instances = this;
   }
 
+  /** Draw this share of the model's leaves (0..1); everything else always shows. */
+  set leaves(k: number) {
+    if (!this.leafGeo) return;
+    this.leafGeo.setDrawRange(this.geo.getAttribute('position').count - this.sprays, Math.round(this.sprays * k / 6) * 6);
+  }
+  private leafGeo: THREE.InstancedBufferGeometry | null = null;
+
+  /** Draw only this share of the model's triangles (for grass: any first part of a tuft is a thinner tuft). */
+  thin(k: number) { this.geo.setDrawRange(0, Math.round(this.geo.getAttribute('position').count * k / 3) * 3); }
+
   get count() { return this.geo.instanceCount; }
-  set count(n: number) { this.geo.instanceCount = n; this.mesh.visible = n > 0; }
+  set count(n: number) { this.geo.instanceCount = n; if (this.leafGeo) this.leafGeo.instanceCount = n; this.mesh.visible = n > 0; }
 
   /** A turn about y, a scale and a place, with a tint and a seed. */
   set(i: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, rotY: number, tint: THREE.Color, seed: number) {
@@ -73,5 +100,5 @@ export class Instances {
     this.buffer.needsUpdate = true;
   }
   /** (The model's own vertices belong to every mesh that uses it, so only the placements go.) */
-  dispose() { this.geo.dispose(); }
+  dispose() { this.geo.dispose(); this.leafGeo?.dispose(); }
 }

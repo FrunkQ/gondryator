@@ -3,8 +3,9 @@
 
 import * as THREE from 'three/webgpu';
 import { getModel } from './models';
-import { makeSceneryMaterial, makePlainMaterial } from './shaders';
+import { makeLeafMaterial, makeSceneryMaterial, makePlainMaterial } from './shaders';
 import { FLAGS } from './flags';
+import { QUALITY } from './quality';
 import { Instances } from './instancing';
 import { perf } from '../ui/frames';
 
@@ -26,7 +27,7 @@ export interface PooledObject {
   seed: number;
 }
 
-let sharedScenery: THREE.Material | undefined;
+let sharedScenery: THREE.Material | undefined, sharedLeaf: THREE.Material | undefined;
 /** Steps round 0..1 so that neighbours never get close seeds (the golden ratio). */
 let nextSeed = 0;
 
@@ -38,7 +39,7 @@ export class Pools {
   private capacity: number;
   private free: PooledObject[] = [];
 
-  constructor(capacity = 160, material?: THREE.Material) {
+  constructor(capacity = 160, material?: THREE.Material, private leaf: THREE.Material | undefined = FLAGS.procedural ? (sharedLeaf ??= makeLeafMaterial()) : undefined) {
     this.capacity = capacity;
     this.material = material ?? (sharedScenery ??= FLAGS.procedural ? makeSceneryMaterial() : makePlainMaterial());
   }
@@ -47,7 +48,7 @@ export class Pools {
     let m = this.meshes.get(model);
     if (!m) {
       const cap = model === 'fence-post' || model === 'marker-post' || model === 'vine-stake' || model === 'catenary-pole' ? this.capacity * 2 : this.capacity;
-      m = new Instances(getModel(model), this.material, cap);
+      m = new Instances(getModel(model), this.material, cap, this.leaf);
       m.mesh.castShadow = true;
       m.mesh.receiveShadow = true;
       this.meshes.set(model, m);
@@ -101,7 +102,14 @@ export class Pools {
   }
 
   flush() {
-    for (const m of this.meshes.values()) m.flush();
+    for (const m of this.meshes.values()) {
+      m.flush();
+      if (!m.sprays || !m.count) continue;
+      // Leaves: as many as the nearest copy needs, and the machine can take.
+      let near = 1e9;
+      for (let i = 0; i < m.count; i++) near = Math.min(near, Math.abs(m.array[i * 16 + 11]));
+      m.leaves = QUALITY.leaves * THREE.MathUtils.clamp(Math.round(340 / near) / 10, 0.3, 1);
+    }
   }
 
   get activeCount() {
