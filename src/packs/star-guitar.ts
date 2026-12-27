@@ -105,5 +105,13 @@ export const STAR_GUITAR: Pack = {
   // other window, and only show out of it (see FxDirector.split).
   fx: { cycle: ['clean', 'prism', 'hyper', 'trip', 'fold', 'tunnel', 'kaleido', 'thermal', 'echo', 'liquid'], bySection: { breakdown: 'liquid', intro: 'clean' } },
   sectionEvents: { onNewSection: 'overpass', onBreakdown: 'train-car' },
+  // When the drums drop out: over the water, through the night, to sunrise on the drop.
+  crossing: { theme: 'country', layers: {
+    trackside: { models: ['channel-buoy'], depth: 15, jitter: 2 },
+    near: { models: ['rowing-boat'], depth: 27, jitter: 5 },
+    mid: { models: ['moored-yacht'], depth: 58, jitter: 12 },
+    row: { models: ['float-lantern'], depth: 24, jitter: 3, pitchDepth: 1.1, tints: ['#ffffff', '#ffe2c4', '#ffd0b0', '#fff0c8'] },
+    far: { models: ['sky-lantern'], depth: 82, jitter: 18, scale: 1.5, y: 24, pitchY: 1.1 },
+  } },
   window: { width: 2.1, height: 1.1, bottom: -0.47, pillar: 0.26, distance: 1.0, frame: '#7d8483', wall: '#c4bdac' },
 };

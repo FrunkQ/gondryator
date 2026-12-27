@@ -15,20 +15,26 @@ export const hillside = Fn(([p]) => {
   return mix(grass.mul(crowns.mul(0.2).add(0.9)), vec3(0.028, 0.045, 0.018).mul(crowns.mul(1.1).add(0.45)), wood);
 });
 
+const RANGES = [[330, 5, 26], [640, 16, 62], [1300, 40, 130]];
+/** Height of range i's crest at world x. */
+const crest = (i: number) => Fn(([x]) => {
+  const [depth, low, high] = RANGES[i], long = 1 / (depth * 0.55);
+  const a = mx_noise_float(vec2(x.mul(long), i * 9.1 + 3)).mul(0.5).add(0.5), b = mx_noise_float(vec2(x.mul(long * 3.3), i * 5.7)).mul(0.5).add(0.5);
+  const trees = mx_noise_float(vec2(x.mul(1 / 7), i)).mul(1.6).add(mx_noise_float(vec2(x.mul(1 / 23), i + 4)).mul(2.4));
+  return a.mul(0.72).add(b.mul(0.28)).pow(1.4).mul(high - low).add(low).add(trees.mul(1 + i * 0.5));
+});
+/** The ranges back to front, for water that mirrors them: how far off, and how high at x. */
+export const hillHeights = [2, 1, 0].map(i => [RANGES[i][0], crest(i)]);
+
 export class Horizon {
   readonly group = new THREE.Group();
   private ranges: { mesh: THREE.Mesh; step: number }[] = [];
   constructor() {
-    [[330, 5, 26], [640, 16, 62], [1300, 40, 130]].forEach(([depth, low, high], i) => {
+    RANGES.forEach(([depth], i) => {
       const cols = 220, rows = 9, width = depth * 4.4, step = width / cols;
       const g = new THREE.PlaneGeometry(width, 1, cols, rows).translate(0, 0.5, 0);
       const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-      const at = uniform(0), long = 1 / (depth * 0.55);
-      const height = Fn(([x]) => {
-        const a = mx_noise_float(vec2(x.mul(long), i * 9.1 + 3)).mul(0.5).add(0.5), b = mx_noise_float(vec2(x.mul(long * 3.3), i * 5.7)).mul(0.5).add(0.5);
-        const trees = mx_noise_float(vec2(x.mul(1 / 7), i)).mul(1.6).add(mx_noise_float(vec2(x.mul(1 / 23), i + 4)).mul(2.4));
-        return a.mul(0.72).add(b.mul(0.28)).pow(1.4).mul(high - low).add(low).add(trees.mul(1 + i * 0.5));
-      });
+      const at = uniform(0), height = crest(i);
       m.positionNode = Fn(() => {
         const x = positionLocal.x.add(at), up = positionLocal.y;            // up: 0 foot, 1 crest
         const h = height(x), s = height(x.add(6)).sub(height(x.sub(6))).div(12);

@@ -4,10 +4,11 @@
 // the colour of the ground they stand on, so the meadow runs into the fields beyond with no edge.
 
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, vec3, vec4, float, mix, sin, dot, normalize, smoothstep, positionWorld, normalWorldGeometry, cameraViewMatrix, normalLocal, step, fract, mx_noise_float, varying } from 'three/tsl';
+import { Fn, attribute, vec3, vec4, float, mix, sin, dot, normalize, smoothstep, positionWorld, normalWorldGeometry, cameraViewMatrix, normalLocal, step, fract, mx_noise_float, varying, modelWorldMatrix } from 'three/tsl';
 import { Instances, instancePosition, instanceSeed, instanceTint } from './instancing';
 import { leafLit } from './sky';
 import { U } from './shaders';
+import { underWater } from './crossing';
 import { QUALITY } from './quality';
 
 export const TILE = 48;
@@ -26,7 +27,8 @@ export function makeBladeMaterial(dark = 1): THREE.MeshLambertNodeMaterial {
     const wx = at.x.add(instanceTint.x);
     const gust = sin(U.showTime.mul(1.3).add(wx.mul(0.11)).add(at.z.mul(0.2))).mul(0.5).add(0.5);
     const lean = sin(U.showTime.mul(3.1).add(wx.mul(0.9)).add(instanceSeed.mul(6))).mul(0.05).add(gust.mul(0.12)).add(U.kick.mul(U.trip).mul(0.2)).mul(h.mul(h));
-    return at.add(vec3(lean.negate(), lean.abs().mul(-0.3), lean.mul(0.4)));
+    // (None grows in the water of a crossing.)
+    return at.add(vec3(lean.negate(), lean.abs().mul(-0.3), lean.mul(0.4))).mul(vec3(1, underWater(modelWorldMatrix.mul(vec4(at, 1)).xyz).oneMinus(), 1));
   })();
   const t = meadow(positionWorld.xz);
   const green = varying(mix(LUSH, DRY, smoothstep(0.42, 0.75, t.add(instanceSeed.sub(0.5).mul(0.35)))), 'vGreen');

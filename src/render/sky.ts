@@ -29,6 +29,8 @@ export const AIR = {
   below: uniform(new THREE.Color(0.1, 0.12, 0.06)),
   /** Haze per metre at ground level. */
   haze: uniform(0.0012),
+  /** 0..1: how far the stars are out. */
+  stars: uniform(0),
   /** 0: clear sky, 1: every cloud there is. */
   clouds: uniform(1),
   /** Where the wind has blown the cloud shadows to (m), and how much of the ground is in shade. */
@@ -43,6 +45,8 @@ export const AIR = {
   edges: [0, 1, 2, 3].map(() => uniform(new THREE.Vector4(1e9, 0, 1, 1))),
 };
 
+/** Seconds, for things that shimmer. */
+export const U_TIME = uniform(0);
 /** Light from the clear sky in direction `d`. */
 const clearSky = Fn(([d]) => {
   const e = d.y.max(0);
@@ -52,6 +56,17 @@ const clearSky = Fn(([d]) => {
   const halo = pow(mu, 5.0).mul(0.22).mul(low.mul(0.8).add(0.2)).add(pow(mu, 40.0).mul(0.5)).add(pow(mu, 400.0).mul(1.6));
   return base.add(AIR.glow.mul(halo));
 });
+/** Stars: one to a cell of the sky at most, few of them bright, each with its own slow twinkle. */
+const starLight = Fn(([d]) => {
+  const q = vec2(atan(d.x, d.z.negate()).mul(60), asin(clamp(d.y, -1, 1)).mul(60)), c = q.floor();
+  const h = fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.55)), g = fract(h.mul(91.7)), k = fract(h.mul(713.3));
+  const off = length(q.fract().sub(vec2(g, k).mul(0.6).add(0.2)).mul(vec2(cos(asin(clamp(d.y, -1, 1))).max(0.2), 1)));
+  const bright = pow(fract(h.mul(37.3)), 7.0).mul(5).add(0.35);
+  const band = pow(mx_noise_float(d.mul(2.1).add(3)).mul(0.5).add(0.5), 2).mul(exp(abs(dot(d, normalize(vec3(0.5, 0.45, 0.74)))).mul(-4)));
+  const twinkle = sin(U_TIME.mul(g.mul(2).add(0.8)).add(k.mul(40))).mul(0.2).add(0.8);
+  return mix(vec3(0.75, 0.85, 1.15), vec3(1.15, 0.95, 0.75), k).mul(smoothstep(0.1, 0.02, off)).mul(step(0.62, h)).mul(bright).mul(twinkle).add(vec3(0.05, 0.06, 0.1).mul(band)).mul(smoothstep(0.0, 0.22, d.y)).mul(AIR.stars).mul(0.55);
+});
+
 /** The colour distance fades to, looking along `v`: the sky just above the horizon there. */
 export const airColour = Fn(([v]) => clearSky(normalize(vec3(v.x, 0.015, v.z))));
 
@@ -148,6 +163,8 @@ function cloudNoise(size = 64): THREE.Data3DTexture {
 /** The whole sky: a dome to draw, a plain one for reflections, and the painter of clouds. */
 export class Sky {
   readonly dome: THREE.Mesh;
+  /** The sky in direction `d`, a little more simply: what still water shows. */
+  readonly mirrored: (d: any) => any;
   /** The cloudless sky over a patch of ground, for baking the light that comes from all round. */
   readonly envDome: THREE.Mesh;
   readonly ground = uniform(new THREE.Color(0.1, 0.12, 0.06));
@@ -182,13 +199,12 @@ export class Sky {
     this.w = [512, 2048, 4096][detail]; this.h = this.w / 4;
     this.pans = this.makePans();
     const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: true });
-    mat.colorNode = Fn(() => {
-      const d = normalize(positionWorld.sub(cameraPosition));
-      let c: any = clearSky(d);
+    const look = (d: any, sharp: boolean) => {
+      let c: any = clearSky(d).add(starLight(d));
       const el = asin(clamp(d.y, 0, 1)).div(Math.PI / 2);
       const at = vec2(atan(d.x, d.z.negate()).div(2 * Math.PI).add(0.5), pow(el, 1 / 1.6));
       // (Four soft taps smooth away the painter's dithering.)
-      const soft = (i: number) => [[-0.75, -0.3], [0.3, -0.75], [0.75, 0.3], [-0.3, 0.75]].map(([x, y]) => texture(this.pans[i].texture, at.add(vec2(x / this.w, y / this.h))).level(0)).reduce((p: any, q: any) => p.add(q)).div(4);
+      const soft = (i: number) => (sharp ? [[0, 0]] : [[-0.75, -0.3], [0.3, -0.75], [0.75, 0.3], [-0.3, 0.75]]).map(([x, y]) => texture(this.pans[i].texture, at.add(vec2(x / this.w, y / this.h))).level(0)).reduce((p: any, q: any) => p.add(q)).div(sharp ? 1 : 4);
       const k = mix(soft(0), soft(1), this.fade);
       const mu = dot(d, AIR.sunDir).max(0);
       // Bright where the sun gets in, sky-coloured in the shade, and a shining rim near the sun.
@@ -197,13 +213,16 @@ export class Sky {
       const cover = k.r.mul(AIR.clouds).mul(smoothstep(0.012, 0.07, d.y));
       const far = exp(d.y.max(0.01).pow(-1).mul(-0.035));        // distant clouds sink into the haze
       const cloud = mix(airColour(d), lit.add(shade), far);
+      if (sharp) return mix(c, cloud, cover);
       // High cirrus, combed by the wind.
       const hi = d.xz.div(d.y.add(0.12)), comb = mx_noise_float(vec2(hi.x.mul(0.55).add(hi.y.mul(0.2)), hi.y.mul(2.1)).add(mx_noise_float(hi.mul(1.3)).mul(0.5)));
       const wisp = smoothstep(0.02, 0.75, comb.add(mx_noise_float(vec2(hi.x.mul(2.2), hi.y.mul(9))).mul(0.3))).mul(smoothstep(0.03, 0.25, d.y)).mul(0.5);
       c = mix(c, AIR.sun.mul(float(0.2).add(pow(mu, 8.0).mul(0.3))).add(AIR.horizon.mul(0.3)), wisp.mul(AIR.clouds));
       c = mix(c.add(AIR.sun.mul(smoothstep(0.99994, 0.99997, dot(d, AIR.sunDir))).mul(12)), cloud, cover);
       return c;
-    })();
+    };
+    mat.colorNode = Fn(() => look(normalize(positionWorld.sub(cameraPosition)), false))();
+    this.mirrored = Fn(([d]) => look(d, true));
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(3400, 48, 24), mat);
     this.dome.renderOrder = -10;
     this.dome.frustumCulled = false;

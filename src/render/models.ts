@@ -26,7 +26,34 @@ const ridgeHill = (h: number, w: number, d: number): Part => {
   return T1(SURF.hill, colorize(g, 0x6f8a4a, 1));
 };
 
+/** A candle in a paper lantern: warm all through, brightest low down. */
+const paper = (w: number, h: number, y: number, c = 0xf27a22) => T(SURF.glow, box(w, h * 0.45, w, 0, y + h * 0.225, 0, c), box(w * 0.98, h * 0.55, w * 0.98, 0, y + h * 0.72, 0, 0xb8420f));
+
 export const MODELS: Record<string, () => THREE.BufferGeometry> = {
+  // --- on the water of a crossing (render/crossing.ts); the water stands 0.14 m up ---------------
+  'float-lantern': () => merge([
+    ...T(SURF.wood, box(0.95, 0.12, 0.95, 0, 0.16, 0, 0x3a2a1c)),
+    ...paper(0.6, 0.78, 0.22),
+    ...T(SURF.wood, box(0.66, 0.035, 0.66, 0, 1.0, 0, 0x2a1d14), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => box(0.035, 0.8, 0.035, x * 0.31, 0.6, z * 0.31, 0x2a1d14))),
+  ]),
+  'sky-lantern': () => merge([
+    ...T(SURF.glow, cyl(0.95, 0.62, 1.5, 0, 0.75, 0, 0xd8601a, 12), sphere(0.95, 0, 1.5, 0, 0x96330c, 1, 0.45, 1, 12), cyl(0.5, 0.5, 0.05, 0, 0.02, 0, 0xffd9a0, 10)),
+  ]),
+  'channel-buoy': () => merge([
+    ...T(SURF.paint, cyl(0.55, 0.75, 0.6, 0, 0.35, 0, 0x9c2f26, 12), cyl(0.12, 0.42, 1.5, 0, 1.35, 0, 0x9c2f26, 6)),
+    ...T(SURF.glow, cyl(0.13, 0.13, 0.26, 0, 2.2, 0, 0xff5a3c, 8)),
+  ]),
+  'rowing-boat': () => merge([
+    ...T(SURF.wood, box(3.3, 0.42, 1.15, 0, 0.3, 0, 0x4c3524), box(0.6, 0.4, 0.75, 1.85, 0.36, 0, 0x4c3524), box(0.5, 0.4, 0.8, -1.8, 0.36, 0, 0x4c3524), box(3.6, 0.06, 1.25, 0, 0.53, 0, 0xc9b48c),
+      box(3.0, 0.03, 0.95, 0, 0.57, 0, 0x20160e), box(0.3, 0.06, 1.1, 0.5, 0.6, 0, 0x8a6a45), box(0.3, 0.06, 1.1, -0.8, 0.6, 0, 0x8a6a45), box(0.05, 1.5, 0.05, 1.7, 1.2, 0, 0x4c3524)),
+    ...T(SURF.glow, box(0.24, 0.32, 0.24, 1.7, 1.75, 0, 0xffb765)),
+  ]),
+  'moored-yacht': () => merge([
+    ...T(SURF.paint, box(6.2, 0.75, 1.9, 0, 0.5, 0, 0xe6e2d6), box(1.5, 0.6, 1.2, 3.5, 0.6, 0, 0xe6e2d6), box(2.5, 0.55, 1.3, -0.3, 1.1, 0, 0xd9d3c4)),
+    ...T(SURF.glow, box(0.42, 0.2, 1.34, -0.9, 1.15, 0, 0xffbf74), box(0.42, 0.2, 1.34, 0.2, 1.15, 0, 0xffbf74)),
+    ...T(SURF.metal, cyl(0.05, 0.07, 8.6, 0.7, 5.2, 0, 0xb9b9b4, 6), box(3.0, 0.24, 0.2, -0.8, 2.0, 0, 0x8c8577), box(0.03, 8.4, 0.03, 2.3, 5.0, 0, 0x55585c, [0, 0, 0.4])),
+    ...T(SURF.glow, box(0.16, 0.16, 0.16, 0.7, 9.6, 0, 0xfff0d0)),
+  ]),
   ...SPOOKY_MODELS,
   ...FAIR_MODELS,
   // --- trackside -----------------------------------------------------------------

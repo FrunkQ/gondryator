@@ -340,6 +340,7 @@ class App {
     this.storm = pack.storm ? new Storm(pack, this.world) : null;
     if (this.storm) this.world.scene.add(this.storm.group);
     this.rig = makeRig(pack.rig);
+    this.world.addCrossing(this.rig);
     this.world.themeForX = x => {
       if (!this.driver) return pack.themeCycle[0];
       const t = this.rig.timeAtTravel(x);
@@ -613,6 +614,8 @@ class App {
     this.world.scene.add(this.driver.group);
     const ride = this.driver;
     this.world.poles = ride instanceof Spawner ? () => ride.poles() : null;
+    this.world.lamps = ride instanceof Spawner ? x => ride.lamps(x) : null;
+    if (ride instanceof Spawner) ride.setCrossing(this.world.crossing);
     // Star Guitar has a second window: invented worlds across the aisle, on the same beat.
     if (this.other && this.pack.rig.lookYaw && !params.has('noother')) {
       this.other.reset(-1e9);
@@ -1056,7 +1059,8 @@ class App {
     } else this.world.update(s, this.rig, this.look.yaw, this.look.pitch);
     if (score) {
       const u = this.phase === 'title' || s < 0 ? 0 : Math.min(1, s / score.track.durationSec);
-      this.world.setTimeOfDay(u);
+      this.world.warmTogether = this.phase === 'run' ? 2 : 12;
+      this.world.setTimeOfDay(u, this.phase === 'title' ? -1 : s);
     } else this.world.setTimeOfDay(0);
     this.world.train.updateMatrixWorld(true);
     if (this.driver) {
@@ -1081,6 +1085,7 @@ class App {
       const cam = this.world.camera;
       this.fx.view.yaw = this.look.yaw;
       this.fx.view.tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect / cam.zoom;
+      this.fx.dry = !!this.world.crossing?.list.some(c => s > c.a - 6 && s < c.b + 12);
       this.fx.update(s, dt, this.phase === 'run' || this.phase === 'ended', this.world.night, this.world.camera.aspect);
       this.cullSides();
       if (perf.on) this.markChanges(s);

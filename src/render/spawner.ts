@@ -11,6 +11,14 @@ import type { CameraRig } from './rig';
 import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
+import type { Crossing, Lamp } from './crossing';
+import { U } from './shaders';
+
+/** The lamp on a model, for the water to mirror: where it is, and its light. */
+const LAMP_OF: Record<string, [number, number, number, number, number]> = {
+  'float-lantern': [0, 0.55, 2.6, 1.1, 0.3], 'sky-lantern': [0, 1, 3.6, 1.3, 0.35], 'channel-buoy': [0, 2.2, 1.6, 0.22, 0.12],
+  'rowing-boat': [1.7, 1.75, 1.7, 0.85, 0.3], 'moored-yacht': [-0.3, 1.2, 1.9, 1, 0.38],
+};
 
 interface LayerState {
   layer: PackLayer;
@@ -90,7 +98,7 @@ export class Spawner {
     this.camera = camera;
     this.probe = camera.clone();
     this.pools = pools ?? new Pools(200, material);
-    for (const l of pack.layers) this.layers.set(l.id, { layer: l, events: [], ptr: 0, lead: rig.leadTime(l.depth + (l.depthJitter ?? 0)) });
+    for (const l of pack.layers) this.layers.set(l.id, { layer: l, events: [], ptr: 0, lead: this.leadOf(l) });
     const models = new Set<string>();
     for (const l of pack.layers) for (const ms of [...Object.values(l.models), ...Object.values(l.rare?.models ?? {}), ...Object.values(l.crowd?.models ?? {})]) ms!.forEach(m => models.add(m));
     for (const a of pack.ambient) for (const ms of Object.values(a.models)) ms.forEach(m => models.add(m));
@@ -99,7 +107,13 @@ export class Spawner {
     for (const il of pack.idle ?? []) models.add(il.model);
     if (pack.contour) for (const ms of Object.values(pack.contour.models)) ms.forEach(m => models.add(m));
     for (const R of pack.ridges ?? []) for (const ms of Object.values(R.models)) ms.forEach(m => models.add(m));
+    for (const c of Object.values(pack.crossing?.layers ?? {})) c.models.forEach(m => models.add(m));
     this.pools.warm([...models]);
+  }
+
+  private leadOf(l: Pack['layers'][number]) {
+    const w = this.pack.crossing?.layers[l.id];
+    return this.rig.leadTime(Math.max(l.depth + (l.depthJitter ?? 0), w ? w.depth + (w.jitter ?? 0) : 0));
   }
 
   get activeCount() { return this.live.length; }
@@ -107,7 +121,7 @@ export class Spawner {
   /** Recompute lead times after a resize (field of view changes how early things appear). */
   refreshLeads() {
     this.probe.fov = this.camera.fov; this.probe.aspect = this.camera.aspect; this.probe.updateProjectionMatrix();
-    for (const ls of this.layers.values()) ls.lead = this.rig.leadTime(ls.layer.depth + (ls.layer.depthJitter ?? 0));
+    for (const ls of this.layers.values()) ls.lead = this.leadOf(ls.layer);
   }
 
   horizon() { let h = 0; for (const ls of this.layers.values()) h = Math.max(h, ls.lead); return h + 0.5; }
@@ -128,6 +142,32 @@ export class Spawner {
     while (i < ev.length && ev[i].t < from) i++;
     this.consumed = i;
     this.ingest();
+  }
+
+  /** The water the line crosses in the song's breaks (render/crossing.ts), if this ride has any. */
+  private crossing: Crossing | null = null;
+  setCrossing(c: Crossing | null) {
+    this.crossing = c;
+    if (!c) return;
+    // Scenery laid before the break was found makes way for the water.
+    c.onChange = () => {
+      for (const items of this.ambientCells.values()) for (let i = items.length - 1; i >= 0; i--) {
+        const o = items[i].obj;
+        if (c.wet(o.x, -o.z, 5)) { this.pools.release(o); items.splice(i, 1); }
+      }
+      this.themeCache.length = 0;
+    };
+  }
+  /** Lamps on the water, nearest first: it mirrors them. */
+  lamps(camX: number): Lamp[] {
+    const out: (Lamp & { d: number })[] = [];
+    for (const l of this.live) {
+      const o = l.obj, m = LAMP_OF[o.model];
+      if (!m) continue;
+      const night = U.night.value * o.grow;
+      out.push({ x: o.x + m[0] * o.sx, y: o.y + m[1] * o.sy, z: o.z, r: m[2] * o.color.r * night, g: m[3] * o.color.g * night, b: m[4] * o.color.b * night, d: Math.abs(o.x - camX) - o.z });
+    }
+    return out.sort((a, b) => a.d - b.d);
   }
 
   /** The poles that carry wires, as they stand now (render/wires.ts). */
@@ -166,6 +206,7 @@ export class Spawner {
   }
 
   themeAt(t: number): string {
+    if (this.pack.crossing && this.crossing?.at(t)) return this.pack.crossing.theme;
     const secs = this.score.sections;
     const cycle = this.pack.themeCycle;
     if (secs.length === 0 || t < secs[0].t) return cycle[0];
@@ -326,7 +367,7 @@ export class Spawner {
       const t = this.rig.timeAtTravel(x - ahead);
       if (t < 0.5 || t >= known) continue;
       const i = Math.min(env.values.length - 1, Math.round(t * env.rate));
-      if (!mask[i]) continue;
+      if (!mask[i] || this.crossing?.wet(x, R.depth, 6)) continue;
       want.add(key);
       let r = hash32(c, ri, 777);
       const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822507) >>> 0), (r & 0xffff) / 0x10000);
@@ -370,6 +411,7 @@ export class Spawner {
     if (tier === 3 && !keep(hash32(Math.round(e.t * 1000), 17))) return;
     if (tier === 2 && QUALITY.density < 0.6 && !keep(hash32(Math.round(e.t * 1000), 29) + 500)) return;
     const L = ls.layer;
+    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : undefined;
     const theme = this.themeAt(e.t);
     let models = L.models[theme] ?? Object.values(L.models)[0];
     // Same musical content -> same object: hash pitch, kind and position in the bar.
@@ -390,18 +432,20 @@ export class Spawner {
       const r = hash32(Math.round(e.t * 8), h, 31);
       if ((r % 10000) / 10000 < (ALL_RARE ? 1 : L.rare!.chance)) model = rare[(r >>> 14) % rare.length];
     }
+    if (over) model = over.models[h % over.models.length];
     // Decluttering: in a busy passage, a note landing close behind the layer's last big object
     // gets a small one, so every beat still shows but the window isn't a wall of buildings.
     let crowdScale = 1;
     const at = this.rig.travel(e.t), crowd = L.crowd?.models[theme];
-    if (crowd?.length && ls.lastX !== undefined && Math.abs(at - ls.lastX) < L.crowd!.gap) {
+    if (!over && crowd?.length && ls.lastX !== undefined && Math.abs(at - ls.lastX) < L.crowd!.gap) {
       model = crowd[h % crowd.length];
       crowdScale = L.crowd!.scale ?? 1;
     } else ls.lastX = at;
     const o = this.pools.acquire(model);
     if (!o) return;
     const jitter = L.depthJitter ? ((hash32(h, 7) % 1000) / 1000 - 0.5) * 2 * L.depthJitter : 0;
-    const depth = L.depth + jitter;
+    const semis = e.pitch !== null ? THREE.MathUtils.clamp(e.pitch - (L.pitchCenter ?? 60), -14, 18) : 0;
+    const depth = over ? Math.max(11, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
     // Tier 1 follows the viewer's gaze, tier 2 half way, tier 3 the resting view.
     let yaw = THREE.MathUtils.degToRad(this.rig.spec.startYaw ?? 0);
     if (this.gazeSpawning) {
@@ -410,12 +454,12 @@ export class Spawner {
       else if (tier === 2) yaw = 0.5 * (yaw + clampAbs(gaze.predictYaw(Math.min(lead, 1.5)), yawMax));
     }
     this.rig.placeFor(e.t, depth, this.hitYaw(yaw), tmpV);
-    o.x = tmpV.x; o.y = L.y ?? 0; o.z = tmpV.z;
+    o.x = tmpV.x; o.y = over ? Math.max(0, (over.y ?? 0) + semis * (over.pitchY ?? 0)) : L.y ?? 0; o.z = tmpV.z;
     const vel = Math.round(e.vel * 10) / 10;
-    const sc = (L.scale ?? 1) * (1 + (L.scaleByVel ?? 0) * (vel - 0.5)) * crowdScale;
+    const sc = (over ? over.scale ?? 1 : L.scale ?? 1) * (1 + (L.scaleByVel ?? 0) * (vel - 0.5)) * crowdScale;
     o.sx = sc; o.sy = sc; o.sz = sc;
-    if (L.pitchCenter !== undefined && e.pitch !== null) o.sy *= THREE.MathUtils.clamp(1 + (e.pitch - L.pitchCenter) * (L.heightPerSemitone ?? 0.05), 0.35, 2.6);
-    if (L.lengthByDur && (!L.stretch || L.stretch.includes(model))) {
+    if (!over && L.pitchCenter !== undefined && e.pitch !== null) o.sy *= THREE.MathUtils.clamp(1 + (e.pitch - L.pitchCenter) * (L.heightPerSemitone ?? 0.05), 0.35, 2.6);
+    if (!over && L.lengthByDur && (!L.stretch || L.stretch.includes(model))) {
       // Duration -> length: a note lasting d seconds is about as long as the stretch of line
       // the train covers in d seconds, so consecutive notes make a continuous row.
       const bbw = getModel(model).boundingBox!;
@@ -424,7 +468,7 @@ export class Spawner {
       o.sx = THREE.MathUtils.clamp(len / width, 0.75 * sc, 1.5 * sc);
     }
     o.rotY = L.depth > 100 ? ((h % 100) / 100 - 0.5) * 0.6 : 0;
-    const tints = L.tints?.[theme];
+    const tints = over ? over.tints : L.tints?.[theme];
     if (tints) o.color.set(tints[(h >>> 8) % tints.length]); else o.color.setRGB(1, 1, 1);
     const late = s > e.t - ls.lead + 0.2;
     o.grow = late ? 0 : 1;
@@ -451,6 +495,8 @@ export class Spawner {
       if (sec.t >= frontier || sec.t - 9 > s) break;
       this.sectionPtr++;
       if (sec.t + 9 < s) continue;
+      // (A crossing is event enough: no train or bridge gets between you and the water.)
+      if (this.crossing?.list.some(c => sec.t > c.a - 3 && sec.t < c.b + 3)) continue;
       if (sec.label === 'breakdown' && se.onBreakdown) {
         // A train passes on the next track, its middle crossing the window a beat after the section starts.
         const tm = sec.t + 1.5;
@@ -502,6 +548,7 @@ export class Spawner {
           o.z = -(a.depthMin + rnd() * (a.depthMax - a.depthMin));
           const [s0, s1] = a.scale ?? [1, 1];
           const sc = s0 + rnd() * (s1 - s0);
+          if (this.crossing?.wet(o.x, -o.z, 5)) { this.pools.release(o); continue; }
           o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = rnd() * 6.28; o.grow = 1;
           tmpC.setHSL(0.18 + rnd() * 0.08, 0.15, 0.85 + rnd() * 0.15);
           o.color.copy(tmpC);

@@ -13,9 +13,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Meadow } from './meadow';
 import { Wires } from './wires';
 import { Horizon } from './horizon';
-import { buildCarriage, type Carriage } from './carriage';
-import { Sky, AIR, hazeNode, sunlightNode } from './sky';
+import { buildCarriage, LAMPS, type Carriage } from './carriage';
+import { Sky, AIR, U_TIME, hazeNode, sunlightNode } from './sky';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Crossing, type Daylight, type Lamp } from './crossing';
 import { makeGroundMaterial, makeShipSkyMaterial, makeCanopyMaterial, makeConsoleMaterial, U as SU } from './shaders';
 import { makePipeline, FX_UNIFORMS } from './fx';
 import { FLAGS } from './flags';
@@ -186,9 +187,16 @@ export class World {
     this.scene.add(this.sunDisc);
   }
 
-  /** u = position through the track, 0..1: morning to evening. */
-  setTimeOfDay(u: number) {
-    if (Math.abs(u - this.lastLightU) < 0.001) return;
+  /** The water the line crosses where the song drops out (packs with `crossing`). */
+  crossing: Crossing | null = null;
+  /** The lamps on it, from whoever placed them (main.ts). */
+  lamps: ((camX: number) => Lamp[]) | null = null;
+
+  /** u = position through the track, 0..1: morning to evening. s = show time: a crossing has its own evening and dawn. */
+  setTimeOfDay(u: number, s = -1) {
+    const nightRun = !!this.crossing?.list.some(c => s > c.a - 4 * c.bar - 1 && s < c.b + 8 * c.bar + 1);
+    if (!nightRun && !this.nightRun && Math.abs(u - this.lastLightU) < 0.001) return;
+    this.nightRun = nightRun;
     this.lastLightU = u;
     const L = this.pack.light;
     let i = 0;
@@ -197,10 +205,12 @@ export class World {
     const f = b.at > a.at ? THREE.MathUtils.clamp((u - a.at) / (b.at - a.at), 0, 1) : 0;
     const col = (x: string, y: string) => new THREE.Color(x).lerp(new THREE.Color(y), f);
     const sky = col(a.sky, b.sky), hor = col(a.horizon, b.horizon), sunC = col(a.sun, b.sun);
-    const elev = THREE.MathUtils.degToRad(a.sunElevation + (b.sunElevation - a.sunElevation) * f);
-    const inten = a.sunIntensity + (b.sunIntensity - a.sunIntensity) * f;
     const fogA = a.fog ?? 0.0014, fogB = b.fog ?? fogA;
-    this.fog.density = fogA + (fogB - fogA) * f;
+    const day: Daylight = { sky, horizon: hor, sun: sunC, inten: a.sunIntensity + (b.sunIntensity - a.sunIntensity) * f, elev: a.sunElevation + (b.sunElevation - a.sunElevation) * f,
+      az: a.sunAzimuth !== undefined ? a.sunAzimuth + ((b.sunAzimuth ?? a.sunAzimuth) - a.sunAzimuth) * f : 0, fog: fogA + (fogB - fogA) * f, stars: 0 };
+    if (nightRun) this.crossing!.daylight(s, day);
+    const elev = THREE.MathUtils.degToRad(day.elev), inten = day.inten;
+    this.fog.density = day.fog;
     this.fog.color.copy(hor);
     this.baseFog.copy(hor);
     if (!this.ship) (this.scene.background as THREE.Color).copy(hor);
@@ -215,13 +225,17 @@ export class World {
       // Placed by hand: degrees round from straight out of the main window, negative towards the back
       // of the train. (Kept on that side, shadows trail behind their objects, so nothing is announced
       // before its beat.)
-      const z = THREE.MathUtils.degToRad(a.sunAzimuth + ((b.sunAzimuth ?? a.sunAzimuth) - a.sunAzimuth) * f);
+      const z = THREE.MathUtils.degToRad(day.az);
       dir.set(Math.sin(z) * Math.cos(elev), Math.sin(elev), -Math.cos(z) * Math.cos(elev));
     }
     this.sun.position.copy(dir).multiplyScalar(100);
     this.sunDir.copy(dir);
+    // (Once the sun is down, what light there is comes from higher up.)
+    if (day.elev < 3) { this.sunDir.y = Math.sin(THREE.MathUtils.degToRad(3 + (3 - day.elev) * 2.5)); this.sunDir.normalize(); }
     AIR.sunDir.value.copy(dir);
-    this.night = THREE.MathUtils.clamp((12 - (a.sunElevation + (b.sunElevation - a.sunElevation) * f)) / 12, 0, 1);
+    AIR.stars.value = day.stars;
+    this.night = THREE.MathUtils.clamp((12 - day.elev) / 12, 0, 1);
+    LAMPS.value.setRGB(1, 0.7, 0.4).multiplyScalar(0.05 * THREE.MathUtils.clamp((1 - day.elev) / 5, 0, 1));
     if (this.phys) {
       // Physical sky: the sun's height sets the colour; haze thickens towards evening.
       this.phys.setSun(dir);
@@ -233,11 +247,13 @@ export class World {
       AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
       AIR.haze.value = this.fog.density;
       // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
-      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1);
+      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars;
       this.phys.drift.value = u * 26000;
       AIR.wind.value.set(u * 1400, u * 500); // cloud shadows cross the fields as the song goes by
-      if (FLAGS.env && (Math.abs(u - this.lastEnvU) > 0.04 || this.lastEnvU < 0)) {
-        this.lastEnvU = u;
+      // The light from all round is baked again when it has changed by a fifth, not on every step.
+      const all = hor.r + hor.g + hor.b + sky.r + sky.g + sky.b, changed = Math.abs(Math.log(all / this.lastEnvLight)) > 0.2;
+      if (FLAGS.env && (Math.abs(u - this.lastEnvU) > 0.04 || this.lastEnvU < 0 || changed)) {
+        this.lastEnvU = u; this.lastEnvLight = all;
         try {
           // Re-bake into the same target: a new texture would make every material rebuild its shader.
           const reuse = this.envRT && this.lastEnvU >= 0 && this.scene.environment === this.envRT.texture ? this.envRT : null;
@@ -259,6 +275,7 @@ export class World {
     (this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(sunC).lerp(new THREE.Color(0xffffff), 0.5);
     this.sunDisc.userData.dir = dir;
 
+    if (this.phys) return; // (the painted dome below is for the other rides)
     const pos = this.sky.geometry.getAttribute('position');
     const tmp = new THREE.Color();
     const sunTint = sunC.clone();
@@ -341,6 +358,8 @@ export class World {
     this.scene.add(this.meadow.group);
   }
 
+  private nightRun = false;
+  private lastEnvLight = 1;
   private buildTrack() {
     // Our own track bed under the carriage, mostly hidden.
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(800, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6e675d }));
@@ -1027,6 +1046,11 @@ export class World {
     if (this.carriage) this.carriage.rain.visible = SU.rain.value > 0.01;
     this.meadow?.update(trainX, this.camera);
     this.horizon?.update(trainX);
+    U_TIME.value = SU.showTime.value;
+    if (this.crossing) {
+      this.crossing.update(s, trainX);
+      if (this.crossing.water.visible) this.crossing.setLamps(this.lamps?.(trainX) ?? []);
+    }
     if (this.wires && this.poles) this.wires.update(this.poles(), this.camera, this.renderer.domElement.height);
     // Ground tiles, themed by the section the train is in when it passes them.
     const first = Math.floor(trainX / TILE) - 3;
@@ -1054,34 +1078,43 @@ export class World {
     // A shader is built for the targets it draws into, so build for the effects pipeline's scene pass
     // (built for the plain canvas, every one was built again, mid-ride, the first time it was seen).
     // three reads the renderer's current target throughout the build: render() steps round it.
-    const compile = async (o: THREE.Object3D) => {
+    const compile = async (what: THREE.Object3D | THREE.Object3D[]) => {
+      // (Several go in one call, listed under a stand-in parent without being moved from their own.)
+      let o = what as THREE.Object3D;
+      if (Array.isArray(what)) { o = new THREE.Group(); o.matrixWorldAutoUpdate = false; o.children = what; }
       const r = this.renderer, sp = (this.pipeline as any)?.scenePass;
-      if (sp) { r.setRenderTarget(sp.renderTarget); r.setMRT(sp.getMRT()); }
+      // (Two builds may overlap: they share the target, and the last one out puts it back.)
+      if (sp) { this.building++; r.setRenderTarget(sp.renderTarget); r.setMRT(sp.getMRT()); }
       try { await r.compileAsync(o, this.camera, this.scene); } catch { /* built when first drawn instead */ }
-      if (sp) { r.setRenderTarget(null); r.setMRT(null); }
+      if (sp && --this.building === 0) { r.setRenderTarget(null); r.setMRT(null); }
     };
     this.scene.traverse(o => {
       const pooled = o.userData.instances as Instances | undefined;
-      if (pooled && !o.userData.warm) jobs.push(async () => {
-        if (o.userData.warm || !o.parent) return;
-        o.userData.warm = true;
+      if (pooled && !o.userData.warm) this.warmObjects.push({ o, begin: () => {
         // One unseen copy, shrunk to nothing, while it builds.
         const none = pooled.count === 0;
         if (none) { pooled.array.fill(0, 0, 16); pooled.count = 1; pooled.flush(); }
-        await compile(o);
-        if (none && pooled.count === 1 && !o.userData.used) pooled.count = 0;
-      });
+        return () => { if (none && pooled.count === 1 && !o.userData.used) pooled.count = 0; };
+      } });
       const m = o as THREE.InstancedMesh;
       if (!m.isInstancedMesh || m.userData.warm) return;
-      jobs.push(async () => {
-        if (m.userData.warm || !m.parent) return;
-        m.userData.warm = true;
+      this.warmObjects.push({ o: m, begin: () => {
         const n = m.count;
         if (n === 0) { m.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; m.count = 1; }
-        await compile(m);
-        if (n === 0 && m.count === 1 && !m.userData.used) m.count = 0;
-      });
+        return () => { if (n === 0 && m.count === 1 && !m.userData.used) m.count = 0; };
+      } });
     });
+    this.warmBatch = async n => {
+      const batch: { o: THREE.Object3D; end: () => void }[] = [];
+      while (batch.length < n && this.warmObjects.length) {
+        const { o, begin } = this.warmObjects.shift()!;
+        if (o.userData.warm || !o.parent) continue;
+        o.userData.warm = true;
+        batch.push({ o, end: begin() });
+      }
+      if (batch.length) await compile(batch.map(b => b.o));
+      for (const b of batch) b.end();
+    };
     const tile = this.tiles[0]?.mesh;
     if (tile) for (const mat of this.groundMats.values()) jobs.push(async () => {
       if (mat.userData.warm) return;
@@ -1092,6 +1125,7 @@ export class World {
       tile.material = was;
     });
     if (this.carriage) extra = [...extra, this.carriage.rain];
+    if (this.crossing) extra = [...extra, this.crossing.water];
     for (const o of extra) jobs.push(async () => {
       if (o.userData.warm) return;
       o.userData.warm = true;
@@ -1107,27 +1141,44 @@ export class World {
     this.warmJobs.push(...jobs);
   }
   private warmJobs: (() => Promise<void>)[] = [];
+  private warmObjects: { o: THREE.Object3D; begin: () => () => void }[] = [];
+  private warmBatch: ((n: number) => Promise<void>) | null = null;
+  /** Builds in one go: many while the ride stands still (main.ts), few once it is moving. */
+  warmTogether = 12;
   /** Shader builds still queued. */
-  get warmPending() { return this.warmJobs.length + (this.warming ? 1 : 0); }
-  private warming = false;
+  get warmPending() { return this.warmJobs.length + this.warmObjects.length + +this.warming[0] + +this.warming[1]; }
+  private warming = [false, false];
+  private building = 0;
   private lastStep = 0;
   /** Run the next warm-up job, if the last one has finished. Called once a frame. */
   private stepWarmup() {
-    if (this.warming || !this.warmJobs.length) return;
     if (!this.pipeline && !this.pipelineFailed && this.fxEnabled) return; // (its targets come first)
-    this.warming = true;
-    const job = this.warmJobs.shift()!;
+    // Two lanes: the big one-off shaders (some take seconds), and beside them everything else.
+    this.lane(0, () => this.warmJobs.shift());
+    this.lane(1, () => this.warmObjects.length ? () => this.warmBatch!(this.warmTogether) : undefined);
+  }
+  private lane(i: number, next: () => (() => Promise<void>) | undefined) {
+    if (this.warming[i]) return;
+    const job = next();
+    if (!job) return;
+    this.warming[i] = true;
     const t0 = performance.now();
     void job().finally(() => {
-      this.warming = false;
-      perf.mark(`warm-up ${Math.round(performance.now() - t0)} ms (${this.warmJobs.length} left)`);
+      this.warming[i] = false;
+      perf.mark(`warm-up ${Math.round(performance.now() - t0)} ms (${this.warmPending} left)`);
     });
   }
 
   /** Re-theme ground tiles (after a seek or when sections arrive). */
   invalidateGround() { for (const t of this.tiles) t.index = -999; }
   /** The song the branch lines follow (null at the station before any song). */
-  setScore(score: Score | null) { if (this.branches) this.branches.score = score; }
+  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); }
+  /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
+  addCrossing(rig: CameraRig) {
+    if (!this.pack.crossing || !this.phys) return;
+    this.crossing = new Crossing(rig, this.phys.mirrored);
+    this.scene.add(this.crossing.water);
+  }
   private branches: BranchLines | null = null;
 
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */

@@ -31,7 +31,7 @@ const browser = await chromium.launch({
   channel: process.env.CHROME ? undefined : 'chrome',
   headless: !has('headed'),
   args: ['--autoplay-policy=no-user-gesture-required', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--mute-audio',
-    '--disable-gpu-vsync', '--disable-frame-rate-limit',
+    ...(has('capped') ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
     ...(low ? ['--force_low_power_gpu', '--use-webgpu-power-preference=default-low-power'] : ['--force_high_performance_gpu', '--use-webgpu-power-preference=default-high-performance']),
     ...(has('webgl') ? ['--use-angle=vulkan'] : [])],
 });
@@ -52,6 +52,7 @@ for (const pack of arg('pack', 'star-guitar,minterator').split(',')) {
   });
   console.log(`\n${pack} · ${card} · ready in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   if (!has('governed')) await page.evaluate(() => { const w = window.app.world; w.adaptQuality = () => {}; });
+  if (has('warmed')) await page.waitForFunction(() => window.app.world.warmPending === 0, null, { timeout: 60000, polling: 200 }).catch(() => console.log('  (shaders still building)'));
   for (const t of at) {
     const r = await page.evaluate(async ([t, secs]) => {
       const raf = () => new Promise(r => requestAnimationFrame(r));

@@ -306,6 +306,8 @@ export class FxDirector {
    */
   split = false;
   view = { yaw: 0, tanH: 1 };
+  /** No rain on the glass in this breakdown (the train is crossing the water at sunset). */
+  dry = false;
   private cur: Weights = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS.clean };
   private ptr = 0;
   private lastS = -Infinity;
@@ -429,7 +431,7 @@ export class FxDirector {
     } else this.look = 'clean';
     if (this.override && running) this.look = this.override;
     const target = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS[this.locked ?? this.look] };
-    if (label === 'breakdown') target.rain = 1;
+    if (label === 'breakdown') target.rain = this.dry ? 0 : 1;
     // (A new look snaps in under the section's warp and glitch, so it is there on the beat.)
     const k = 1 - Math.exp(-dt / (this.warp > 0.4 || this.glitch > 0.4 ? 0.2 : 0.8));
     for (const key of Object.keys(target) as (keyof Weights)[]) this.cur[key] += (target[key] - this.cur[key]) * k;

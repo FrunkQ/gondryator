@@ -219,6 +219,13 @@ export interface Pack {
   end?: { template: 'terminus' | 'arrival-screen' | 'ghost-gate' };
   /** Things that happen on structure: overpass at new sections, passing train in breakdowns. */
   sectionEvents?: { onNewSection?: string; onBreakdown?: string; /** How far out the breakdown convoy passes, m (default 4.3: the next track). */ breakdownDepth?: number };
+  /**
+   * The Crossing (render/crossing.ts): where the drums drop out of the song for a while, the land ends
+   * and the line runs over still water, from sunset into night, and the sun comes up on the hit that
+   * brings the drums back. `layers`: what each layer's notes are on the water, and how far out;
+   * `pitchDepth` puts higher notes further away (m per semitone), `pitchY` higher up.
+   */
+  crossing?: { theme: ThemeName; layers: Record<string, { models: string[]; depth: number; jitter?: number; scale?: number; y?: number; pitchDepth?: number; pitchY?: number; tints?: string[] }> };
   /** perform mode: the cast. Mapping rules send events to a troupe by its id (as `layer`). */
   troupes?: TroupeSpec[];
   /** perform mode: text and colours for the stage screen. */
