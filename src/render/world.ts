@@ -2,6 +2,7 @@
 // ground, the neighbouring track and its wires, the carriage interior with its windows,
 // and the station boards used for the title block and the end card.
 
+import type { Instances } from './instancing';
 import { QUALITY, setQualityLevel } from './quality';
 import * as THREE from 'three/webgpu';
 import { BranchLines } from './branches';
@@ -227,8 +228,8 @@ export class World {
         try {
           // Re-bake into the same target: a new texture would make every material rebuild its shader.
           const reuse = this.envRT && this.lastEnvU >= 0 && this.scene.environment === this.envRT.texture ? this.envRT : null;
-          this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any);
-          if (this.scene.environment !== this.envRT.texture) this.scene.environment = this.envRT.texture;
+          this.toScreen(() => { this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any); });
+          if (this.scene.environment !== this.envRT!.texture) this.scene.environment = this.envRT!.texture;
           perf.mark('sky reflections re-baked');
           this.scene.environmentIntensity = 0.5;
         } catch { /* reflections stay as they were */ }
@@ -1145,8 +1146,26 @@ export class World {
    */
   warmup(extra: THREE.Object3D[] = []) {
     const jobs: (() => Promise<void>)[] = [];
-    const compile = (o: THREE.Object3D) => this.renderer.compileAsync(o, this.camera, this.scene).catch(() => {});
+    // A shader is built for the targets it draws into, so build for the effects pipeline's scene pass
+    // (built for the plain canvas, every one was built again, mid-ride, the first time it was seen).
+    // three reads the renderer's current target throughout the build: render() steps round it.
+    const compile = async (o: THREE.Object3D) => {
+      const r = this.renderer, sp = (this.pipeline as any)?.scenePass;
+      if (sp) { r.setRenderTarget(sp.renderTarget); r.setMRT(sp.getMRT()); }
+      try { await r.compileAsync(o, this.camera, this.scene); } catch { /* built when first drawn instead */ }
+      if (sp) { r.setRenderTarget(null); r.setMRT(null); }
+    };
     this.scene.traverse(o => {
+      const pooled = o.userData.instances as Instances | undefined;
+      if (pooled && !o.userData.warm) jobs.push(async () => {
+        if (o.userData.warm || !o.parent) return;
+        o.userData.warm = true;
+        // One unseen copy, shrunk to nothing, while it builds.
+        const none = pooled.count === 0;
+        if (none) { pooled.array.fill(0, 0, 16); pooled.count = 1; pooled.flush(); }
+        await compile(o);
+        if (none && pooled.count === 1 && !o.userData.used) pooled.count = 0;
+      });
       const m = o as THREE.InstancedMesh;
       if (!m.isInstancedMesh || m.userData.warm) return;
       jobs.push(async () => {
@@ -1188,6 +1207,7 @@ export class World {
   /** Run the next warm-up job, if the last one has finished. Called once a frame. */
   private stepWarmup() {
     if (this.warming || !this.warmJobs.length) return;
+    if (!this.pipeline && !this.pipelineFailed && this.fxEnabled) return; // (its targets come first)
     this.warming = true;
     const job = this.warmJobs.shift()!;
     const t0 = performance.now();
@@ -1206,6 +1226,16 @@ export class World {
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */
   render() {
     this.stepWarmup();
+    this.toScreen(() => this.draw());
+  }
+  /** A warm-up build in progress has the renderer pointed at its own targets: step round it to draw. */
+  private toScreen(f: () => void) {
+    const r = this.renderer, rt = r.getRenderTarget(), mrt = r.getMRT();
+    if (!rt && !mrt) { f(); return; }
+    r.setRenderTarget(null); r.setMRT(null as any);
+    try { f(); } finally { r.setRenderTarget(rt); r.setMRT(mrt as any); }
+  }
+  private draw() {
     if (!this.pipeline && !this.pipelineFailed && this.fxEnabled) {
       try { this.pipeline = makePipeline(this.renderer, this.scene, this.camera, { ao: FLAGS.ao ?? false }); } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; }
     }

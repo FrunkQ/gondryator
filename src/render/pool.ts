@@ -1,9 +1,11 @@
-// Instanced-mesh pools: one InstancedMesh per model, fixed capacity, no allocation per frame.
+// Instance pools: one mesh per model, fixed capacity, no allocation per frame, all on one shader build
+// (instancing.ts).
 
 import * as THREE from 'three/webgpu';
 import { getModel } from './models';
-import { makeSceneryMaterial } from './shaders';
+import { makeSceneryMaterial, makePlainMaterial } from './shaders';
 import { FLAGS } from './flags';
+import { Instances } from './instancing';
 import { perf } from '../ui/frames';
 
 export interface PooledObject {
@@ -20,18 +22,17 @@ export interface PooledObject {
   t0: number; // show time the x refers to (for movers)
   // Bookkeeping for the spawner
   tag: number;
+  /** 0..1, its own for as long as it stands: makes each copy of a model look different. */
+  seed: number;
 }
 
 let sharedScenery: THREE.Material | undefined;
-const m4 = new THREE.Matrix4();
-const q = new THREE.Quaternion();
-const p = new THREE.Vector3();
-const s = new THREE.Vector3();
-const yAxis = new THREE.Vector3(0, 1, 0);
+/** Steps round 0..1 so that neighbours never get close seeds (the golden ratio). */
+let nextSeed = 0;
 
 export class Pools {
   readonly group = new THREE.Group();
-  private meshes = new Map<string, THREE.InstancedMesh>();
+  private meshes = new Map<string, Instances>();
   private owners = new Map<string, PooledObject[]>();
   private material: THREE.Material;
   private capacity: number;
@@ -39,24 +40,19 @@ export class Pools {
 
   constructor(capacity = 160, material?: THREE.Material) {
     this.capacity = capacity;
-    this.material = material ?? (sharedScenery ??= FLAGS.procedural ? makeSceneryMaterial() : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    this.material = material ?? (sharedScenery ??= FLAGS.procedural ? makeSceneryMaterial() : makePlainMaterial());
   }
 
-  private mesh(model: string): THREE.InstancedMesh {
+  private mesh(model: string): Instances {
     let m = this.meshes.get(model);
     if (!m) {
       const cap = model === 'fence-post' || model === 'marker-post' || model === 'vine-stake' || model === 'catenary-pole' ? this.capacity * 2 : this.capacity;
-      m = new THREE.InstancedMesh(getModel(model), this.material, cap);
-      m.count = 0;
-      m.frustumCulled = false;
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.setColorAt(0, new THREE.Color(1, 1, 1));
-      m.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+      m = new Instances(getModel(model), this.material, cap);
+      m.mesh.castShadow = true;
+      m.mesh.receiveShadow = true;
       this.meshes.set(model, m);
       this.owners.set(model, []);
-      this.group.add(m);
+      this.group.add(m.mesh);
     }
     return m;
   }
@@ -67,14 +63,15 @@ export class Pools {
   acquire(model: string): PooledObject | null {
     const m = this.mesh(model);
     const owners = this.owners.get(model)!;
-    if (m.count >= m.instanceMatrix.count) return null;
+    if (m.count >= m.capacity) return null;
     const o = this.free.pop() ?? {
-      model, slot: -1, x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, rotY: 0, color: new THREE.Color(1, 1, 1), grow: 1, vx: 0, t0: 0, tag: 0,
+      model, slot: -1, x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, rotY: 0, color: new THREE.Color(1, 1, 1), grow: 1, vx: 0, t0: 0, tag: 0, seed: 0,
     };
     o.model = model;
-    if (!m.userData.used) { m.userData.used = true; perf.mark(`first ${model}`); }
+    if (!m.mesh.userData.used) { m.mesh.userData.used = true; perf.mark(`first ${model}`); }
     o.slot = m.count;
     o.grow = 1; o.vx = 0; o.t0 = 0; o.rotY = 0; o.y = 0;
+    o.seed = nextSeed = (nextSeed + 0.61803399) % 1;
     o.color.setRGB(1, 1, 1);
     owners[o.slot] = o;
     m.count++;
@@ -99,21 +96,12 @@ export class Pools {
   }
 
   write(o: PooledObject) {
-    const m = this.meshes.get(o.model)!;
     const g = o.grow >= 1 ? 1 : easeOutBack(o.grow);
-    p.set(o.x, o.y, o.z);
-    q.setFromAxisAngle(yAxis, o.rotY);
-    s.set(o.sx * Math.max(0.001, g), o.sy * Math.max(0.001, g), o.sz * Math.max(0.001, g));
-    m4.compose(p, q, s);
-    m.setMatrixAt(o.slot, m4);
-    m.setColorAt(o.slot, o.color);
+    this.meshes.get(o.model)!.set(o.slot, o.x, o.y, o.z, o.sx * Math.max(0.001, g), o.sy * Math.max(0.001, g), o.sz * Math.max(0.001, g), o.rotY, o.color, o.seed);
   }
 
   flush() {
-    for (const m of this.meshes.values()) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
+    for (const m of this.meshes.values()) m.flush();
   }
 
   get activeCount() {

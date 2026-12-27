@@ -253,6 +253,7 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
   })();
 
   pipe.outputNode = graded;
+  pipe.scenePass = scenePass; // (World.warmup builds shaders for this pass's targets)
   return pipe;
 }
 

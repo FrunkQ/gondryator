@@ -15,6 +15,7 @@ import {
   mx_noise_float, mx_worley_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
   asin, texture, exp, normalize, cross, If, Loop, mod, log2, sqrt,
 } from 'three/tsl';
+import { instancePosition, instanceTint, instanceSeed } from './instancing';
 
 /** Uniforms shared by every procedural material and the post effects; the FX director writes them. */
 export const U = {
@@ -99,11 +100,19 @@ const along = (p: any, n: any) => select(abs(n.x).greaterThan(abs(n.z)), p.z, p.
 /** Pattern contrast that fades as the pattern gets smaller than ~2 pixels. */
 const aaFade = (uv: any, cell: number) => clamp(float(1).sub(length(fwidth(uv)).mul(1 / cell).mul(2.2)), 0, 1);
 
+/** ?plain: the scenery without its procedural surfaces. */
+export function makePlainMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 });
+  m.positionNode = instancePosition();
+  m.colorNode = vertexColor().rgb.mul(instanceTint);
+  return m;
+}
+
 export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStandardNodeMaterial {
   const TRIP = opts.trip ?? U.trip;
   const m = new THREE.MeshStandardNodeMaterial();
   // vertexColors stays off: colorNode multiplies the baked vertex colour itself so the trip layer
-  // can replace it; three still multiplies instanceColor (per-object tints) on top.
+  // can replace it; the per-object tint goes on top.
   const id = attribute('mat', 'float');
   const p = positionGeometry, n = normalGeometry;
   const is = (k: number) => step(abs(id.sub(k)), 0.5);
@@ -211,7 +220,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Stripes ride up the buildings with the beat.
   const stripe = smoothstep(0.42, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))).mul(smoothstep(0.58, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))));
   const tripCol = mix(trippy, palette(bands.add(0.5)), stripe.mul(0.7));
-  m.colorNode = mix(real, tripCol, TRIP);
+  m.colorNode = mix(real, tripCol, TRIP).mul(instanceTint);
 
   m.roughnessNode = float(0.9)
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
@@ -234,12 +243,15 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .add(is(SURF.lavender).mul(spikes));
   m.normalNode = bumpMap(height, 0.035);
   // Trip looks make the scenery dance: a squash on the kick and a wobble that travels up.
-  // (positionLocal is already in world-aligned mesh space here, ground at y = 0, so only shear
-  // and squash about the ground: no scaling about the far-away mesh origin.)
-  const h = positionLocal.y.max(0);
-  const lean = sin(U.beatPhase.mul(6.28318).add(positionLocal.x.mul(0.02))).mul(0.05).mul(TRIP);
-  const sq = U.kick.mul(0.12).mul(TRIP);
-  m.positionNode = vec3(positionLocal.x.add(h.mul(lean)), positionLocal.y.sub(h.mul(sq)), positionLocal.z.add(h.mul(lean).mul(0.4)));
+  // (Once placed, the model is in world-aligned mesh space, ground at y = 0, so only shear and
+  // squash about the ground: no scaling about the far-away mesh origin.)
+  m.positionNode = Fn(() => {
+    const at = instancePosition().toVar();
+    const h = at.y.max(0);
+    const lean = sin(U.beatPhase.mul(6.28318).add(at.x.mul(0.02))).mul(0.05).mul(TRIP);
+    const sq = U.kick.mul(0.12).mul(TRIP);
+    return vec3(at.x.add(h.mul(lean)), at.y.sub(h.mul(sq)), at.z.add(h.mul(lean).mul(0.4)));
+  })();
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
   const winGlow = vec3(1.0, 0.72, 0.42).mul(lit).mul(is(SURF.glass)).mul(U.night).mul(1.6);

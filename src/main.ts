@@ -588,13 +588,13 @@ class App {
       },
       objects: () => {
         let n = 0;
-        group.traverse(o => { if ((o as THREE.InstancedMesh).isInstancedMesh) n += (o as THREE.InstancedMesh).count; });
+        group.traverse(o => { n += (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).count : o.userData.instances?.count ?? 0; });
         return n;
       },
       dispose: () => {
         this.world.scene.remove(group);
         // Only the instance buffers are the rehearsal's own: models and materials are shared with the ride.
-        group.traverse(o => { if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); });
+        group.traverse(o => { if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); else o.userData.instances?.dispose(); });
       },
     };
   }
