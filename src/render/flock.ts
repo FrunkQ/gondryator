@@ -23,6 +23,7 @@ const SPARKS = 2400;
 
 const m4 = new THREE.Matrix4();
 const q = new THREE.Quaternion();
+const eul = new THREE.Euler(), UP = new THREE.Vector3(0, 1, 0), dirV = new THREE.Vector3(0, 1, 0);
 const v = new THREE.Vector3();
 const sc = new THREE.Vector3();
 const up = new THREE.Vector3(0, 1, 0);
@@ -39,6 +40,7 @@ export class SkyLife {
   private sp = new Float32Array(SPARKS * 3);
   private sv = new Float32Array(SPARKS * 3);
   private life = new Float32Array(SPARKS);
+  private full = new Float32Array(SPARKS);
   private next = 0;
   private ptr = 0;
   private lastS = -Infinity;
@@ -80,7 +82,7 @@ export class SkyLife {
     const sg = stage ? new THREE.PlaneGeometry(0.12, 0.08) : new THREE.OctahedronGeometry(1.3, 0);
     const smat = stage
       ? new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.4, metalness: 0.6 })
-      : (() => { const m = new THREE.MeshStandardNodeMaterial({ fog: false }); m.colorNode = vec3(0); (m as any).emissiveNode = (instanceColor as any).mul(12); return m; })();
+      : (() => { const m = new THREE.MeshStandardNodeMaterial({ fog: false }); m.colorNode = vec3(0); (m as any).emissiveNode = (instanceColor as any).mul(1.9); return m; })();
     this.sparks = new THREE.InstancedMesh(sg, smat, SPARKS);
     this.sparks.frustumCulled = false;
     this.sparks.count = SPARKS;
@@ -101,10 +103,13 @@ export class SkyLife {
       let z = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - z * z);
       if (ring) { a = (k / n) * Math.PI * 2; z = Math.sin(a) * Math.sin(tilt); r = Math.sqrt(1 - z * z); }
       const sp = speed * (willow ? 0.55 : 1) * (ring ? 1 : 0.7 + Math.random() * 0.3);
-      this.sp[i * 3] = at.x; this.sp[i * 3 + 1] = at.y; this.sp[i * 3 + 2] = at.z;
+      const head = this.stage ? 0 : Math.random() * 0.12; // (some are already on their way)
+      const vx = r * Math.cos(a) * sp, vy = z * sp, vz = r * Math.sin(a) * sp;
+      this.sp[i * 3] = at.x + vx * head; this.sp[i * 3 + 1] = at.y + vy * head; this.sp[i * 3 + 2] = at.z + vz * head;
       this.sv[i * 3] = r * Math.cos(a) * sp; this.sv[i * 3 + 1] = z * sp + (this.stage ? speed * 0.6 : 0); this.sv[i * 3 + 2] = r * Math.sin(a) * sp;
       this.life[i] = this.stage ? 4.5 : willow ? 3.4 + Math.random() * 0.8 : 2.2 + Math.random() * 0.6;
-      this.sparks.setColorAt(i, willow ? GOLD : Math.random() < 0.15 ? this.colors[5] : (this.stage ? this.colors[(Math.random() * 5) | 0] : color));
+      this.full[i] = this.life[i];
+      this.sparks.setColorAt(i, willow ? GOLD : Math.random() < 0.06 ? this.colors[5] : (this.stage ? this.colors[(Math.random() * 5) | 0] : color));
     }
     this.sparks.instanceColor!.needsUpdate = true;
   }
@@ -186,7 +191,7 @@ export class SkyLife {
         const i = this.next; this.next = (this.next + 1) % SPARKS;
         this.sp[i * 3] = v.x + (Math.random() - 0.5) * 0.6; this.sp[i * 3 + 1] = v.y; this.sp[i * 3 + 2] = v.z;
         this.sv[i * 3] = (Math.random() - 0.5) * 1.5; this.sv[i * 3 + 1] = -2 - Math.random() * 2; this.sv[i * 3 + 2] = (Math.random() - 0.5) * 1.5;
-        this.life[i] = 0.35 + Math.random() * 0.3;
+        this.life[i] = this.full[i] = 0.35 + Math.random() * 0.3;
         this.sparks.setColorAt(i, n === 0 ? this.colors[5] : TRAIL);
       }
       this.sparks.instanceColor!.needsUpdate = true;
@@ -242,10 +247,19 @@ export class SkyLife {
       this.sv[o + 1] += g * dt;
       for (let k = 0; k < 3; k++) { this.sv[o + k] *= drag; this.sp[o + k] += this.sv[o + k] * dt; }
       if (this.stage && this.sp[o + 1] < 0.55) { this.sp[o + 1] = 0.55; this.sv[o] = this.sv[o + 1] = this.sv[o + 2] = 0; }
-      const size = this.life[i] <= 0 ? 0 : this.stage ? 1 : Math.min(1, this.life[i] / 1.2) * 0.9;
+      // A star is a small hot head with its light drawn out behind it: a streak while it flies fast,
+      // a point as it slows and falls. It leaves the shell tiny, so the first instant is a spray, not a disc.
+      const age = this.full[i] - this.life[i], fast = Math.hypot(this.sv[o], this.sv[o + 1], this.sv[o + 2]);
+      const size = this.life[i] <= 0 ? 0 : this.stage ? 1 : Math.min(1, this.life[i] / 1.2) * Math.min(1, 0.25 + age * 1.6) * 0.42;
       v.set(this.sp[o], this.sp[o + 1], this.sp[o + 2]);
-      q.setFromEuler(new THREE.Euler(this.life[i] * 7 + i, this.life[i] * 5, i));
-      this.sparks.setMatrixAt(i, m4.compose(v, q, sc.setScalar(size)));
+      if (this.stage) { q.setFromEuler(eul.set(this.life[i] * 7 + i, this.life[i] * 5, i)); sc.setScalar(size); }
+      else {
+        if (fast > 0.01) q.setFromUnitVectors(UP, dirV.set(this.sv[o] / fast, this.sv[o + 1] / fast, this.sv[o + 2] / fast));
+        const len = Math.min(fast * 0.16, 1 + age * fast); // (never longer than it has flown)
+        sc.set(size, size + len * Math.min(1, this.life[i]) * 0.5, size);
+        v.addScaledVector(dirV, -len * 0.4);
+      }
+      this.sparks.setMatrixAt(i, m4.compose(v, q, sc));
     }
     if (any || this.wasAny) this.sparks.instanceMatrix.needsUpdate = true;
     this.wasAny = any;

@@ -629,7 +629,7 @@ class App {
     if (this.lastCard) this.driver.card?.(this.lastCard.kind, this.lastCard.info);
     this.world.invalidateGround();
     // Build every shader now rather than when each thing first appears mid-ride.
-    if (!params.has('nowarm')) this.world.warmup([...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
+    if (!params.has('nowarm')) this.world.warmup([...(this.driver instanceof Visualiser ? this.driver.solos : []), ...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
   }
 
   /**
@@ -1070,7 +1070,9 @@ class App {
       if (this.driver instanceof Visualiser) {
         // The visualiser picks the post-effects look per scene, and crashes the picture on a change.
         this.fx.override = this.driver.look;
-        this.fx.feedback = this.driver.feedbackNow;
+        this.fx.weave = this.driver.weaveNow;
+        this.fx.glowAll = true;
+        this.driver.paintTrails();
         if (this.driver.takeCrash()) this.fx.crash();
       }
       this.other?.update(s, dt, this.look, frontier, running, this.world.train.position.x);

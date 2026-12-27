@@ -11,9 +11,10 @@
 
 import * as THREE from 'three/webgpu';
 import { QUALITY } from './quality';
+import { blueNoise } from './grain';
 import {
   Fn, uniform, uv, vec2, vec3, vec4, float, mix, max, min, abs, exp, pow, dot, sin, cos, atan, asin, sqrt, normalize, length, fract,
-  smoothstep, clamp, step, normalWorldGeometry, cameraViewMatrix, positionWorld, positionLocal, cameraPosition, texture, texture3D, Loop, output, interleavedGradientNoise, screenCoordinate, mx_noise_float,
+  smoothstep, clamp, step, normalWorldGeometry, cameraViewMatrix, positionWorld, positionLocal, cameraPosition, texture, texture3D, Loop, output, screenCoordinate, mx_noise_float,
 } from 'three/tsl';
 
 /** The state of the air, shared by the sky, the haze and anything that wants to know where the sun is. */
@@ -54,28 +55,38 @@ const clearSky = Fn(([d]) => {
   const mu = dot(d, AIR.sunDir).max(0);
   const low = exp(e.mul(-5.5));                 // 1 at the horizon
   const base = mix(AIR.zenith, AIR.horizon, low.mul(0.85).add(exp(e.mul(-1.6)).mul(0.15)));
-  const halo = pow(mu, 5.0).mul(0.22).mul(low.mul(0.8).add(0.2)).add(pow(mu, 40.0).mul(0.5)).add(pow(mu, 400.0).mul(1.6));
+  const halo = pow(mu, 5.0).mul(0.22).mul(low.mul(0.8).add(0.2)).add(pow(mu, 40.0).mul(0.5)).add(pow(mu, 300.0).mul(1.6)).add(pow(mu, 2500.0).mul(6));
   return base.add(AIR.glow.mul(halo));
 });
-/** Stars: one to a cell of the sky at most, few of them bright, each with its own slow twinkle. */
+/**
+ * Stars: mostly faint points near the limit of sight, a handful bright, gathered in drifts. Two layers, the
+ * finer one thinned where the drifts are not. Each has its own slow twinkle.
+ */
 const starLight = Fn(([d]) => {
-  const q = vec2(atan(d.x, d.z.negate()).mul(60), asin(clamp(d.y, -1, 1)).mul(60)), c = q.floor();
-  const h = fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.55)), g = fract(h.mul(91.7)), k = fract(h.mul(713.3));
-  const off = length(q.fract().sub(vec2(g, k).mul(0.6).add(0.2)).mul(vec2(cos(asin(clamp(d.y, -1, 1))).max(0.2), 1)));
-  const bright = pow(fract(h.mul(37.3)), 7.0).mul(5).add(0.35);
-  const band = pow(mx_noise_float(d.mul(2.1).add(3)).mul(0.5).add(0.5), 2).mul(exp(abs(dot(d, normalize(vec3(0.5, 0.45, 0.74)))).mul(-4)));
-  const twinkle = sin(U_TIME.mul(g.mul(2).add(0.8)).add(k.mul(40))).mul(0.2).add(0.8);
-  return mix(vec3(0.75, 0.85, 1.15), vec3(1.15, 0.95, 0.75), k).mul(smoothstep(0.1, 0.02, off)).mul(step(0.62, h)).mul(bright).mul(twinkle).add(vec3(0.05, 0.06, 0.1).mul(band)).mul(smoothstep(0.0, 0.22, d.y)).mul(AIR.stars).mul(0.55);
+  const lat = asin(clamp(d.y, -1, 1)), squeeze = cos(lat).max(0.2), lon = atan(d.x, d.z.negate());
+  const drift = mx_noise_float(d.mul(3.1).add(3)).mul(0.5).add(0.5);
+  const layer = (cells: number, size: number, keep: any, power: number, gain: number) => {
+    const q = vec2(lon, lat).mul(cells), c = q.floor();
+    const h = fract(sin(dot(c, vec2(127.1, 311.7))).mul(43758.55)), g = fract(h.mul(91.7)), k = fract(h.mul(713.3));
+    const off = length(q.fract().sub(vec2(g, k).mul(0.8).add(0.1)).mul(vec2(squeeze, 1))).div(cells);
+    const twinkle = sin(U_TIME.mul(g.mul(2).add(0.8)).add(k.mul(40))).mul(0.2).add(0.8);
+    return mix(vec3(0.75, 0.85, 1.15), vec3(1.15, 0.95, 0.75), k).mul(smoothstep(size, size * 0.25, off)).mul(step(keep, h)).mul(pow(fract(h.mul(37.3)), power).mul(gain).add(0.12)).mul(twinkle);
+  };
+  const band = pow(drift, 2).mul(exp(abs(dot(d, normalize(vec3(0.5, 0.45, 0.74)))).mul(-4)));
+  return layer(46, 0.00115, float(0.6), 11, 7).add(layer(130, 0.0008, float(0.97).sub(drift.mul(0.5)).sub(band), 5, 0.9)).add(vec3(0.05, 0.06, 0.1).mul(band)).mul(smoothstep(0.0, 0.22, d.y)).mul(AIR.stars).mul(0.6);
 });
 
 /** The colour distance fades to, looking along `v`: the sky just above the horizon there. */
 export const airColour = Fn(([v]) => clearSky(normalize(vec3(v.x, 0.015, v.z))));
 
+/** How much haze a line of sight this long collects: next to none close by, so the near fields keep their bite. */
+export const hazeRun = (D: any) => D.sub(float(1).sub(exp(D.div(-110))).mul(85));
+
 /** Haze for scene.fogNode: thicker near the ground, and blue light scatters first. */
 export const hazeNode = Fn(() => {
   const V = positionWorld.sub(cameraPosition), D = length(V);
   const h = exp(positionWorld.y.max(0).mul(-1 / 70)).mul(0.7).add(0.3);
-  const T = exp(D.mul(AIR.haze).mul(h).negate().mul(vec3(0.8, 1.0, 1.25)));
+  const T = exp(hazeRun(D).mul(AIR.haze).mul(h).negate().mul(vec3(0.8, 1.0, 1.25)));
   return vec4(output.rgb.mul(T).add(airColour(V.div(D)).mul(vec3(1).sub(T))), output.a);
 })();
 
@@ -203,7 +214,9 @@ export class Sky {
     this.pans = this.makePans();
     const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: true });
     const look = (d: any, sharp: boolean) => {
-      let c: any = clearSky(d).add(starLight(d));
+      const clear = clearSky(d);
+      // (A glow in the sky puts the stars out.)
+      let c: any = clear.add(starLight(d).mul(smoothstep(0.3, 0.05, dot(clear, vec3(0.3, 0.5, 0.2)))));
       const el = asin(clamp(d.y, 0, 1)).div(Math.PI / 2);
       const at = vec2(atan(d.x, d.z.negate()).div(2 * Math.PI).add(0.5), pow(el, 1 / 1.6));
       // (Four soft taps smooth away the painter's dithering.)
@@ -211,7 +224,7 @@ export class Sky {
       const k = mix(soft(0), soft(1), this.fade);
       const mu = dot(d, AIR.sunDir).max(0);
       // Bright where the sun gets in, sky-coloured in the shade, and a shining rim near the sun.
-      const lit = AIR.sun.mul(k.g).mul(float(0.36).add(pow(mu, 6.0).mul(0.45)));
+      const lit = AIR.sun.mul(k.g).mul(float(0.36).add(pow(mu, 6.0).mul(0.45).mul(smoothstep(-0.06, 0.04, AIR.sunDir.y))));
       const shade = mix(AIR.horizon, AIR.zenith, 0.35).mul(k.b.mul(0.62).add(0.26));
       const cover = k.r.mul(AIR.clouds).mul(smoothstep(0.012, 0.07, d.y));
       const far = exp(d.y.max(0.01).pow(-1).mul(-0.035));        // distant clouds sink into the haze
@@ -240,24 +253,30 @@ export class Sky {
     // The painter: marches through the cloud layer for each direction of the panorama.
     const noise = cloudNoise();
     const steps = [14, 34, 56][detail];
-    const density = Fn(([p0]) => {
-      const p = p0.add(vec3(this.bakeDrift, 0, this.bakeDrift.mul(0.4)));
+    const cloudAt = (close: boolean) => Fn(([p0]) => {
+      const p = p0.add(vec3(this.bakeDrift, 0, this.bakeDrift.mul(0.4))).toVar();
       const h = p.y.sub(BASE).div(TOP - BASE);
-      // Where the clouds are, and how big: broad banks with gaps between.
-      const big = texture3D(noise, vec3(p.x.div(15000), 0.37, p.z.div(11000))).level(0).r;
-      const mid = texture3D(noise, vec3(p.x.div(5200), 0.71, p.z.div(4700))).level(0).r;
-      const mass = smoothstep(float(0.66).sub(this.amount.mul(0.3)), float(1.02).sub(this.amount.mul(0.3)), big.mul(0.62).add(mid.mul(0.5))).toVar();
+      // Where the clouds are, and how big: banks that merge, gaps, and scraps on their own between.
+      const big = texture3D(noise, vec3(p.x.div(17000), 0.37, p.z.div(12000))).level(0).r;
+      const mid = texture3D(noise, vec3(p.x.div(4300), 0.71, p.z.div(3900))).level(0).r;
+      const mass = smoothstep(float(0.56).sub(this.amount.mul(0.3)), float(0.98).sub(this.amount.mul(0.3)), big.mul(0.75).add(mid.mul(0.42))).toVar();
+      // The wind pulls every shape about, so none is a ball.
+      const pull = texture3D(noise, p.div(1500)).level(0).rg.sub(0.4).mul(330);
+      p.addAssign(vec3(pull.x, 0, pull.y));
       const bump = p.add(vec3(0, 0, h.mul(180)));
-      const billow = texture3D(noise, bump.div(vec3(2300, 1900, 2300))).level(0).r;
-      const small = texture3D(noise, bump.div(760)).level(0).r;
-      const fine = texture3D(noise, bump.div(250)).level(0).g;
-      // Flat bottoms, heaped tops: the thicker the cloud, the higher it climbs.
-      const top = mass.mul(0.85).add(0.1);
-      const shape = smoothstep(0, 0.05, h).mul(float(1).sub(smoothstep(top.mul(0.35), top, h)));
-      const body = mass.mul(1.15).add(billow.mul(0.75)).sub(0.86).mul(shape);
-      const nibble = float(1).sub(small).mul(0.24).add(float(1).sub(fine).mul(0.1));
-      return smoothstep(0, 0.22, body.sub(nibble.mul(h.mul(0.6).add(0.4)))).mul(body.add(0.35));
+      const billow = texture3D(noise, bump.div(vec3(2300, 1700, 2300))).level(0).r;
+      const small = texture3D(noise, bump.div(690)).level(0).r;
+      // One flat base for all of them, heaped tops: the thicker the cloud, the higher it climbs.
+      const top = mass.mul(0.95).add(0.08);
+      const shape = smoothstep(0, 0.018, h).mul(float(1).sub(smoothstep(top.mul(0.3), top, h)));
+      const body = mass.mul(1.3).add(billow.mul(0.8)).sub(0.76).mul(shape).toVar();
+      if (!close) return smoothstep(0, 0.25, body.sub(float(1).sub(small).mul(0.34))).mul(body.add(0.35));
+      const fine = texture3D(noise, bump.div(235)).level(0).g, finest = texture3D(noise, bump.div(92)).level(0).g;
+      // Torn and wispy low down, crisp cauliflower at the tops.
+      const nibble = float(1).sub(small).mul(0.34).add(float(1).sub(fine).mul(0.2)).add(float(1).sub(finest).mul(0.1));
+      return smoothstep(0, mix(0.3, 0.12, h.clamp(0, 1)), body.sub(nibble)).mul(body.add(0.35));
     });
+    const density = cloudAt(true), shadeOf = cloudAt(false); // (towards the sun, the finest curls make no odds)
     const paint = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
     paint.toneMapped = false;
     paint.fragmentNode = Fn(() => {
@@ -266,7 +285,7 @@ export class Sky {
       const d = vec3(sin(az).mul(cos(el)), sin(el), cos(az).mul(cos(el)).negate()).toVar();
       const up = d.y.max(0.02);
       const t0 = float(BASE).div(up), t1 = float(TOP).div(up), ds = t1.sub(t0).min(14000).div(steps).toVar();
-      const t = t0.add(ds.mul(interleavedGradientNoise(screenCoordinate.xy))).toVar();
+      const t = t0.add(ds.mul(blueNoise(screenCoordinate.xy).r)).toVar();
       const T = float(1).toVar(), sun = float(0).toVar(), amb = float(0).toVar();
       Loop(steps, () => {
         const p = d.mul(t).toVar();
@@ -274,7 +293,7 @@ export class Sky {
         // How much sun reaches here: six longer and longer steps towards it.
         const od = float(0).toVar();
         const s = this.bakeSun;
-        (detail ? [40, 110, 210, 360, 600] : [70, 340]).forEach((r, i) => od.addAssign(density(p.add(s.mul(r))).mul((detail ? [60, 80, 110, 170, 260] : [160, 420])[i])));
+        (detail ? [40, 110, 210, 360, 600] : [70, 340]).forEach((r, i) => od.addAssign(shadeOf(p.add(s.mul(r))).mul((detail ? [60, 80, 110, 170, 260] : [160, 420])[i])));
         const a = float(1).sub(exp(den.mul(ds.min(160)).mul(-0.03)));
         // (The second, slower term stands in for light bounced about inside the cloud.)
         const light = max(exp(od.mul(-0.022)), exp(od.mul(-0.005)).mul(0.42));

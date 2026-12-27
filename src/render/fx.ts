@@ -12,7 +12,8 @@ import {
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { U, palette, PALETTES, DEFAULT_PALETTES } from './shaders';
-import { clean, feedback } from './feedback';
+import { blueNoise } from './grain';
+import { clean, loom, LOOM, NO_WEAVE, type Weave } from './loom';
 import { sampleEnvelope, subPartAt, type Score } from '../score/types';
 
 export type FxLook = 'clean' | 'prism' | 'trip' | 'kaleido' | 'liquid' | 'thermal' | 'echo' | 'fold' | 'hyper' | 'tunnel' | 'crt' | 'film' | 'glitch';
@@ -46,8 +47,8 @@ const W = {
   glitch: uniform(0), aspect: uniform(16 / 9), kalRot: uniform(0), segments: uniform(6),
   /** Motion blur: screen-space smear per metre of depth (uv * m), from travel speed and shutter. */
   blurK: uniform(0), blurDir: uniform(new THREE.Vector2(1, 0)),
-  /** Video feedback (render/feedback.ts): how much survives, zoom and turn per frame, colour drift. */
-  fbAmount: uniform(0), fbZoom: uniform(1), fbTurn: uniform(0), fbHue: uniform(0),
+  /** The show is made of light (the visualiser): anything bright glows, not just what says it is a lamp. */
+  glowAll: uniform(0),
   /** The trip look's sky paint, 0..1. */
   trip: uniform(0),
   /**
@@ -57,6 +58,9 @@ const W = {
    */
   split: uniform(0), yaw: uniform(0), tanH: uniform(1), warpAll: uniform(0),
 };
+
+/** A different corner of the noise tile every frame. */
+const frameShift = floor(vec2(hash(floor(time.mul(60.0))), hash(floor(time.mul(60.0)).add(77.0))).mul(64.0));
 
 /** 1 where this pixel looks out of the far window (or everywhere, without a split), else 0. */
 const farSide = Fn(() => {
@@ -159,7 +163,7 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const webgpu = (renderer.backend as any).isWebGPUBackend;
     const depthAt = (at: any) => perspectiveDepthToViewZ(webgpu ? depthTex.sample(at).level(0).r : depthTex.sample(at).r, float(camera.near), float(camera.far)).negate();
     const own = reachOf(z0).toVar();
-    const jitter = interleavedGradientNoise(screenCoordinate.xy.add(fract(time.mul(7.0)).mul(61.0)));
+    const jitter = blueNoise(screenCoordinate.xy.add(frameShift)).r;
     // Warp: a zoom smear towards the centre (a section jump, or the hyperspace look on the kick).
     const zb = W.warp.mul(0.22).add(W.hyper.mul(float(0.02).add(U.kick.mul(0.06))));
     // The clean view (the main window of a two-window ride): only the motion blur, and the warp
@@ -217,13 +221,12 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
   })();
 
   const warpedTex = convertToTexture(warped);
-  const glow = bloom(emissiveTex, 1.0, 0.5, 0.0);
+  const lit = src.sample(screenUV).rgb;
+  const glow = bloom(vec4(emissiveTex.rgb.add(clean(lit).mul(smoothstep(0.35, 1.0, max(max(lit.r, lit.g), lit.b))).mul(W.glowAll)), 1), 1.0, 0.5, 0.0);
   const bloomed = warpedTex.add(glow.mul(mix(float(LOOKS.clean.bloom), W.bloom, farSide()).mul(float(0.6).add(U.kick.mul(1.4)))));
-  // Echo trails are our own feedback with no zoom or turn: three's AfterImageNode kept any NaN
-  // that got into its buffer for good (NaN times its damping stays NaN), which showed as a blob
-  // stuck in the middle of the screen on WebGPU. Ours cleans what it keeps every frame.
-  const echo = feedback(vec4(clean(bloomed.rgb), 1), { amount: W.echo.mul(0.8).mul(farSide()), zoom: float(1), turn: float(0), hue: float(0), aspect: W.aspect });
-  const trails = feedback(echo, { amount: W.fbAmount.mul(farSide()), zoom: W.fbZoom, turn: W.fbTurn, hue: W.fbHue, aspect: W.aspect });
+  // The trails (render/loom.ts). They clean what they keep: three's AfterImageNode held on to any NaN
+  // for good, which showed as a blob stuck in the middle of the screen on WebGPU.
+  const trails = loom(vec4(clean(bloomed.rgb), 1), camera, farSide());
 
   const graded = Fn(() => {
     let c = trails.rgb;
@@ -272,7 +275,7 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const sx = hash(floor(time.mul(2.0))).mul(0.9).add(0.05).add(sin(time.mul(7.0)).mul(0.004));
     const scratch = smoothstep(0.0015, 0.0, abs(screenUV.x.sub(sx))).mul(step(0.4, hash(floor(time.mul(2.0)).add(9.0)))).mul(0.5);
     const speck = step(0.9993, hash(floor(screenCoordinate.xy.div(3.0)).add(floor(time.mul(24.0)).mul(17.0))));
-    const grain = interleavedGradientNoise(screenCoordinate.xy.add(fract(time.mul(24.0)).mul(311.0))).sub(0.5).mul(0.14);
+    const grain = blueNoise(screenCoordinate.xy.add(floor(vec2(hash(floor(time.mul(24.0))), hash(floor(time.mul(24.0)).add(5.0))).mul(64.0)))).r.sub(0.5).mul(0.14);
     const fd = screenUV.sub(0.5).mul(vec2(W.aspect, 1.0));
     const iris = smoothstep(1.0, 0.45, length(fd));
     const film = tone.mul(pow(fl.mul(1.15), 1.2).mul(exposure).add(grain).add(scratch)).sub(speck.mul(0.6)).mul(iris);
@@ -280,7 +283,10 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     // Vignette and film grain: the photographic finish.
     const d = screenUV.sub(0.5);
     c = c.mul(float(1).sub(dot(d, d).mul(0.9)));
-    c = c.add(interleavedGradientNoise(screenCoordinate.xy.add(vec2(fract(time.mul(7.13)).mul(97.0), fract(time.mul(3.71)).mul(61.0)))).sub(0.5).mul(0.02));
+    // Grain as film has it: random, in the mid-tones, next to none in the blacks (where only a breath of
+    // dither stays, so dark skies don't band).
+    const gr = blueNoise(screenCoordinate.xy.add(frameShift)).rg;
+    c = c.add(gr.r.add(gr.g).sub(1.0).mul(float(0.0035).add(min(luminance(c), 0.5).mul(0.022))));
     return vec4(max(c, vec3(0)), 1);
   })();
 
@@ -308,6 +314,8 @@ export class FxDirector {
   view = { yaw: 0, tanH: 1 };
   /** No rain on the glass in this breakdown (the train is crossing the water at sunset). */
   dry = false;
+  /** Everything bright glows (a show made of light). */
+  glowAll = false;
   private cur: Weights = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS.clean };
   private ptr = 0;
   private lastS = -Infinity;
@@ -374,6 +382,7 @@ export class FxDirector {
       let lo = 0, hi = sc.events.length;
       while (lo < hi) { const m = (lo + hi) >> 1; if (sc.events[m].t <= s) lo = m + 1; else hi = m; }
       this.ptr = lo;
+      LOOM.clear = true;
     }
     this.lastS = s;
     const dk = Math.exp(-dt / 0.14), ds = Math.exp(-dt / 0.18), dh = Math.exp(-dt / 0.06);
@@ -399,7 +408,7 @@ export class FxDirector {
             else W.crtMode.value = r < 0.85 ? 0 : r < 0.93 ? 1 : 2;
           }
         }
-        else if (e.kind === 'snare') this.snare = Math.max(this.snare, (0.4 + 0.6 * e.vel) * Math.exp(-late / 0.18));
+        else if (e.kind === 'snare') { this.phiTo += 0.7; this.snare = Math.max(this.snare, (0.4 + 0.6 * e.vel) * Math.exp(-late / 0.18)); }
         else if (e.kind === 'hat') this.hat = Math.max(this.hat, e.vel * Math.exp(-late / 0.06));
       }
     }
@@ -452,7 +461,7 @@ export class FxDirector {
     const split = this.split && !this.locked;
     const a = 1;
     W.split.value = split ? 1 : 0; W.yaw.value = this.view.yaw; W.tanH.value = this.view.tanH;
-    W.warpAll.value = this.warpAll ? 1 : 0;
+    W.warpAll.value = this.warpAll ? 1 : 0; W.glowAll.value = this.glowAll ? 1 : 0;
     // The trip look's sunburst repaints the sky. The visualiser (which sets override) is all sky,
     // so there it would cover the whole show with one rainbow star: it keeps its own colours.
     W.trip.value = this.override ? 0 : this.cur.trip;
@@ -489,18 +498,44 @@ export class FxDirector {
     W.punch.value = this.cur.punch * a; W.glitch.value = this.glitch * a;
     W.aspect.value = aspect; W.kalRot.value += dt * (0.1 + this.kick * 0.6);
     W.segments.value = 6 + 2 * (this.secIdx % 3);
-    // Feedback: eased, with a kick that pushes the zoom and the turn.
-    const kf = 1 - Math.exp(-dt / 0.5);
-    for (const key of ['amount', 'zoom', 'turn', 'hue'] as const) this.fb[key] += (this.feedback[key] - this.fb[key]) * kf;
-    W.fbAmount.value = this.fb.amount;
-    W.fbZoom.value = this.fb.zoom + (this.fb.zoom - 1) * this.kick * 1.5;
-    W.fbTurn.value = this.fb.turn * (1 + this.kick);
-    W.fbHue.value = this.fb.hue;
+    this.updateLoom(dt, running, sc && running ? sampleEnvelope(sc.envelopes.bass, s) : 0);
   }
 
-  /** Feedback trails wanted by the show (the visualiser's scenes); eased towards each frame. */
-  feedback = { amount: 0, zoom: 1, turn: 0, hue: 0 };
-  private fb = { amount: 0, zoom: 1, turn: 0, hue: 0 };
+  /** The trails the show wants (the visualiser's scenes), and the drop they are falling into, if one is near. */
+  weave: Weave & { left?: number; pull?: number; fall?: number; since?: number; amount?: number } = NO_WEAVE;
+  private fields = new Array(8).fill(0);
+  private eased: Weave = { ...NO_WEAVE };
+  private updateLoom(dt: number, running: boolean, bass: number) {
+    const w = this.weave, e = this.eased, k = 1 - Math.exp(-dt / 0.5);
+    for (const key of ['zoom', 'spin', 'hue', 'ink', 'veil', 'map', 'tau', 'amp'] as const) e[key] += (w[key] - e[key]) * k;
+    for (let i = 0; i < 8; i++) this.fields[i] += ((w.field === i ? w.amp : 0) - this.fields[i]) * k;
+    const fall = w.fall ?? 0, since = w.since ?? 99;
+    // The echo look is trails that go nowhere.
+    let tau = Math.max(e.tau, W.echo.value * 0.45);
+    if (fall > 0 || since < 3) tau = Math.max(tau, 1.6 * Math.max(fall ** 0.3, Math.exp(-since / 0.7)));
+    const still = 1 - fall; // (the fall takes over from the scene's own drift)
+    LOOM.w0.value.set(this.fields[0], this.fields[1] * still, this.fields[2] * still, this.fields[3] * still);
+    LOOM.w1.value.set(this.fields[4] * still, this.fields[5] * still, this.fields[6] * still, this.fields[7] * still);
+    LOOM.zoom.value = e.zoom * still * (1 + this.kick * 1.5) + (since < 2 ? 5 * Math.exp(-since / 0.25) + 0.5 * Math.exp(-since / 0.8) : 0);
+    LOOM.spin.value = e.spin * still * (1 + this.kick);
+    LOOM.n.value = w.n; LOOM.t.value += dt; LOOM.ripple.value = this.kick; LOOM.bass.value += (bass - LOOM.bass.value) * (1 - Math.exp(-dt / 0.2));
+    this.phi += (this.phiTo - this.phi) * (1 - Math.exp(-dt / 0.25)); LOOM.phi.value = this.phi;
+    LOOM.tau.value = tau; LOOM.hue.value = e.hue; LOOM.ink.value = Math.max(e.ink, fall > 0 ? 0.2 : 0); LOOM.map.value = e.map * still;
+    LOOM.veil.value = Math.max(e.veil, fall * 0.8);
+    LOOM.fall.value = fall; LOOM.left = w.left ?? 0; LOOM.pull = w.pull ?? 0;
+    if (since < 0.1 && this.lastSince >= 0.1 && running) LOOM.seed.value = 1;
+    this.lastSince = since;
+    LOOM.edge.value = e.zoom < 0 || fall > 0 || [3, 4, 7].includes(w.field) ? 1 : 0;
+    LOOM.phase.value = (LOOM.phase.value + dt * 0.03) % 1;
+    LOOM.amount.value = w.amount ?? 1;
+    // On a two-window ride the trails only show out of the far window: don't weave what nobody can see.
+    const seen = !W.split.value || Math.abs(Math.atan2(Math.sin(this.view.yaw), Math.cos(this.view.yaw))) + Math.atan(this.view.tanH) > 1.45;
+    LOOM.on = seen && tau > 0.02 && LOOM.amount.value > 0.001;
+    if (!LOOM.on) LOOM.amount.value = 0;
+    LOOM.aspect = W.aspect.value; LOOM.tanV = this.view.tanH / Math.max(0.1, W.aspect.value);
+    LOOM.owed = Math.min(LOOM.owed + dt, 0.2);
+  }
+  private phi = 0; private phiTo = 0; private lastSince = 99;
 
   /** Tear the picture apart for a moment (a scene change in the visualiser). */
   crash() { this.glitch = 1; this.warp = Math.max(this.warp, 0.7); }

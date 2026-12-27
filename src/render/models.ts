@@ -27,7 +27,8 @@ const ridgeHill = (h: number, w: number, d: number): Part => {
 };
 
 /** A candle in a paper lantern: warm all through, brightest low down. */
-const paper = (w: number, h: number, y: number, c = 0xf27a22) => T(SURF.glow, box(w, h * 0.45, w, 0, y + h * 0.225, 0, c), box(w * 0.98, h * 0.55, w * 0.98, 0, y + h * 0.72, 0, 0xb8420f));
+/** Lit paper round a candle: brightest low down where the flame is, deep orange at the rim. */
+const paper = (w: number, h: number, y: number) => T(SURF.glow, ...[0xffb04a, 0xff9a34, 0xf57f22, 0xd96416, 0xb84c10, 0x94390c].map((c, i) => box(w * (1 - i * 0.004), h / 6 + 0.002, w * (1 - i * 0.004), 0, y + h * (i + 0.5) / 6, 0, c)));
 
 export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   // --- on the water of a crossing (render/crossing.ts); the water stands 0.14 m up ---------------
@@ -37,7 +38,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
     ...T(SURF.wood, box(0.66, 0.035, 0.66, 0, 1.0, 0, 0x2a1d14), ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => box(0.035, 0.8, 0.035, x * 0.31, 0.6, z * 0.31, 0x2a1d14))),
   ]),
   'sky-lantern': () => merge([
-    ...T(SURF.glow, cyl(0.95, 0.62, 1.5, 0, 0.75, 0, 0xd8601a, 12), sphere(0.95, 0, 1.5, 0, 0x96330c, 1, 0.45, 1, 12), cyl(0.5, 0.5, 0.05, 0, 0.02, 0, 0xffd9a0, 10)),
+    ...T(SURF.glow, cyl(0.72, 0.62, 0.45, 0, 0.225, 0, 0xffa23c, 12), cyl(0.84, 0.72, 0.5, 0, 0.7, 0, 0xee7a22, 12), cyl(0.95, 0.84, 0.55, 0, 1.225, 0, 0xc4540f + 0x000500, 12), sphere(0.95, 0, 1.5, 0, 0x8a3009, 1, 0.45, 1, 12), cyl(0.5, 0.5, 0.05, 0, 0.02, 0, 0xffd9a0, 10)),
   ]),
   'channel-buoy': () => merge([
     ...T(SURF.paint, cyl(0.55, 0.75, 0.6, 0, 0.35, 0, 0x9c2f26, 12), cyl(0.12, 0.42, 1.5, 0, 1.35, 0, 0x9c2f26, 6)),

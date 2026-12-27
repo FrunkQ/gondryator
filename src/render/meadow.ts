@@ -35,7 +35,7 @@ export function makeBladeMaterial(dark = 1): THREE.MeshLambertNodeMaterial {
   const blade = green.mul(mix(0.5, 1.65, h));
   // Seed heads in straw; flowers in poppy, daisy, cornflower and buttercup.
   const f = fract(instanceSeed.mul(43));
-  const petal = mix(mix(vec3(0.5, 0.03, 0.02), vec3(0.62, 0.6, 0.52), step(0.35, f)), mix(vec3(0.1, 0.13, 0.5), vec3(0.6, 0.42, 0.03), step(0.82, f)), step(0.68, f));
+  const petal = mix(mix(vec3(0.5, 0.03, 0.02), vec3(0.62, 0.6, 0.52), step(0.35, f)), mix(vec3(0.1, 0.13, 0.5), vec3(0.6, 0.42, 0.03), step(0.82, f)), step(0.68, f)).mul(0.72);
   const m = leafLit(mix(blade, mix(vec3(0.26, 0.2, 0.1), petal, step(1.5, kind)), step(0.5, kind)).mul(dark), vec3(1.7, 1.6, 0.85));
   m.positionNode = bend;
   return m;
@@ -50,7 +50,7 @@ function tuft(n: number, spread: number, tall: number, wide: number, heads: numb
   for (let i = 0; i < n + heads; i++) {
     const head = i >= n;
     const a = rnd() * 6.283, r = Math.sqrt(rnd()) * spread, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const h = tall * (head ? 1.15 + rnd() * 0.35 : 0.45 + rnd() * 0.65), out = (0.12 + rnd() * 0.45) * h * (head ? 0.4 : 1), b = a + (rnd() - 0.5) * 2;
+    const h = tall * (head ? 0.82 + rnd() * 0.36 : 0.45 + rnd() * 0.65), out = (0.12 + rnd() * 0.45) * h * (head ? 0.4 : 1), b = a + (rnd() - 0.5) * 2;
     const lx = Math.cos(b) * out, lz = Math.sin(b) * out, f = rnd() * 6.283, w = wide * (head ? 0.4 : 0.7 + rnd() * 0.6), sx = Math.cos(f) * w / 2, sz = Math.sin(f) * w / 2;
     const nx = -Math.sin(f), nz = Math.cos(f), mx = x + lx * 0.32, my = h * 0.58, mz = z + lz * 0.32, tx = x + lx, tz = z + lz;
     if (plain) { v(x - sx, 0, z - sz, nx, nz, 0, 0); v(x + sx, 0, z + sz, nx, nz, 0, 0); v(tx, h, tz, nx, nz, 1, 0); }

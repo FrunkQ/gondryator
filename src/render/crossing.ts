@@ -16,7 +16,7 @@ import {
 import { findBreaks, type Break } from '../score/breaks';
 import type { Score } from '../score/types';
 import type { CameraRig } from './rig';
-import { AIR, airColour } from './sky';
+import { hazeRun, AIR, airColour } from './sky';
 import { U } from './shaders';
 import { hillHeights } from './horizon';
 
@@ -170,16 +170,23 @@ export class Crossing {
       c.addAssign(AIR.sun.mul(exp(mu.sub(1).mul(2600)).mul(5).add(exp(mu.sub(1).mul(160)).mul(0.25))).mul(smoothstep(-0.03, 0.02, AIR.sunDir.y)));
       const deep = vec3(0.012, 0.03, 0.034).mul(AIR.above.add(AIR.sun.mul(0.12)).mul(1.6));
       const out = mix(deep, c, F).toVar();
-      // Each lantern draws its own long trembling streak.
+      // Each lantern draws its own streak: no wider than its flame, long towards you, broken up by the ripples.
+      const glim = vec3(0).toVar(), flat = length(R.xz).max(0.01), tall = R.y.div(flat);
       Loop({ start: int(0), end: lit, type: 'int' }, ({ i }) => {
-        const to = lamps.element(i).xyz.sub(p), near = length(to), k = dot(R, to.div(near)).sub(1);
-        out.addAssign(cols.element(i).xyz.mul(exp(k.mul(near.mul(near).mul(2.2).clamp(60, 5000))).mul(0.95).add(exp(k.mul(140)).mul(0.035))).mul(F.mul(0.7).add(0.3)));
+        const to = lamps.element(i).xyz.sub(p), run = length(to.xz).max(0.5);
+        const side = R.x.mul(to.z).sub(R.z.mul(to.x)).div(flat.mul(run)), rise = tall.sub(to.y.div(run));
+        const facing = step(0, R.x.mul(to.x).add(R.z.mul(to.z)));
+        const wide = float(0.4).div(run).clamp(0.006, 0.05), long = float(0.05).add(float(0.5).div(run));
+        const off = vec2(side.div(wide), rise.div(long));
+        glim.addAssign(cols.element(i).xyz.mul(exp(dot(off, off).negate())).mul(facing));
       });
+      glim.mulAssign(F.mul(0.6).add(0.25).mul(0.75));
+      out.addAssign(glim.div(max(max(glim.r, glim.g), glim.b).mul(0.7).add(1)));
       // A line of wet stones and foam where it meets the land.
       const edge = inland.min(d.sub(BANK).mul(1.4).add(mx_noise_float(q.mul(1.7)).mul(0.5)));
       const lap = smoothstep(0.75, 0, edge.add(sin(t.mul(0.9).add(p.x.mul(0.2))).mul(0.12)));
       out.assign(mix(out, AIR.above.mul(0.5).add(AIR.sun.mul(0.12)), lap.mul(0.45)));
-      const T = exp(D.mul(AIR.haze).negate());
+      const T = exp(hazeRun(D).mul(AIR.haze).negate());
       return vec4(mix(airColour(V), out, T), 1);
     })();
     return m;

@@ -38,6 +38,8 @@
 import { QUALITY } from './quality';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
+import { Stage, SOLOS, type Solo } from './homage';
+import { LOOM, NO_WEAVE, type Weave } from './loom';
 import { makeGlitterMaterial, makeSpriteMaterial, makeVisualiserMaterial, PALETTES as PALETTES_BY_NAME, SHELL_RISE } from './shaders';
 import { fireworkCues } from './cues';
 import type { CardInfo, ShowDriver } from './driver';
@@ -110,7 +112,22 @@ export const ELEMENTS: { name: string; group: Group }[] = [
 ];
 const NE = ELEMENTS.length;
 /** Never picked at random: the glitterball (41) is kept for its own showpiece. */
-const RETIRED = [41];
+const RETIRED = [41, 1, 2, 4, 6, 8, 21, 28, 36];
+/** Elements that fill the sky. One to a scene, or they turn each other to mud. */
+const GROUNDS = new Set([0, 14, 15, 16, 22, 23, 25, 26, 27, 28, 30, 33, 34, 35, 36, 44, 46]);
+/**
+ * Which solos suit which part of a song. An intro is one line on a dark screen; a verse has a pattern to
+ * follow; a build looks down the shaft at what is coming; a breakdown floats.
+ */
+const SOLO_FOR: Record<string, Solo[]> = {
+  intro: ['phosphor', 'the hand', 'the clock'], verse: ['the clock', 'the hand', 'flame', 'phosphor'], chorus: ['flame', 'tomorrow', 'the hand', 'the clock'],
+  breakdown: ['veils', 'the appointment', 'veils', 'phosphor'], drop: ['tomorrow', 'flame', 'the clock'], outro: ['veils', 'phosphor'],
+};
+/** The trails each solo likes. */
+const SOLO_WEAVE: Record<Solo, Partial<Weave>> = {
+  'the clock': { zoom: 0.1, spin: 0.08, tau: 0.3, hue: 0.12, ink: 0.08 }, tomorrow: { tau: 0 }, phosphor: { zoom: 0.05, tau: 0.35, hue: 0.05, ink: 0.08 },
+  veils: { tau: 0 }, 'the appointment': { field: 4, amp: 0.4, tau: 0.35, ink: 0.05 }, flame: { tau: 0 }, 'the hand': { zoom: 0.35, spin: 0.15, tau: 0.35, hue: 0.2, ink: 0.07 },
+};
 /**
  * Outros: how the show winds down over the song's last seconds (seeded per song). Each is one or
  * two calm elements with a look; then everything fades to black, the trails dry up and no new
@@ -168,14 +185,16 @@ interface Scene {
    * towards you, 4 a swell over the whole sky, like a filter opening; then how many circles.
    */
   bassMode: [number, number];
-  /** Video feedback: amount, zoom per frame, turn per frame, colour drift. */
-  feedback: { amount: number; zoom: number; turn: number; hue: number };
+  /** The trails (render/loom.ts): which way they flow, how long they last, what feeds them. */
+  weave: Weave;
   /** Deep kaleidoscope on the base pattern: levels (0..5), turn per level, stretch, slide. */
   fold: [number, number, number, number];
   /** Fractal kaleidoscope: mirrors round the gaze, scale, fold constant, drift speed. */
   frac: [number, number, number, number];
   /** Which elements show (indices into ELEMENTS). */
   elements: number[];
+  /** One of the homages alone on a dark stage (render/homage.ts), in place of the elements. */
+  solo?: Solo | null;
   /** The horizon: lean (radians), how fast its axis turns (radians/s), and a ceiling (0 or 1). */
   tilt?: [number, number, number];
 }
@@ -197,6 +216,25 @@ function randomPulse(r: () => number): [number, number, number, number] {
   if (k < 0.55) return [3 + Math.floor(r() * 5), 0, (r() - 0.5) * 0.8, 0];   // polygon, turning
   if (k < 0.8) return [4 + Math.floor(r() * 5), 0.6 + r() * 0.4, (r() - 0.5) * 0.6, 0]; // star
   return [0, 0, (r() - 0.5) * 0.6, 2 + Math.floor(r() * 5)];                // blob with lobes
+}
+
+/** Lifts at least this big get the fall (weaveNow), which starts this long before them. */
+const FALL_FROM = 0.5, FALL_LEN = 4;
+
+/** Trails of one kind (an index into FIELDS), with the rest drawn to suit it. */
+function weaveOf(field: number, r: () => number): Weave {
+  const way = r() < 0.5 ? -1 : 1;
+  return {
+    field, amp: field === 0 ? 0 : 0.8 + r() * 0.4, n: field === 6 ? 2 + Math.floor(r() * 4) : 3 + Math.floor(r() * 6),
+    zoom: field === 0 ? 0.35 + r() * 0.7 : 0.08 + r() * 0.22, // (always outwards: trails that pour in end in a blob)
+    spin: way * (field === 0 ? 0.1 + r() * 0.4 : r() * 0.15),
+    tau: 0.5 + r() * 0.7, hue: (r() - 0.5) * 0.3, ink: 0.3 + r() * 0.15, veil: 0.25 + r() * 0.2, map: r() < 0.2 ? 1 : 0,
+  };
+}
+
+/** Trails in about three scenes in four. */
+function randomWeave(r: () => number): Weave {
+  return r() < 0.25 ? NO_WEAVE : weaveOf(Math.floor(r() * 8), r);
 }
 
 function randomBassMode(r: () => number): [number, number] {
@@ -402,6 +440,8 @@ export class Visualiser implements ShowDriver {
     pulse0: uniform(99), pulse1: uniform(99), pulse2: uniform(99), pulse3: uniform(99),
     boltAz: uniform(0), boltT: uniform(99), boltSeed: uniform(0),
     wave: null as unknown as THREE.DataTexture,
+    /** Which version of the Amiga effects this scene has: scroller, copper bars, pattern (rotozoomer, bobs), way up (twister, Kefrens). */
+    demo: uniform(new THREE.Vector4()),
     /** The sine scroller's text (element 42), drawn once per song. */
     scroll: null as unknown as THREE.CanvasTexture,
     crash: uniform(0), rise: uniform(0), bright: uniform(0.3),
@@ -435,8 +475,8 @@ export class Visualiser implements ShowDriver {
   private target = new Float32Array(NE);
   private lastKick = -99;
   private padLvl = 0;
-  /** Video feedback the current scene wants (main.ts hands it to the FX director). */
-  feedback = { amount: 0, zoom: 1, turn: 0, hue: 0 };
+  /** The trails the current scene wants (main.ts hands weaveNow to the FX director). */
+  private weave: Weave = NO_WEAVE;
   private waveData = new Uint8Array(256 * 4);
   private dome: THREE.Mesh;
   /** The simple spawners: one pool each. */
@@ -527,6 +567,7 @@ export class Visualiser implements ShowDriver {
     // past, so the passing scenery brings the show's objects instead.
     if (far) for (const p of this.pools) p.off = true;
     else for (const p of this.pools) this.group.add(p.mesh);
+    if (!far) { this.stage = new Stage(this.V); this.group.add(this.stage.group); }
     this.seed = hashStr(score.track.hash || score.track.title || 'gondryator');
     this.rand = rng(this.seed);
     this.applyScene(this.makeScene());
@@ -590,13 +631,13 @@ export class Visualiser implements ShowDriver {
   private makeScene(base?: Scene): Scene {
     const r = this.rand;
     if (base) {
-      // A section coming back: same pattern, new palette and phase (and the feedback turns the other way).
+      // A section coming back: same pattern, new palette and phase (and the trails turn the other way).
       return {
         ...base,
         palette: (base.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length,
         mixes: [base.mixes[0], base.mixes[1], base.mixes[2], r() * 6],
         fold: [base.fold[0], base.fold[1] + (r() - 0.5) * 0.4, base.fold[2], base.fold[3]],
-        feedback: { ...base.feedback, turn: -base.feedback.turn, hue: r() * 0.08 },
+        weave: { ...base.weave, spin: -base.weave.spin, hue: (r() - 0.5) * 0.3 },
       };
     }
     const segChoices = [0, 0, 3, 4, 5, 6, 8];
@@ -617,10 +658,7 @@ export class Visualiser implements ShowDriver {
       // Deep kaleidoscope in about half the scenes, sometimes absurdly deep.
       fold: [r() < 0.5 ? 0 : 1 + Math.floor(r() * r() * 5), 0.3 + r() * 1.2, 1.1 + r() * 0.5, 0.2 + r() * 0.9],
       frac: [[4, 5, 6, 8, 10, 12][Math.floor(r() * 6)], 0.9 + r() * 0.8, 0.55 + r() * 0.35, 0.3 + r() * 0.9],
-      // Feedback trails in about half the scenes: pour out or suck in, turning one way or the other.
-      feedback: r() < 0.55
-        ? { amount: 0.6 + r() * 0.25, zoom: r() < 0.6 ? 1.006 + r() * 0.02 : 0.985 + r() * 0.01, turn: (r() - 0.5) * 0.03, hue: r() * 0.08 }
-        : { amount: 0, zoom: 1, turn: 0, hue: 0 },
+      weave: randomWeave(r),
     };
   }
 
@@ -633,6 +671,10 @@ export class Visualiser implements ShowDriver {
     }
     const [a, b, c, d] = PALETTES[sc.palette];
     this.V.pa.value.set(...a); this.V.pb.value.set(...b); this.V.pc.value.set(...c); this.V.pd.value.set(...d);
+    // ?demo4=2,1,0,1 pins the versions of the Amiga effects.
+    const demoPin = new URLSearchParams(location.search).get('demo4')?.split(',').map(Number);
+    const kind = (n: number, salt: number) => Math.floor(((Math.sin((sc.palette + 1) * 12.9898 + sc.shape[0] * 7.13 + salt * 4.7 + this.seed % 997) * 43758.5453) % 1 + 1) % 1 * n);
+    this.V.demo.value.set(demoPin?.[0] ?? kind(6, 1), demoPin?.[1] ?? kind(5, 2), demoPin?.[2] ?? kind(5, 3), demoPin?.[3] ?? kind(4, 4));
     this.V.shape.value.set(...sc.shape);
     this.V.mixes.value.set(...sc.mixes);
     this.V.layers.value.set(...sc.layers);
@@ -645,21 +687,54 @@ export class Visualiser implements ShowDriver {
     // ?tilt=0.9,1 pins the horizon's lean (and the ceiling).
     const pinTilt = new URLSearchParams(location.search).get('tilt')?.split(',').map(Number);
     if (pinTilt) this.tiltTarget = [pinTilt[0], 0.06, pinTilt[1] ?? 0];
-    // ?viz=16,17 pins the elements (for trying one out); ?fb=0 turns the feedback trails off.
+    // ?viz=16,17 pins the elements (for trying one out); ?fb=0 turns the trails off, ?weave=2 pins how they
+    // flow (render/loom.ts FIELDS; ?weave=2,1 also paints them by age).
     const q = new URLSearchParams(location.search);
     const pinned = q.get('viz')?.split(',').map(Number).filter(n => n >= 0 && n < NE);
+    // ?solo=flame (or its number) puts one homage on and keeps it there.
+    const soloPin = q.get('solo'), pin = soloPin === null ? null : SOLOS[Number(soloPin)] ?? SOLOS.find(x => x.replace('the ', '') === soloPin.replace('the ', ''));
+    if (pin && !this.far) sc = this.withSolo(sc, pin);
+    if (pinned?.length) sc = { ...sc, solo: null };
+    this.stage?.show(sc.solo ?? null, ((this.seed >>> 3) % 1000) / 1000 + sc.palette * 0.13);
+    if (sc.solo) this.soloUsed.set(sc.solo, this.lastS);
     const els = pinned?.length ? pinned : sc.elements;
     this.target.fill(0);
-    for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.7 : 1;
-    if (q.get('fb') === '0') sc = { ...sc, feedback: { amount: 0, zoom: 1, turn: 0, hue: 0 } };
+    for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.35 : 1;
+    if (q.get('fb') === '0') sc = { ...sc, weave: NO_WEAVE };
+    const pinWeave = q.get('weave')?.split(',').map(Number);
+    if (pinWeave) sc = { ...sc, weave: { ...weaveOf(pinWeave[0], this.rand), map: pinWeave[1] ?? 0 } };
     this.current = sc;
     for (const e of els) this.lastUsed[e] = this.lastS;
     this.lastChange = this.lastS;
     this.V.poly.value.set(...sc.poly);
     this.V.fold.value.set(...sc.fold);
     this.V.frac.value.set(...sc.frac);
-    this.feedback = sc.feedback;
+    this.weave = sc.weave;
     this.look = sc.look;
+  }
+
+  private stage: Stage | null = null;
+  private soloUsed = new Map<Solo, number>();
+  /** Everything of the stage's, for building its shaders ahead. */
+  get solos() { return this.stage?.prepare() ?? []; }
+
+  /** Two scenes in three, one idea has the stage to itself: whichever suits this part and has rested longest. */
+  private castSolo(s: number, label: string): Solo | null {
+    if (this.far) return null;
+    const next = this.lifts.find(l => l.t > s + 2), coming = next && next.size > 0.45 ? next.t - s : 99;
+    // Whoever carried us into a drop stays on for it: the form completes, the gate goes by.
+    const on = this.current?.solo, landed = this.lifts.some(l => Math.abs(l.t - s) < 0.6);
+    if (landed && (on === 'the appointment' || on === 'tomorrow')) return on;
+    const roll = this.rand();
+    if (label !== 'breakdown' && label !== 'drop' && !landed && roll > 0.68) return null; // (a breakdown has little else, and a drop must not land on an empty stage)
+    let from = SOLO_FOR[label] ?? SOLO_FOR.verse;
+    if (coming < 24 && coming > 6 && label !== 'breakdown' && this.rand() < 0.6) from = ['tomorrow', 'the appointment'];
+    return from.slice().sort((a, b) => (this.soloUsed.get(a) ?? -1) - (this.soloUsed.get(b) ?? -1))[0];
+  }
+  private withSolo(sc: Scene, solo: Solo | null): Scene {
+    if (!solo) return { ...sc, solo: null };
+    const r = this.rand, quiet: FxLookName[] = solo === 'flame' ? ['clean', 'kaleido', 'clean'] : solo === 'veils' || solo === 'tomorrow' ? ['clean'] : ['clean', 'clean', 'prism'];
+    return { ...sc, solo, elements: [], look: quiet[Math.floor(r() * quiet.length)], layers: [0, 0, 0, 0], weave: { ...NO_WEAVE, ...SOLO_WEAVE[solo] } };
   }
 
   private crash() { this.V.crash.value = 1; this.crashPending = true; }
@@ -689,6 +764,7 @@ export class Visualiser implements ShowDriver {
     } else {
       sc = this.makeScene();
       sc.elements = this.orchestrate(s);
+      sc = this.withSolo(sc, this.castSolo(s, label));
       // What this part comes back as: its own pattern, never the one-off climax showpiece.
       const plain = { ...sc, elements: sc.elements.slice() };
       // The section holding the song's climax gets a showpiece, once: the glitterball about one
@@ -697,6 +773,7 @@ export class Visualiser implements ShowDriver {
       const next = this.score.sections[sec.index + 1]?.t ?? Infinity;
       if (sectionStart && !this.glitterDone && this.arcPeakT >= s && this.arcPeakT < next) {
         this.glitterDone = true;
+        sc.solo = null;
         const big = (sec.section?.energy ?? 0.5) > 0.6;
         const cr = rng(this.seed ^ 0x9e3779b9);
         const pick = pickClimax(cr, this.score.track.year);
@@ -708,10 +785,10 @@ export class Visualiser implements ShowDriver {
           const parts = [...DEMO_PARTS].sort(() => cr() - 0.5);
           sc.elements = [42, parts[0], parts[1]];
         }
-        if (pick === ATOMIC) Object.assign(sc, { look: 'film', layers: [0, 0, 0, 0], feedback: { amount: 0.3, zoom: 1.0, turn: 0, hue: 0 } });
-        if (pick === LIQUID_LIGHT) Object.assign(sc, { look: 'liquid', palette: [3, 5, 7, 10][Math.floor(r() * 4)], feedback: { amount: 0.6, zoom: 1.003, turn: (r() - 0.5) * 0.006, hue: 0.03 } });
+        if (pick === ATOMIC) Object.assign(sc, { look: 'film', layers: [0, 0, 0, 0], weave: { ...NO_WEAVE, tau: 0.2 } });
+        if (pick === LIQUID_LIGHT) Object.assign(sc, { look: 'liquid', palette: [3, 5, 7, 10][Math.floor(r() * 4)], weave: { ...NO_WEAVE, field: 3, amp: 0.7, tau: 1.6, hue: 0.03, ink: 0.35, veil: 0.35 } });
         if (pick === RAVE) Object.assign(sc, { look: 'hyper', bassMode: [3, 1] });
-        if (pick === FIREWORKS) Object.assign(sc, { look: 'prism', layers: [0, 0, 0, 0], mixes: [0.15, 0, 0, sc.mixes[3]], feedback: { amount: 0.7, zoom: 0.998, turn: 0, hue: 0.0 } });
+        if (pick === FIREWORKS) Object.assign(sc, { look: 'prism', layers: [0, 0, 0, 0], mixes: [0.15, 0, 0, sc.mixes[3]], weave: { ...NO_WEAVE, field: 4, amp: 0.25, tau: 1.1, ink: 0.3 } });
         if (pick === MAIN_STAGE) Object.assign(sc, { look: 'clean', layers: [0, 0, 0, 0], mixes: [0.2, 0, 0, sc.mixes[3]] });
         if (pick === GLITCH) Object.assign(sc, { look: 'glitch' });
         // The 80s closer: the bass rolls off the horizon in waveform lines under the sun, in pink,
@@ -721,7 +798,7 @@ export class Visualiser implements ShowDriver {
             Object.assign(sc, {
             bassMode: [1, 1], look: 'crt', tilt: [0, 0, 0], palette: [2, 3, 10][Math.floor(r() * 3)],
             shape: [sc.shape[0], 0.6 + r() * 1.2, sc.shape[2], sc.shape[3]],
-            feedback: { amount: 0.55, zoom: 1.006, turn: (r() - 0.5) * 0.01, hue: 0.04 },
+            weave: { ...NO_WEAVE, zoom: 0.35, spin: (r() - 0.5) * 0.3, tau: 0.5, hue: 0.1, ink: 0.3 },
           });
         }
       }
@@ -732,8 +809,8 @@ export class Visualiser implements ShowDriver {
     const { index } = sectionAt(this.score, s);
     const prevE = this.score.sections[index - 1]?.energy, curE = this.score.sections[index]?.energy;
     if (sectionStart && prevE !== undefined && curE !== undefined && prevE - curE > 0.12) {
-      sc = { ...sc, elements: sc.elements.slice(0, label === 'breakdown' ? 1 : 2), look: this.rand() < 0.5 ? 'echo' : 'liquid',
-        feedback: { amount: 0.85, zoom: 0.992, turn: (this.rand() - 0.5) * 0.01, hue: 0.02 } };
+      if (!sc.solo) sc = { ...sc, elements: sc.elements.slice(0, label === 'breakdown' ? 1 : 2), look: this.rand() < 0.5 ? 'echo' : 'liquid',
+        weave: { ...NO_WEAVE, field: this.rand() < 0.6 ? 4 : 3, amp: 0.8, spin: (this.rand() - 0.5) * 0.1, tau: 4, hue: 0.03, ink: 0.18, veil: 0.2 } };
     }
     this.applyScene(sc);
     this.crash();
@@ -758,26 +835,30 @@ export class Visualiser implements ShowDriver {
     }
     const active = (Object.keys(count) as Group[]).filter(g => g === 'mix' || count[g] >= (g === 'pads' ? 1 : 3));
     const energy = sectionAt(sc, s).section?.energy ?? 0.5;
-    const n = energy > 0.55 ? 3 : 2;
+    const n = energy > 0.75 ? 3 : 2;
     // Groups in a seeded order, the busiest instruments a little more likely first.
     const order = active.map(g => ({ g, k: r() + Math.min(1, count[g] / 30) * 0.4 })).sort((a, b) => b.k - a.k).map(o => o.g);
     const pick: number[] = [];
+    const free = (i: number) => !pick.includes(i) && !RETIRED.includes(i) && !(GROUNDS.has(i) && pick.some(p => GROUNDS.has(p)));
     for (const g of order) {
       if (pick.length >= n) break;
-      pick.push(this.freshest(ELEMENTS.map((el, i) => ({ el, i })).filter(o => o.el.group === g && !pick.includes(o.i) && !RETIRED.includes(o.i))));
+      const opts = ELEMENTS.map((el, i) => ({ el, i })).filter(o => o.el.group === g && free(o.i));
+      if (opts.length) pick.push(this.freshest(opts));
     }
     while (pick.length < n) {
-      const opts = ELEMENTS.map((el, i) => ({ el, i })).filter(o => active.includes(o.el.group) && !pick.includes(o.i) && !RETIRED.includes(o.i));
+      const opts = ELEMENTS.map((el, i) => ({ el, i })).filter(o => active.includes(o.el.group) && free(o.i));
       if (!opts.length) break;
       pick.push(this.freshest(opts));
     }
+    // Never an empty sky: with nothing to fill it, the plasma glows faintly behind.
+    if (!pick.some(p => GROUNDS.has(p))) pick.push(0);
     return pick;
   }
 
   /** One line for the debug overlay and tests: era, journey, arc, tension, elements. */
   get status() {
     const e = this.eras[this.eraIdx];
-    return `era ${this.eraIdx + 1}/${this.eras.length} ${e?.kind ?? '-'} · ${JOURNEYS[this.journey]} · arc ${this.arcLvl.toFixed(2)} tension ${this.tensionLvl.toFixed(2)} · ${this.showing.join(', ')}${this.cuesOn.length ? ` · hearing ${this.cuesOn.map(o => o.c.kind).join(', ')}` : ''}${this.outroOn ? ' · outro' : ''}`;
+    return `era ${this.eraIdx + 1}/${this.eras.length} ${e?.kind ?? '-'} · ${JOURNEYS[this.journey]} · arc ${this.arcLvl.toFixed(2)} tension ${this.tensionLvl.toFixed(2)} · ${[this.current?.solo, ...this.showing].filter(Boolean).join(', ')}${this.cuesOn.length ? ` · hearing ${this.cuesOn.map(o => o.c.kind).join(', ')}` : ''}${this.outroOn ? ' · outro' : ''}`;
   }
 
   /** Of these elements, one of the two shown least recently (so everything gets its turn). */
@@ -802,7 +883,8 @@ export class Visualiser implements ShowDriver {
     if (!cur) return;
     const r = this.rand;
     let sc: Scene;
-    if (this.twists++ % 2 === 0 && cur.elements.length) {
+    if (cur.solo) sc = { ...cur, palette: (cur.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length };
+    else if (this.twists++ % 2 === 0 && cur.elements.length) {
       const fresh = this.orchestrate(s).filter(e => !cur.elements.includes(e));
       const out = Math.floor(r() * cur.elements.length);
       const els = cur.elements.slice();
@@ -969,6 +1051,7 @@ export class Visualiser implements ShowDriver {
     // The spawners are the notes themselves, so they stay bright even early in the arc.
     const light = (0.8 + this.arcLvl * 0.5 + this.V.release.value * 0.5) * (1 - fade) * (this.far ? this.far.reveal.value : 1);
     for (const p of this.pools) p.update(s, light);
+    this.stage?.update({ s, dt, score: sc, frontier: running ? frontier : 0, running, lifts: this.lifts, notes: this.noteAct, kick: this.kickLvl(s), bass: this.V.bands.value.y, pads: this.padLvl }, this.camera, running || this.current?.solo ? light * (1 - this.V.tension.value * 0.15) : 0);
     this.updateCard(s, running);
   }
 
@@ -1188,13 +1271,33 @@ export class Visualiser implements ShowDriver {
     this.V.tension.value = this.tensionLvl;
   }
 
-  /** The feedback the scene wants, bent by the arc: while the song holds its breath, the trails pull inwards. */
-  get feedbackNow() {
-    const f = this.feedback, t = this.tensionLvl;
-    // The trails dry up as the lights go down, so nothing is left smeared on the screen.
-    if (this.fade > 0) return { ...f, amount: f.amount * (1 - this.fade) ** 2 };
-    if (t < 0.02 || this.outroOn) return f;
-    return { amount: Math.max(f.amount, 0.75 * t), zoom: f.zoom + (0.975 - f.zoom) * t, turn: f.turn * (1 + t * 2), hue: f.hue };
+  /**
+   * The trails the scene wants, and the fall into the next drop. A classic visualiser can only fall for
+   * ever; this one has an appointment. Over the last bars before a big lift the whole picture slides
+   * inwards and winds up, the last of it goes into a single point just before the beat, and on the beat
+   * that point bursts into everything.
+   */
+  get weaveNow() {
+    const w = this.weave, s = this.lastS;
+    if (this.fade > 0) return { ...w, amount: (1 - this.fade) ** 2 }; // (nothing left smeared on the screen)
+    // (Some solos have their own way into a drop: the gate, the fold, the focus. Trails would only bury it.)
+    if (this.outroOn || this.far || SOLO_WEAVE[this.current?.solo as Solo]?.tau === 0) return w;
+    const next = this.lifts[this.liftPtr], last = this.lifts[this.liftPtr - 1];
+    const since = last && last.size >= FALL_FROM ? s - last.t : 99;
+    if (next && next.size >= FALL_FROM && next.t < this.outroStart) {
+      const from = Math.max(next.t - FALL_LEN, last ? last.t + 2 : 0), left = next.t - s;
+      if (s > from && left > 0) {
+        const u = (s - from) / Math.max(0.5, next.t - from);
+        return { ...w, left, pull: Math.min(1, u * 4), fall: Math.min(1, u * 1.6) ** 1.5, since };
+      }
+    }
+    return { ...w, since };
+  }
+
+  /** The trails use the scene's own palette, and take nothing from a flash. (Told straight away: a frame late, the flash is in.) */
+  paintTrails() {
+    LOOM.feed.value = Math.max(0, 1 - this.V.crash.value * 8) * (this.current?.solo ? 0.3 : 0.7); // (an echo is quieter than the thing itself)
+    for (const k of ['pa', 'pb', 'pc', 'pd'] as const) LOOM[k].value.copy(this.V[k].value);
   }
 
   /** Where the outro starts: the last OUTRO_LEN seconds, or a closing outro section a little before. */
@@ -1213,8 +1316,8 @@ export class Visualiser implements ShowDriver {
     const o = OUTROS[Math.floor(r() * OUTROS.length)];
     const cur = this.current ?? this.makeScene();
     const sc: Scene = o.elements.length
-      ? { ...cur, elements: o.elements, look: o.look, layers: [0, 0, 0, 0], fold: [0, cur.fold[1], cur.fold[2], cur.fold[3]], feedback: { amount: 0, zoom: 1, turn: 0, hue: 0 } }
-      : { ...cur, elements: cur.elements.filter(e => !SPRITE_ELEMENTS.includes(e)).slice(0, 2), feedback: { amount: 0, zoom: 1, turn: 0, hue: 0 } };
+      ? { ...cur, elements: o.elements, solo: null, look: o.look, layers: [0, 0, 0, 0], fold: [0, cur.fold[1], cur.fold[2], cur.fold[3]], weave: NO_WEAVE }
+      : { ...cur, elements: cur.elements.filter(e => !SPRITE_ELEMENTS.includes(e)).slice(0, 2), weave: NO_WEAVE };
     if (!sc.elements.length) sc.elements = [0];
     this.applyScene(sc);
     this.crash();

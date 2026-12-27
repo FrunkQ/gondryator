@@ -314,7 +314,8 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   m.positionNode = sway(TRIP, is(SURF.leaf));
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
-  const winGlow = vec3(1.0, 0.72, 0.42).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
+  // Every room has its own lamp: amber or cooler, bright or barely on, and it falls off towards the ceiling.
+  const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
   const tripGlow = tripCol.mul(TRIP).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
@@ -366,11 +367,18 @@ export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMa
   const far = length(fwidth(wp.xz));
   const clump = mx_noise_float(wp.xz.mul(vec2(1.1, 2.3))).mul(0.5).add(0.5), stalk = mx_noise_float(wp.xz.mul(vec2(7, 3.5))).mul(0.5).add(0.5);
   const texel = mix(float(1), clump.mul(0.55).add(0.72), clamp(float(1).sub(far.mul(0.8)), 0, 1)).mul(mix(float(1), stalk.mul(0.7).add(0.65), clamp(float(1).sub(far.mul(4)), 0, 1)));
-  const field = mix(lawn, crop, out.mul(0.85)).mul(texel);
+  // Ploughland and rows of crops in about half the fields, running away from the line, so they turn like
+  // the spokes of a wheel as the train goes by. Gone where a row is finer than a pixel.
+  const plot = vec2(wp.x.add(wander.x).div(74), wp.z.add(wander.y.mul(1.5)).div(58)).floor(), pick = hash(dot(plot, vec2(17, 131)).add(9000));
+  const gap = mix(1.1, 2.3, fract(pick.mul(7.7))), row = wp.x.add(n2.mul(0.12)).div(gap).mul(6.28318);
+  const fine = clamp(float(1).sub(fwidth(wp.x).div(gap).mul(2.6)), 0, 1).mul(step(0.45, pick)).mul(smoothstep(24, 30, abs(wp.z).add(n2.mul(3))));
+  const ridge = sin(row).mul(0.5).add(0.5).toVar();
+  const soil = mix(vec3(0.085, 0.055, 0.032), vec3(0.15, 0.105, 0.062), clump), sown = mix(crop.mul(1.1), vec3(0.09, 0.15, 0.03), step(0.72, pick));
+  const field = mix(mix(lawn, crop, out.mul(0.85)), mix(soil, sown, smoothstep(0.35, 0.75, ridge.add(clump.sub(0.5).mul(0.5)))), fine).mul(texel);
   // One ground runs under both windows: on a two-window ride only the far side takes the paint.
   const trip = max(U.trip, U.tripFar.mul(smoothstep(0.0, 4.0, wp.z.sub(cameraPosition.z))));
   m.colorNode = vec4(mix(field.mul(detail), tripCol, trip.mul(0.85)), 1);
-  m.normalNode = bumpMap(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1)), 0.35);
+  m.normalNode = bumpMap(ridge.mul(fine).mul(2.2).add(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1))), 0.35);
   m.emissiveNode = tripCol.mul(trip).mul(U.kick.mul(0.5));
   return m;
 }
@@ -829,8 +837,10 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
   const shock = exp(shockX.mul(shockX).negate()).mul(exp(V.releaseT.mul(-1.2)));
   const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9)).add(vec3(shock.mul(1.4)));
   arcCol = arcCol.mul(float(1.0).sub(strobe.mul(0.25))).add(windUp);
-  // The crash: an inverted flash that tears the old scene down.
-  m.colorNode = mix(arcCol, vec3(1.0).sub(arcCol).add(V.crash.mul(0.6)), V.crash.mul(0.85));
+  // The crash: a flash in the new scene's own colours, bursting from your gaze, that hides the old one going.
+  // (It was the picture inverted: on a dark stage, a white screen going grey for half a second.)
+  const burst = paletteAt(angS.mul(0.35).add(V.mixes.w)).add(0.03).mul(exp(angT0.mul(-1.5)).mul(1.5).add(0.12));
+  m.colorNode = arcCol.mul(V.crash.add(1.0)).add(burst.mul(V.crash.mul(V.crash)));
   return m;
 }
 
@@ -881,19 +891,45 @@ function moreElementsBody(V: any, g: any) {
     If(w(i).greaterThan(0.001), () => { out.addAssign(build().mul(w(i))); });
   };
   const T = U.showTime;
-  // 42 Sine scroller: the song's name round the horizon, every letter riding a sine wave that
-  // swings wider with the melody, scrolling past.
+  // 42 Scroller: the song's name in chrome. Six ways, as every demo had its own: 0 the sine wave round the
+  // horizon; 1 a ring turning round your gaze; 2 letters bouncing, mirrored in water; 3 a carpet of text
+  // running off to the vanishing point; 4 wrapped on a roller; 5 three lines crossing at different speeds.
   on(42, () => {
-    // (Seen from inside the sphere, az grows to the right on screen, as Alex's screens showed: the
-    // text runs with it, and the time term makes it scroll to the left, new letters arriving from
-    // the right, like a demo's.)
-    const u = az.div(6.28318).mul(2.0).add(T.mul(0.035));
-    const yc = float(0.22).add(sin(u.mul(40.0).add(T.mul(3.0))).mul(float(0.05).add(V.bands.z.mul(0.08))));
-    const v = el.sub(yc).div(0.16).add(0.5);
-    const inside = step(0.0, v).mul(step(v, 1.0));
-    const tx = texture(V.scroll, vec2(fract(u), v));
-    const shine = float(0.8).add(U.kick.mul(0.5));
-    return tx.rgb.mul(tx.a).mul(inside).mul(shine).mul(1.6).add(paletteAt(u.add(T.mul(0.1))).mul(tx.a).mul(inside).mul(0.3));
+    // (Seen from inside the sphere, az grows to the right on screen: the text runs with it, and the time term
+    // makes it scroll to the left, new letters arriving from the right, like a demo's.)
+    const k = V.demo.x, u = az.div(6.28318).mul(2.0).add(T.mul(0.035)).toVar(), v = float(-1.0).toVar(), lit = float(1.0).toVar();
+    If(k.lessThan(0.5), () => {
+      const yc = float(0.22).add(sin(u.mul(40.0).add(T.mul(3.0))).mul(float(0.05).add(V.bands.z.mul(0.08))));
+      v.assign(el.sub(yc).div(0.16).add(0.5));
+    }).ElseIf(k.lessThan(1.5), () => {
+      // (Read clockwise, feet inwards.)
+      u.assign(qa.negate().div(6.28318).add(T.mul(0.03)));
+      const R = float(0.62).add(sin(qa.mul(6.0).add(T.mul(2.5))).mul(V.bands.z.mul(0.06).add(0.015))).add(U.kick.mul(0.03));
+      v.assign(qr.sub(R).div(0.15).add(0.5)); lit.assign(front);
+    }).ElseIf(k.lessThan(2.5), () => {
+      const hop = abs(sin(T.mul(3.1416).add(u.mul(22.0)))).mul(float(0.06).add(V.bands.y.mul(0.16)));
+      const wet = step(el, 0.0), e = abs(el).add(wet.mul(sin(el.mul(90.0).add(T.mul(4.0))).mul(0.012)));
+      v.assign(e.sub(hop.add(0.02)).div(0.17)); lit.assign(mix(float(1.0), float(0.3), wet));
+    }).ElseIf(k.lessThan(3.5), () => {
+      const down = float(0.12).sub(q.y).max(0.001), z = float(0.32).div(down);
+      u.assign(q.x.mul(z).mul(0.16).add(0.5).add(floor(z.mul(0.8).sub(T.mul(0.35))).mul(0.17)));
+      v.assign(fract(z.mul(0.8).sub(T.mul(0.35))).sub(0.5).mul(1.25).add(0.5));
+      lit.assign(smoothstep(0.07, 0.24, down).mul(front));
+    }).ElseIf(k.lessThan(4.5), () => {
+      const y = el.sub(0.12).div(0.24), roll = asin(clamp(y, -1.0, 1.0)).div(3.14159);
+      const row = roll.mul(3.0).add(T.mul(0.4));
+      u.addAssign(floor(row).mul(0.31)); v.assign(select(abs(y).lessThan(1.0), fract(row), float(-1.0)));
+      lit.assign(sqrt(max(float(1.0).sub(y.mul(y)), 0.0)));
+    }).Else(() => {
+      const row = floor(el.add(0.12).div(0.22)), way = mod(row, 2.0).mul(2.0).sub(1.0);
+      u.assign(az.div(6.28318).mul(2.0).add(T.mul(way.mul(0.04).add(row.mul(0.012)))));
+      v.assign(select(row.greaterThan(-0.5).and(row.lessThan(2.5)), fract(el.add(0.12).div(0.22)).sub(0.12).div(0.76), float(-1.0)));
+      lit.assign(select(row.equal(1.0), float(1.0), float(0.45)));
+    });
+    const inside = step(0.0, v).mul(step(v, 1.0)).mul(lit);
+    // (level(0): the wrap round the back would otherwise pick the smallest copy, a grey seam.)
+    const tx = texture(V.scroll, vec2(fract(u), v)).level(0);
+    return tx.rgb.mul(tx.a).mul(inside).mul(float(0.8).add(U.kick.mul(0.5))).mul(1.6).add(paletteAt(u.add(T.mul(0.1))).mul(tx.a).mul(inside).mul(0.3));
   });
   // 21 Spectrum: the classic bar analyser round the horizon, with its reflection below.
   on(21, () => {
@@ -918,10 +954,17 @@ function moreElementsBody(V: any, g: any) {
   });
   // 23 Copper bars: Amiga raster bars bouncing up and down the sky.
   on(23, () => {
-    const acc = vec3(0.0).toVar();
+    // Five ways: level; leaning, and turning; bent into waves; rings round your gaze; crossing in two sets.
+    const acc = vec3(0.0).toVar(), k = V.demo.y, lean = T.mul(0.21), along = el.toVar(), other = el.toVar();
+    If(k.greaterThan(0.5), () => {
+      If(k.lessThan(1.5), () => { along.assign(q.y.mul(cos(lean)).add(q.x.mul(sin(lean)))); other.assign(along); })
+        .ElseIf(k.lessThan(2.5), () => { along.addAssign(sin(az.mul(3.0).add(T.mul(1.3))).mul(float(0.06).add(V.bands.z.mul(0.12)))); other.assign(along); })
+        .ElseIf(k.lessThan(3.5), () => { along.assign(qr.sub(0.65)); other.assign(along); })
+        .Else(() => { along.assign(q.x); });
+    });
     for (let i = 0; i < 6; i++) {
       const y = sin(T.mul(0.7 + i * 0.13).add(i * 1.1)).mul(0.55);
-      const x = el.sub(y).div(0.05);
+      const x = (i % 2 ? along : other).sub(y).div(0.05);
       const bar = exp(x.mul(x).negate());
       acc.addAssign(paletteAt(float(i / 6).add(U.hue)).mul(pow(bar, 0.7)).mul(float(0.5).add(bar.mul(0.8))));
     }
@@ -1062,7 +1105,13 @@ function moreElementsBody(V: any, g: any) {
     const an = T.mul(0.3).add(V.soft.z);
     const zm = float(1.6).add(sin(T.mul(0.4)).mul(0.8)).add(U.kick.mul(0.3));
     const p = vec2(q.x.mul(cos(an)).sub(q.y.mul(sin(an))), q.x.mul(sin(an)).add(q.y.mul(cos(an)))).mul(zm).mul(4.0);
-    const pat = sin(p.x).mul(sin(p.y)).add(sin(p.x.mul(0.5).add(p.y.mul(0.5))).mul(0.5));
+    // Four cloths: plaid, chequers, dots and bricks.
+    const k = V.demo.z, pat = sin(p.x).mul(sin(p.y)).add(sin(p.x.mul(0.5).add(p.y.mul(0.5))).mul(0.5)).toVar(), c = p.div(3.14159);
+    If(k.greaterThan(0.5), () => {
+      If(k.lessThan(1.5), () => { pat.assign(smoothstep(-0.12, 0.12, sin(p.x).mul(sin(p.y)))); })
+        .ElseIf(k.lessThan(2.5), () => { pat.assign(smoothstep(0.42, 0.3, length(fract(c).sub(0.5)).sub(V.bands.y.mul(0.1))).mul(hash(floor(c).dot(vec2(1.0, 57.0)).add(500.0)).mul(0.6).add(0.4))); })
+        .Else(() => { const row = floor(c.y.mul(1.6)), b = vec2(fract(c.x.mul(0.8).add(mod(row, 2.0).mul(0.5))), fract(c.y.mul(1.6))); pat.assign(step(0.06, b.x).mul(step(0.1, b.y)).mul(hash(floor(c.x.mul(0.8).add(mod(row, 2.0).mul(0.5))).add(row.mul(31.0)).add(900.0)).mul(0.8).add(0.2))); });
+    });
     return paletteAt(pat.mul(0.3).add(U.hue)).mul(smoothstep(-0.1, 0.4, pat).mul(0.7).add(0.1)).mul(front).mul(smoothstep(2.4, 0.6, qr));
   });
   // 37 Light rain: columns of falling light, as bright as the melody is loud.
@@ -1194,12 +1243,15 @@ function moreElementsBody(V: any, g: any) {
   // wrings it harder; each face takes its own colour, shaded by how square-on it turns.
   on(47, () => {
     const acc = vec3(0.0).toVar();
-    const y = q.y;
+    // (Upright, lying down, or slowly turning end over end; or a pair.)
+    const k = V.demo.w, th = select(k.lessThan(0.5), float(0.0), select(k.lessThan(1.5), float(1.5708), select(k.lessThan(2.5), T.mul(0.23), float(0.0))));
+    const qx0 = q.x.mul(cos(th)).add(q.y.mul(sin(th))), y = q.y.mul(cos(th)).sub(q.x.mul(sin(th)));
+    const qx = select(k.greaterThan(2.5), abs(qx0).sub(0.62), qx0);
     // The bass spins it faster (twPhase only ever moves forward); the twist along the bar changes
     // only slowly. (The bass used to change the twist itself, which slid the faces up and down the
     // bar and back again: under the tunnel look those faces became rings rocking in and out.)
     const a = V.twPhase.add(y.mul(float(2.0).add(sin(T.mul(0.13)).mul(0.6))));
-    const x = q.x.sub(sin(y.mul(2.0).add(T)).mul(0.22));
+    const x = qx.sub(sin(y.mul(2.0).add(T)).mul(0.22));
     const w = float(0.34).mul(float(1.0).add(U.kick.mul(0.15)));
     for (let k = 0; k < 4; k++) {
       const a1 = a.add(k * 1.5708);
@@ -1218,7 +1270,8 @@ function moreElementsBody(V: any, g: any) {
   on(48, () => {
     const col = vec3(0.0).toVar();
     const found = float(0.0).toVar();
-    const qk = q.div(1.5);
+    // (Down the screen, across it, from both sides at once, or up.)
+    const kk = V.demo.w, qk = select(kk.lessThan(0.5), q, select(kk.lessThan(1.5), vec2(q.y, q.x), select(kk.lessThan(2.5), vec2(abs(q.x).sub(0.45), q.y), vec2(q.x, q.y.negate())))).div(1.5).toVar();
     const top = float(0.55);
     const r0 = top.sub(qk.y);
     Loop(40, ({ i }) => {
@@ -1276,7 +1329,14 @@ function moreElementsBody(V: any, g: any) {
     Loop(48, ({ i }) => {
       If(found.lessThan(0.5), () => {
         const tt = T.sub(float(i).mul(0.035));
-        const pos = vec2(sin(tt.mul(fa)).mul(0.8).add(sin(tt.mul(0.37)).mul(0.22)), sin(tt.mul(1.7).add(0.5)).mul(0.6));
+        // Five figures: the wandering loop, a rose, a spring, a figure of eight, a spirograph.
+        const k = V.demo.z, pos = vec2(sin(tt.mul(fa)).mul(0.8).add(sin(tt.mul(0.37)).mul(0.22)), sin(tt.mul(1.7).add(0.5)).mul(0.6)).toVar();
+        If(k.greaterThan(0.5), () => {
+          If(k.lessThan(1.5), () => { const r = cos(tt.mul(2.5)).mul(0.75); pos.assign(vec2(cos(tt), sin(tt)).mul(r)); })
+            .ElseIf(k.lessThan(2.5), () => { pos.assign(vec2(sin(tt.mul(0.45)).mul(0.95).add(cos(tt.mul(5.0)).mul(0.14)), sin(tt.mul(5.0)).mul(0.42))); })
+            .ElseIf(k.lessThan(3.5), () => { pos.assign(vec2(sin(tt.mul(1.4)).mul(1.0), sin(tt.mul(2.8)).mul(0.45))); })
+            .Else(() => { pos.assign(vec2(cos(tt), sin(tt)).mul(0.45).add(vec2(cos(tt.mul(-3.6)), sin(tt.mul(-3.6))).mul(0.26))); });
+        });
         const dv = q.sub(pos).div(0.09);
         const dist = length(dv);
         If(dist.lessThan(1.0), () => {

@@ -183,7 +183,7 @@ export function buildCarriage(pack: Pack): Carriage {
       for (const x of xs) {
         const r = roundRect(new THREE.Shape(), x - grow, S.bottom - grow, S.width + 2 * grow, S.height + 2 * grow, S.radius + grow);
         r.holes.push(roundRect(new THREE.Path(), x + inset, S.bottom + inset, S.width - 2 * inset, S.height - 2 * inset, S.radius - inset));
-        add(put(new THREE.ExtrudeGeometry(r, { depth, bevelEnabled: fin === FIN.metal, bevelSize: 0.004, bevelThickness: 0.004, bevelSegments: 1, curveSegments: 6 }), z), c, fin);
+        add(put(new THREE.ExtrudeGeometry(r, { depth, bevelEnabled: fin === FIN.metal, bevelSize: 0.009, bevelThickness: 0.007, bevelSegments: 2, curveSegments: 6 }), z), c, fin);
       }
     };
     // Aluminium surround on the wall's face, rubber gasket holding the glass.

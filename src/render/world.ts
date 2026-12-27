@@ -239,11 +239,11 @@ export class World {
     if (this.phys) {
       // Physical sky: the sun's height sets the colour; haze thickens towards evening.
       this.phys.setSun(dir);
-      AIR.sun.value.copy(sunC).multiplyScalar(inten);
+      AIR.sun.value.copy(sunC).multiplyScalar(inten * 1.1);
       AIR.zenith.value.copy(sky);
       AIR.horizon.value.copy(hor);
       AIR.glow.value.copy(sunC).multiplyScalar(0.4 + 0.12 * inten);
-      AIR.above.value.copy(sky).lerp(hor, 0.45);
+      AIR.above.value.copy(sky).lerp(hor, 0.45).multiplyScalar(0.8);
       AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
       AIR.haze.value = this.fog.density;
       // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
@@ -260,7 +260,7 @@ export class World {
           this.toScreen(() => { this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any); });
           if (this.scene.environment !== this.envRT!.texture) this.scene.environment = this.envRT!.texture;
           perf.mark('sky reflections re-baked');
-          this.scene.environmentIntensity = 1;
+          this.scene.environmentIntensity = 0.78; // (clear light and shade: the sun does the work)
         } catch { /* reflections stay as they were */ }
       }
     }
