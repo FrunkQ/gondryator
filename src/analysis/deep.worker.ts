@@ -6,10 +6,10 @@
 // and amplitude. Nothing leaves the machine; the model ships with the app (public/models).
 
 import * as tf from '@tensorflow/tfjs';
-import { BasicPitch, addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
+import { addPitchBendsToNoteEvents, noteFramesToTime, outputToNotesPoly } from '@spotify/basic-pitch';
 
 export interface DeepNote { t: number; d: number; p: number; a: number; bend: number }
-export interface DeepStart { type: 'start'; pcm: Float32Array; modelUrl: string; windows: [number, number][]; minSpeed: number }
+export interface DeepStart { type: 'start'; job: number; pcm: Float32Array; modelUrl: string; windows: [number, number][]; minSpeed: number }
 
 // TensorFlow.js 3 checks `!window` while waiting on the GPU, which throws in a worker (there is
 // no window at all). A window that exists but is undefined makes it fall back to setTimeout.
@@ -20,43 +20,106 @@ self.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => {
   (self as any).postMessage({ type: 'error', message: String(e.reason?.message ?? e.reason) });
 });
 
+const post = (m: any) => (self as any).postMessage(m);
 const SR = 22050;
 /** Held between windows while comfortably ahead of the music (the main thread decides; see DeepListen.pace). */
 let hold = false;
+/** The ride has pulled away: read one slice at a time, so the frames get the graphics card in between. */
+let riding = false;
+/** The song being read. A new song, or none, and the old one stops at its next batch. */
+let job = 0;
 const PRE = 1, POST = 2;
 
-self.onmessage = async (ev: MessageEvent<DeepStart>) => {
-  const m = ev.data as any;
-  if (m.type === 'pace') { hold = m.hold; return; }
-  if (m.type !== 'start') return;
-  try {
+// Basic Pitch reads two-second slices that overlap by 30 frames. Its own helper runs them one by one,
+// waiting for each; a graphics card would rather have a whole batch (four at once).
+const HOP = 256, SLICE = SR * 2 - HOP, OVERLAP = 30 * HOP, STEP = SLICE - OVERLAP, FPS = Math.floor(SR / HOP);
+// (More than five at once needs a bigger texture than most drivers allow, and then the answers are silently empty.)
+const BATCH = 4;
+
+let ready: Promise<{ model: tf.GraphModel; speed: number }> | null = null;
+/**
+ * Load the model and build its GPU programs (they depend on the batch size, so for both sizes),
+ * then time a batch. Done while the rider is still choosing a song, and kept for every song after it.
+ */
+function prepare(modelUrl: string) {
+  return ready ??= (async () => {
     // The GPU if this worker can have one, else plain JavaScript (slower than real time, but it
     // still finishes in the background and the result is cached for next time).
     let backend = 'cpu';
     try { if (await tf.setBackend('webgl')) backend = 'webgl'; } catch { /* no WebGL in this worker */ }
     if (backend !== 'webgl') await tf.setBackend('cpu');
     await tf.ready();
-    (self as any).postMessage({ type: 'backend', name: tf.getBackend() });
-    const model = tf.loadGraphModel(m.modelUrl);
-    const bp = new BasicPitch(model);
-    // The system check: warm up (the first run builds the GPU programs), then time four seconds
-    // of the song. Too slow to stay comfortably ahead of the music, and it stops here.
-    const mid = Math.max(0, Math.floor(m.pcm.length / 2) - 2 * SR);
-    await bp.evaluateModel(m.pcm.slice(mid, mid + SR), () => {}, () => {});
-    const tb = performance.now();
-    const benchSec = Math.min(4, m.pcm.length / SR);
-    await bp.evaluateModel(m.pcm.slice(mid, mid + Math.round(benchSec * SR)), () => {}, () => {});
-    const speed = benchSec / Math.max(0.001, (performance.now() - tb) / 1000);
-    (self as any).postMessage({ type: 'bench', speed, backend: tf.getBackend() });
-    if (speed < m.minSpeed) return;
+    post({ type: 'backend', name: tf.getBackend() });
+    const model = await tf.loadGraphModel(modelUrl);
+    const size = backend === 'webgl' ? BATCH : 1;
+    if (backend === 'webgl') await buildPrograms(model);
+    const noise = new Float32Array(STEP * (size - 1) + SLICE).map(() => Math.random() * 0.1 - 0.05);
+    await listen(model, noise, size);
     const t0 = performance.now();
+    await listen(model, noise, size);
+    return { model, speed: noise.length / SR / Math.max(0.001, (performance.now() - t0) / 1000) };
+  })().catch(e => { ready = null; throw e; });
+}
+
+/** Hand the driver all the GPU programs at once, to build side by side: one after another takes ten seconds. */
+async function buildPrograms(model: tf.GraphModel) {
+  const gl = tf.backend() as any;
+  if (!gl.checkCompileCompletionAsync) return;
+  try {
+    tf.env().set('ENGINE_COMPILE_ONLY', true);
+    for (const b of [BATCH, 1]) (tf.tidy(() => model.execute(tf.zeros([b, SLICE, 1]), OUT)) as tf.Tensor[]).forEach(x => x.dispose());
+  } finally { tf.env().set('ENGINE_COMPILE_ONLY', false); }
+  await gl.checkCompileCompletionAsync();
+  gl.getUniformLocations();
+}
+
+const OUT = ['Identity_1', 'Identity_2', 'Identity'];
+type Rows = number[][];
+/** The network's three pictures of a stretch of sound (note frames, onsets, contours), a row per frame. */
+async function listen(model: tf.GraphModel, pcm: Float32Array, batch: number): Promise<[Rows, Rows, Rows]> {
+  const lead = OVERLAP / 2, slices = Math.max(1, Math.ceil((pcm.length + lead) / STEP)), want = Math.floor(pcm.length * FPS / SR);
+  const out: [Rows, Rows, Rows] = [[], [], []];
+  for (let k = 0; k < slices; k += batch) {
+    // (Always the same shape: a shorter last batch would mean building new GPU programs.)
+    const input = new Float32Array(batch * SLICE);
+    for (let b = 0; b < batch && k + b < slices; b++) {
+      const from = (k + b) * STEP - lead;
+      input.set(pcm.subarray(Math.max(0, from), Math.max(0, Math.min(pcm.length, from + SLICE))), b * SLICE + Math.max(0, -from));
+    }
+    const results = tf.tidy(() => model.execute(tf.tensor3d(input, [batch, SLICE, 1]), OUT) as tf.Tensor3D[]);
+    const data = await Promise.all(results.map(r => r.data()));
+    results.forEach((r, q) => {
+      const [, frames, bins] = r.shape, d = data[q] as Float32Array;
+      for (let b = 0; b < batch; b++) for (let f = 15; f < frames - 15 && out[q].length < want; f++) {
+        const o = (b * frames + f) * bins;
+        out[q].push(Array.from(d.subarray(o, o + bins)));
+      }
+      r.dispose();
+    });
+  }
+  return out;
+}
+
+self.onmessage = async (ev: MessageEvent<DeepStart>) => {
+  const m = ev.data as any;
+  if (m.type === 'pace') { hold = m.hold; riding = m.riding; return; }
+  if (m.type === 'cancel') { job++; hold = false; return; }
+  if (m.type === 'warm') { try { await prepare(m.modelUrl); } catch { /* the real start will say why */ } return; }
+  if (m.type !== 'start') return;
+  const mine = ++job, id = m.job;
+  hold = false;
+  try {
+    const { model, speed } = await prepare(m.modelUrl);
+    if (mine !== job) return;
+    post({ type: 'bench', job: id, speed, backend: tf.getBackend() });
+    if (speed < m.minSpeed) return;
+    const t0 = performance.now(), gpu = tf.getBackend() === 'webgl';
     for (const [a, b] of m.windows) {
-      while (hold) await new Promise(r => setTimeout(r, 250));
+      while (hold && mine === job) await new Promise(r => setTimeout(r, 250));
       const from = Math.max(0, Math.round((a - PRE) * SR)), to = Math.min(m.pcm.length, Math.round((b + POST) * SR));
-      if (to - from < SR / 2) { (self as any).postMessage({ type: 'window', a, b, notes: [] }); continue; }
-      const audio = m.pcm.subarray(from, to);
-      const frames: number[][] = [], onsets: number[][] = [], contours: number[][] = [];
-      await bp.evaluateModel(audio, (f: number[][], o: number[][], c: number[][]) => { frames.push(...f); onsets.push(...o); contours.push(...c); }, () => {});
+      if (to - from < SR / 2) { post({ type: 'window', job: id, a, b, notes: [] }); continue; }
+      const [frames, onsets, contours] = await listen(model, m.pcm.subarray(from, to), !gpu || riding ? 1 : BATCH);
+      if (mine !== job) return;
       const raw = noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, 0.5, 0.3, 5, true, null, null, true)));
       const off = from / SR;
       const notes: DeepNote[] = [];
@@ -66,10 +129,10 @@ self.onmessage = async (ev: MessageEvent<DeepStart>) => {
         const bends = n.pitchBends ?? [];
         notes.push({ t, d: n.durationSeconds, p: n.pitchMidi, a: n.amplitude, bend: bends.length ? (Math.max(...bends) - Math.min(...bends)) / 3 : 0 });
       }
-      (self as any).postMessage({ type: 'window', a, b, notes, wallSec: (performance.now() - t0) / 1000 });
+      post({ type: 'window', job: id, a, b, notes, wallSec: (performance.now() - t0) / 1000 });
     }
-    (self as any).postMessage({ type: 'done', wallSec: (performance.now() - t0) / 1000 });
+    post({ type: 'done', job: id, wallSec: (performance.now() - t0) / 1000 });
   } catch (e) {
-    (self as any).postMessage({ type: 'error', message: (e as Error).message ?? String(e) });
+    if (mine === job) post({ type: 'error', job: id, message: (e as Error).message ?? String(e) });
   }
 };

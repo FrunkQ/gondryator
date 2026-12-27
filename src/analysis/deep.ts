@@ -36,7 +36,31 @@ export function deepPrecheck(): string | null {
   return null;
 }
 
+/**
+ * One worker for every song: loading the model and building its GPU programs is most of the wait, so it
+ * is done once, ahead of time if there is a chance to (`warmDeep`), and the worker is kept.
+ */
+let shared: Worker | null = null, jobs = 0;
+const modelUrl = () => new URL('models/basic-pitch/model.json', document.baseURI).href;
+const worker = () => shared ??= new Worker(new URL('./deep.worker.ts', import.meta.url), { type: 'module' });
+/** Get the transcriber ready while the rider is still choosing a song. */
+export function warmDeep() {
+  if (deepPrecheck()) return;
+  try { worker().postMessage({ type: 'warm', modelUrl: modelUrl() }); } catch { /* it will say so when it is needed */ }
+}
+
 export class DeepListen {
+  private job = ++jobs;
+  /** Windows read before the fast parse was finished: their notes need its beats, so they wait for it. */
+  private early: any[] | null = [];
+  get waiting() { return !!this.early; }
+  /** The fast parse is done: from here on, notes go into the score as they arrive. */
+  parsed() {
+    const waiting = this.early ?? [];
+    this.early = null;
+    for (const m of waiting) this.onMessage(m);
+  }
+
   /** Called after notes from `a` on were spliced into the live score (so the rides re-read them). */
   onSplice?: (a: number) => void;
   backend = '';
@@ -66,6 +90,7 @@ export class DeepListen {
   /** Seconds of song transcribed ahead of the playhead without a gap. */
   lead = 0;
   private held = false;
+  private rode = false;
   private pacer = 0;
 
   /**
@@ -80,7 +105,7 @@ export class DeepListen {
     this.lead = Math.min(this.audio.duration, k * WINDOW) - t;
     // (Ahead all the way to the end: what is left only improves the cached copy, so it waits for the ride to finish.)
     const hold = this.riding && (this.lead > HOLD || k * WINDOW >= this.audio.duration);
-    if (hold !== this.held) { this.held = hold; this.worker?.postMessage({ type: 'pace', hold }); }
+    if (hold !== this.held || this.riding !== this.rode) { this.held = hold; this.rode = this.riding; this.worker?.postMessage({ type: 'pace', hold, riding: this.riding }); }
   }
 
   constructor(
@@ -101,19 +126,24 @@ export class DeepListen {
     const order = [...Array(n - first).keys()].map(i => first + i).concat([...Array(first).keys()]);
     const windows = order.map(i => [i * WINDOW, Math.min(dur, (i + 1) * WINDOW)] as [number, number]);
     this.total = windows.length;
-    const w = new Worker(new URL('./deep.worker.ts', import.meta.url), { type: 'module' });
-    this.worker = w;
-    w.onmessage = (ev: MessageEvent) => this.onMessage(ev.data);
+    if (this.stopped) return;
+    const w = this.worker = worker();
+    w.onmessage = (ev: MessageEvent) => { if (ev.data.job === undefined || ev.data.job === this.job) this.onMessage(ev.data); };
     w.onerror = e => { this.giveUp(e.message || 'worker failed'); };
     // An error deep inside TensorFlow's own promises never reaches onerror, so the check also
     // gives up if it has not finished within a minute and a half.
     setTimeout(() => { if (this.state === 'checking' && this.worker === w) this.giveUp('the system check did not finish'); }, 90_000);
-    const modelUrl = new URL('models/basic-pitch/model.json', document.baseURI).href;
     this.pacer = window.setInterval(() => this.pace(), 1000);
-    w.postMessage({ type: 'start', pcm, modelUrl, windows, minSpeed: this.force ? 0 : MIN_SPEED }, [pcm.buffer]);
+    w.postMessage({ type: 'start', job: this.job, pcm, modelUrl: modelUrl(), windows, minSpeed: this.force ? 0 : MIN_SPEED }, [pcm.buffer]);
   }
 
-  stop() { this.worker?.terminate(); this.worker = null; clearInterval(this.pacer); }
+  private stopped = false;
+  stop() {
+    this.stopped = true;
+    if (this.worker) { this.worker.onmessage = this.worker.onerror = null; this.worker.postMessage({ type: 'cancel' }); }
+    this.worker = null;
+    clearInterval(this.pacer);
+  }
 
   /** The stretches of the song transcribed so far (for the debug overlay's song strip). */
   get spans(): [number, number][] { return [...this.windows.keys()].map(a => [a, Math.min(this.audio.duration, a + WINDOW)] as [number, number]); }
@@ -122,6 +152,7 @@ export class DeepListen {
     this.failed = why;
     this.state = 'skipped';
     this.stop();
+    shared?.terminate(); shared = null; // (something is wrong with it: the next song gets a new one)
     this.onChange();
   }
 
@@ -141,7 +172,8 @@ export class DeepListen {
       if (this.state === 'skipped') this.stop();
       this.onChange();
     }
-    else if (m.type === 'error') { this.failed = m.message; this.state = 'skipped'; this.stop(); this.onChange(); }
+    else if (m.type === 'error') this.giveUp(m.message);
+    else if (this.early && (m.type === 'window' || m.type === 'done')) { this.early.push(m); if (m.type === 'window') { this.progress = this.early.length / this.total; this.onChange(); } }
     else if (m.type === 'window') {
       const evs = this.toEvents(m.notes as DeepNote[]);
       this.notes += evs.length;

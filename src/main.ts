@@ -27,7 +27,7 @@ import { PACKS, findPack } from './packs';
 import type { Pack } from './packs/types';
 import AnalysisWorker from './analysis/worker?worker&inline';
 import { Analyzer } from './analysis/analyzer';
-import { DeepListen, deepPrecheck } from './analysis/deep';
+import { DeepListen, deepPrecheck, warmDeep } from './analysis/deep';
 import { SoundPass, soundsPrecheck } from './analysis/sounds';
 import { DEFAULT_TUNING, isDefaultTuning, type Tuning } from './analysis/tuning';
 import type { AutoTuneResult } from './analysis/autotune';
@@ -134,6 +134,7 @@ class App {
   private trackHash = '';
   private tuneWorker: Worker | null = null;
   private deep: DeepListen | null = null;
+  private deepFor: Score | null = null;
   private sounds: SoundPass | null = null;
   private audioBuf: AudioBuffer | null = null;
   private lastFile: { buf: ArrayBuffer; name: string } | null = null;
@@ -234,10 +235,8 @@ class App {
     if (import.meta.env.MODE === 'single' || this.player.virtual !== null) return;
     const get = (u: string) => fetch(new URL(u, document.baseURI), { priority: 'low' } as RequestInit).then(r => r.blob()).catch(() => null);
     for (const u of ['models/yamnet/yamnet.tflite', 'models/mediapipe/audio_wasm_module_internal.js', 'models/mediapipe/audio_wasm_module_internal.wasm']) void get(u);
-    if (!params.has('nodeep') && !(this.dyno?.light && deepPref() !== 'try')) {
-      void fetch(new URL('models/basic-pitch/model.json', document.baseURI)).then(r => r.json()).then(m => {
-        for (const g of m.weightsManifest ?? []) for (const path of g.paths ?? []) void get(`models/basic-pitch/${path}`);
-      }).catch(() => {});
+    if (!params.has('nodeep') && deepPref() !== 'off' && !(this.dyno?.light && deepPref() !== 'try')) {
+      warmDeep(); // (loads the note transcriber and builds its GPU programs)
     }
   }
 
@@ -527,6 +526,7 @@ class App {
     this.score = emptyScore(track, audioBuf.duration);
     if (this.midi) this.score.analysis.mode = 'midi';
     this.attachScore();
+    this.startDeepListen(); // (reads alongside the fast parser; its notes go in once there are beats)
     // The sound pass starts at once, alongside the fast parser: intros are full of samples and effects.
     this.startSounds();
     this.startAnalysis(audioBuf);
@@ -849,6 +849,8 @@ class App {
       this.deepNote('quick listen', `${ABOUT}\n\nNot run by default on this machine, to keep the ride smooth. You are welcome to kick it off: click to start it (it stays on for future rides, and each song it reads is cached for next time).`);
       return;
     }
+    // (Already reading this song since it was opened: now its notes have a beat grid to sit on.)
+    if (this.deep && this.deepFor === sc && sc.final && this.deep.waiting) { this.deep.parsed(); return; }
     this.deep?.stop();
     this.deep = null;
     if (sc.analysis.engine.includes('basic-pitch')) {
@@ -875,6 +877,8 @@ class App {
       this.toast(`Deep listen finished: ${deep.notes} notes transcribed. Next ride on this song uses them all.`, 5000);
     });
     this.deep = deep;
+    this.deepFor = sc;
+    if (sc.final) deep.parsed();
     deep.riding = this.phase === 'run';
     deep.onSplice = a => { if (hash === this.trackHash) this.resyncFrom(a); };
     deep.force = tryAnyway;
