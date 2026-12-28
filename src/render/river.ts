@@ -68,7 +68,7 @@ export class River {
       this.spans.forEach((q, i) => { if (near(q.x + k * 30, 30)) this.put(`${id}b${i}`, BRIDGES[q.kind], q.x, 0, Math.atan2(1, k)); });
       // The water mirrors the nearest of them.
       const seen = this.spans.filter(q => q.x > trainX - 60 - 60 * k && q.x < trainX + 200).sort((p, q) => Math.abs(p.x - trainX) - Math.abs(q.x - trainX));
-      cr.setBridges(seen.slice(0, QUALITY.level < 1 ? 1 : 3));
+      cr.setBridges(seen.slice(0, QUALITY.level < 1 ? 1 : 2));
     }
     for (const [key, o] of this.placed) if (!this.keep.has(key)) { this.pools.release(o); this.placed.delete(key); }
     this.pools.group.visible = this.placed.size > 0;

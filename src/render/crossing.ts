@@ -63,7 +63,7 @@ function pick(all: Break[], sc: Score): Break[] {
 
 /** Something afloat: its middle, half its length, how high it stands, and its colour. */
 export interface Hull { x: number; z: number; half: number; top: number; r: number; g: number; b: number }
-const HULLS = 16;
+const HULLS = 12;
 
 /** Where a river may run: a part of the song with its drums in, eight bars or longer, clear of any lake. At most two. */
 function banks(sc: Score, lakes: Break[]): Break[] {
@@ -91,7 +91,7 @@ export class Crossing {
   /** The rivers beside the line, on a ride that has them, and the one now in sight. */
   rivers: Crossed[] = [];
   river: Crossed | null = null;
-  private bridges = uniformArray(Array.from({ length: 3 }, () => new THREE.Vector4(1e9, 0, 0, 0)));
+  private bridges = uniformArray(Array.from({ length: 2 }, () => new THREE.Vector4(1e9, 0, 0, 0)));
   /** Metres further on per metre of depth: the leading edge of the resting view. */
   slope = 1;
   /** Told when the list has changed, to clear what stood where there is now water. */
@@ -121,7 +121,7 @@ export class Crossing {
   /** The river beside the line at time t, if any. */
   riverAt(t: number): Crossed | null { for (const c of this.rivers) if (t >= c.a - 0.03 && t < c.b - 0.03) return c; return null; }
   /** The nearest bridges, for the water to mirror: where, and which kind. */
-  setBridges(list: { x: number; kind: number }[]) { for (let i = 0; i < 3; i++) this.bridges.array[i].set(list[i]?.x ?? 1e9, list[i]?.kind ?? 0, 0, 0); }
+  setBridges(list: { x: number; kind: number }[]) { for (let i = 0; i < 2; i++) this.bridges.array[i].set(list[i]?.x ?? 1e9, list[i]?.kind ?? 0, 0, 0); }
   /** Is this spot (x along the line, d metres out) in the water? `pad` metres of beach either side. */
   wet(x: number, d: number, pad = 0) {
     if (d < BANK || d > FAR_BANK) return false;
@@ -147,8 +147,9 @@ export class Crossing {
         const was = JSON.stringify([this.list, this.rivers]);
         this.list = [...kept, ...found].sort((p, q) => p.a - q.a);
         if (this.hasRiver) {
-          const stay = fresh ? [] : this.rivers.filter(c => c.a < near && c.b > s - 12);
-          this.rivers = [...stay, ...banks(sc, this.list).filter(b => (fresh || b.a >= near) && !stay.some(c => b.a < c.b + 40 && b.b > c.a - 40)).map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }))].sort((p, q) => p.a - q.a);
+          // (Until the train pulls away nothing is settled: the spawner sets down again whatever it had placed there.)
+          const open = fresh || s < 1, stay = open ? [] : this.rivers.filter(c => c.a < near && c.b > s - 12);
+          this.rivers = [...stay, ...banks(sc, this.list).filter(b => (open || b.a >= near) && !stay.some(c => b.a < c.b + 40 && b.b > c.a - 40)).map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }))].sort((p, q) => p.a - q.a);
         }
         if (JSON.stringify([this.list, this.rivers]) !== was) this.onChange?.();
       }
@@ -237,7 +238,7 @@ export class Crossing {
         const bank = step(d, FAR_SIDE).mul(smoothstep(0.1, -0.1, y1.sub(1.25))).mul(step(SHORE.x.add(MOUTH), u1)).mul(step(u1, SHORE.y.sub(MOUTH))).mul(step(0, R.z.negate()));
         c.assign(mix(c, mix(vec3(0.03, 0.035, 0.02), vec3(0.24, 0.21, 0.17), smoothstep(0.3, 0.7, y1)).mul(stone), bank));
         const hyp = SHORE.z.mul(SHORE.z).add(1).sqrt();
-        Loop({ start: int(0), end: int(3), type: 'int' }, ({ i }) => {
+        Loop({ start: int(0), end: int(2), type: 'int' }, ({ i }) => {
           const B = this.bridges.element(i), go = B.x.sub(along).div(rate), y2 = R.y.mul(go).add(LEVEL), s2 = d.sub(R.z.mul(go)).mul(hyp), k = B.y;
           const soft = (x: any) => smoothstep(0.12, -0.12, x), q = fract(s2.sub(9.8).div(11.9)).sub(0.5).mul(11.9), over = step(9.8, s2).mul(step(s2, 57.4));
           const arch = soft(length(vec2(q, y2.sub(0.7).max(0))).sub(5.35)).mul(over), deck = soft(abs(y2.sub(8)).sub(0.55));

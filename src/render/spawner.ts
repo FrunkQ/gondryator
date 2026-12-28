@@ -174,6 +174,15 @@ export class Spawner {
         if (c.wet(o.x, -o.z, 5)) { this.pools.release(o); items.splice(i, 1); }
       }
       this.themeCache.length = 0;
+      // So do the notes already standing where a river has turned up: they are placed again as what they are beside it.
+      const from = c.rivers.find(r => r.a > this.lastS + 4)?.a;
+      if (from === undefined || !this.pack.river) return;
+      for (let i = this.live.length - 1; i >= 0; i--) {
+        const l = this.live[i];
+        if (l.layer ? l.t < from - 0.03 : l.obj.model !== this.pack.sectionEvents?.onNewSection || l.t < from - 3) continue;
+        this.pools.release(l.obj); this.live[i] = this.live[this.live.length - 1]; this.live.pop();
+      }
+      for (const ls of this.layers.values()) while (ls.ptr > 0 && ls.events[ls.ptr - 1].e.t >= from - 0.03) ls.ptr--;
     };
   }
   /** The haunted house the line runs through in the song's breaks (render/house.ts). */
