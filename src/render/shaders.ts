@@ -414,7 +414,8 @@ export function makeDanceFloorMaterial(): THREE.MeshStandardNodeMaterial {
   const cell = floor(wp.xz.div(1.2));
   const f = fract(wp.xz.div(1.2));
   const edge = float(1).sub(smoothstep(0.0, 0.04, f.x).mul(smoothstep(1.0, 0.96, f.x)).mul(smoothstep(0.0, 0.04, f.y)).mul(smoothstep(1.0, 0.96, f.y)));
-  const r = hash(cell.x.add(cell.y.mul(91.0)));
+  // (hash() gives every negative number the same answer, which lit half the floor as one: keep it positive.)
+  const r = hash(cell.x.add(64).add(cell.y.add(64).mul(131.0)));
   const ring = floor(length(cell).mul(0.5));
   const wave = fract(ring.mul(0.17).sub(U.showTime.mul(0.5)).add(r.mul(0.2)));
   const on = step(0.78, fract(r.add(floor(U.hue.mul(8.0)).mul(0.37)))).mul(U.kick.mul(0.8).add(0.2)).add(smoothstep(0.9, 1.0, wave).mul(U.energy));
