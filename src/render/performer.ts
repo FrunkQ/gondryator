@@ -9,7 +9,9 @@ import type { Score, ScoreEvent } from '../score/types';
 import type { CameraRig } from './rig';
 import type { GazeSource } from './spawner';
 import type { CardInfo, ShowDriver } from './driver';
-import { makeDanceFloorMaterial, U } from './shaders';
+import { abs, exp, floor, fract, hash, materialOpacity, normalView, positionViewDirection, positionWorld, smoothstep, uv, vec3 } from 'three/tsl';
+import { soft } from './noise';
+import { makeDanceFloorMaterial, palette, U } from './shaders';
 
 interface Ev { t: number; vel: number; pitch: number; role: string; idx: number; tier: 1 | 2 | 3 }
 
@@ -55,17 +57,32 @@ class Troupe {
     const b = BUILD[spec.style];
     const body = new THREE.MeshStandardMaterial({ color: spec.body, roughness: spec.style === 'walkers' ? 0.25 : 0.55, metalness: spec.style === 'walkers' ? 0.85 : 0.05 });
     const accent = new THREE.MeshStandardMaterial({ color: spec.accent, emissive: new THREE.Color(spec.accent).multiplyScalar(spec.style === 'walkers' ? 0.6 : 0.1) });
-    const limb = (len: number) => new THREE.BoxGeometry(b.limb, len, b.limb).translate(0, -len / 2, 0);
+    // Limbs taper from the joint and end in a hand or a shoe; bodies are turned, not boxed.
+    const taper = (len: number, r: number) => new THREE.CylinderGeometry(r, r * 0.72, len - r, 14).translate(0, -len / 2, 0);
+    const arm = () => mergeAll([new THREE.SphereGeometry(b.limb * 0.62, 14, 10), taper(b.arm, b.limb * 0.55), new THREE.SphereGeometry(b.limb * 0.58, 14, 10).scale(1, 1.25, 0.8).translate(0, -b.arm, 0)]);
+    const leg = () => mergeAll([new THREE.SphereGeometry(b.limb * 0.68, 14, 10), taper(b.leg, b.limb * 0.64), new THREE.CapsuleGeometry(b.limb * 0.52, b.limb * 0.9, 6, 12).rotateX(Math.PI / 2).scale(1, 0.8, 1).translate(0, -b.leg + b.limb * 0.4, b.limb * 0.42)]);
+    const [tw, th, td] = b.torso;
+    const turned = (rings: [number, number][]) => new THREE.LatheGeometry(rings.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r * tw / 2), (y - 0.5) * th)), 28).scale(1, 1, td / tw);
+    const torso = {
+      // Quilted padding in four fat rolls.
+      stompers: () => turned(Array.from({ length: 41 }, (_, i) => { const y = i / 40; return [i === 0 || i === 40 ? 0 : (0.9 + 0.2 * Math.sin(y * Math.PI)) * (0.82 + 0.2 * Math.abs(Math.sin(y * Math.PI * 4))), y] as [number, number]; })),
+      climbers: () => turned([[0, 0], [0.8, 0.02], [0.86, 0.12], [0.74, 0.4], [0.94, 0.78], [0.8, 0.93], [0.34, 1], [0, 1.02]]),
+      // A tin toy: a drum of a body with rolled seams.
+      walkers: () => turned([[0, 0], [0.86, 0], [0.98, 0.04], [0.98, 0.09], [0.9, 0.12], [0.96, 0.62], [1.04, 0.66], [1.04, 0.72], [0.96, 0.76], [0.8, 0.97], [0.4, 1], [0.4, 1.06], [0, 1.06]]),
+      swimmers: () => turned([[0, 0], [0.74, 0.02], [0.88, 0.14], [0.72, 0.42], [0.98, 0.8], [0.8, 0.94], [0.34, 1], [0, 1.02]]),
+      hoppers: () => turned([[0, 0], [0.8, 0.01], [0.9, 0.1], [0.72, 0.45], [1.04, 0.84], [0.8, 0.97], [0.3, 1], [0, 1.02]]),
+    }[spec.style]();
     const geo: Record<PartName, THREE.BufferGeometry> = {
-      torso: spec.style === 'swimmers' || spec.style === 'climbers' ? new THREE.CapsuleGeometry(b.torso[0] / 2, b.torso[1] - b.torso[0], 4, 8) : new THREE.BoxGeometry(...b.torso),
-      head: b.boxHead ? new THREE.BoxGeometry(b.head * 1.9, b.head * 1.7, b.head * 1.7) : new THREE.SphereGeometry(b.head, 12, 8),
-      armL: limb(b.arm), armR: limb(b.arm), legL: limb(b.leg), legR: limb(b.leg),
+      torso,
+      head: b.boxHead ? mergeAll([new THREE.CylinderGeometry(b.head * 0.95, b.head, b.head * 1.6, 28), new THREE.SphereGeometry(b.head * 0.95, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1).translate(0, b.head * 0.8, 0)]) : new THREE.SphereGeometry(b.head, 28, 20).scale(0.92, 1.08, 1),
+      armL: arm(), armR: arm(), legL: leg(), legR: leg(),
       acc: accessory(spec.style, b.head),
     };
     for (const k of Object.keys(geo) as PartName[]) {
       const m = new THREE.InstancedMesh(geo[k], k === 'acc' ? accent : body, spec.count);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
+      m.castShadow = m.receiveShadow = true;
       this.meshes.set(k, m);
       group.add(m);
     }
@@ -274,6 +291,30 @@ function mergeAll(gs: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+/** Light in haze: soft at the sides, thinning as it falls, with smoke drifting through it. */
+function beamMaterial(color: THREE.Color): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const along: any = (uv() as any).y, facing: any = (normalView as any).normalize().dot((positionViewDirection as any)).abs();
+  const smoke: any = (soft as any)((positionWorld as any).xy.mul(0.06).add((U.showTime as any).mul(0.02))).r;
+  m.opacityNode = (materialOpacity as any).mul(facing.pow(2.2)).mul(along.pow(1.6).mul(0.9).add(0.1)).mul(smoke.mul(1.1).add(0.3));
+  return m;
+}
+
+/** The wall of sound: tubes in sixteen banks. Bass fills the banks from the floor, snares light the middle, hats the tips. */
+function wallMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ side: THREE.BackSide, roughness: 0.5, metalness: 0.4 });
+  const p: any = uv(), V: any = U, N = 192;
+  const x = p.x.mul(N), c = floor(x), bank: any = fract(c.div(N / 16)), y = p.y;
+  const tube = smoothstep(0.34, 0.2, abs(fract(x).sub(0.5))).mul(smoothstep(0.03, 0.05, y)).mul(smoothstep(0.97, 0.95, y));
+  const h: any = hash(c.add(3)), hill: any = bank.sub(0.5).abs().mul(2).oneMinus();
+  const level = hill.mul(V.kick.mul(0.5).add(0.12)).add(V.energy.mul(h.mul(0.35).add(0.1))).add(0.04);
+  const fill: any = smoothstep(level.add(0.02), level.sub(0.02), y), tip = exp(y.sub(level).abs().mul(-60)).mul(V.hat.mul(1.6).add(0.5)), band = exp(y.sub(0.5).mul(9).pow(2).negate()).mul(V.snare).mul(hill.oneMinus());
+  const col: any = (palette as any)(floor(c.div(N / 16)).mul(0.13).add(V.hue)).pow(1.6);
+  m.colorNode = vec3(0.02, 0.018, 0.026) as any;
+  m.emissiveNode = col.mul(fill.mul(y.mul(1.2).add(0.35)).mul(0.8).add(band.mul(0.9)).add(0.018)).add(vec3(1, 0.95, 0.9).mul(tip).mul(0.6)).mul(tube);
+  return m;
+}
+
 export class Performer implements ShowDriver {
   readonly group = new THREE.Group();
   metric = { hits: 0, total: 0, recent: [] as boolean[], byLayer: {} as Record<string, [number, number]> };
@@ -436,7 +477,7 @@ export class Performer implements ShowDriver {
     this.lastS = s;
   }
 
-  private beams: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; spot: THREE.SpotLight | null; base: number; color: THREE.Color }[] = [];
+  private beams: { mesh: THREE.Mesh; mat: THREE.MeshBasicNodeMaterial; spot: THREE.SpotLight | null; base: number; color: THREE.Color }[] = [];
   private ball!: THREE.Mesh;
   private beamSpin = 0;
 
@@ -446,6 +487,9 @@ export class Performer implements ShowDriver {
     this.ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 3), ballMat);
     this.ball.position.set(0, 12.6, 0);
     this.group.add(this.ball);
+    // All round, a wall of light tubes playing the song.
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(36, 36, 16, 96, 1, true).translate(0, 8, 0), wallMaterial());
+    this.group.add(wall);
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 6, 4), new THREE.MeshStandardMaterial({ color: 0x111111 }));
     cord.position.set(0, 16.6, 0);
     this.group.add(cord);
@@ -457,7 +501,7 @@ export class Performer implements ShowDriver {
       // A soft additive cone, apex at the lamp, pointing down at the stage.
       const len = 16;
       const geo = new THREE.ConeGeometry(1.1, len, 24, 1, true).translate(0, -len / 2, 0);
-      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.04, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      const mat = beamMaterial(col);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(Math.sin(a) * 13, 14, Math.cos(a) * 13);
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.6), headMat);
@@ -486,7 +530,7 @@ export class Performer implements ShowDriver {
       tmp.set(Math.sin(ph) * r, 0.5, Math.cos(ph * (mode === 2 ? 1 : 1.3)) * r);
       b.mesh.lookAt(tmp);
       b.mesh.rotateX(-Math.PI / 2);
-      b.mat.opacity = 0.02 + 0.07 * flash + 0.025 * U.energy.value;
+      b.mat.opacity = 0.1 + 0.3 * flash + 0.12 * U.energy.value;
       const c = this.ringColors[(i + secIdx) % this.ringColors.length];
       b.mat.color.lerp(c, 1 - Math.exp(-dt * 2));
       if (b.spot) { b.spot.target.position.copy(tmp); b.spot.color.copy(b.mat.color); b.spot.intensity = 70 + 220 * flash; }

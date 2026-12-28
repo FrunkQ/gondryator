@@ -9,7 +9,7 @@ export const AROUND_THE_WORLD: Pack = {
   credits: "In homage to Michel Gondry's video for Daft Punk's Around the World (1997). All characters are original.",
   inspiration: { title: 'Daft Punk - Around The World (Official Music Video Remastered)', url: 'https://www.youtube.com/watch?v=K0HSD_i2DvA' },
   viewpoint: 'wraparound',
-  rig: { type: 'orbit', orbitRadius: 21, orbitPeriod: 84, lookAtY: 2.2, speed: 0, eyeHeight: 7, maxYaw: 45, maxPitch: 25, fov: 48 },
+  rig: { type: 'orbit', orbitRadius: 17, orbitPeriod: 84, lookAtY: 2.2, speed: 0, eyeHeight: 5.4, maxYaw: 45, maxPitch: 25, fov: 48 },
   spawnMode: 'perform',
   layers: [],
   mapping: [
@@ -43,6 +43,6 @@ export const AROUND_THE_WORLD: Pack = {
     { at: 1.0, sky: '#1a0f1c', horizon: '#41203a', sun: '#ffd6c8', sunIntensity: 2.2, sunElevation: 55, fog: 0.005 },
   ],
   title: { template: 'station-board' },
-  fx: { cycle: ['prism', 'trip', 'kaleido', 'fold', 'echo', 'thermal', 'liquid'], bySection: { breakdown: 'liquid' } },
+  fx: { cycle: ['prism', 'trip', 'echo', 'thermal', 'liquid'], bySection: { breakdown: 'liquid', drop: 'kaleido' } },
   window: { width: 0, height: 0, bottom: 0, pillar: 0, distance: 0, frame: '#000000', wall: '#000000' },
 };
