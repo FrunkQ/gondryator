@@ -422,6 +422,10 @@ export function makeDanceFloorMaterial(): THREE.MeshStandardNodeMaterial {
   m.colorNode = mix(vec3(0.06, 0.055, 0.07), vec3(0.6), edge.mul(0.2));
   m.emissiveNode = col.mul(on).mul(float(1).sub(edge)).mul(1.4);
   m.roughnessNode = float(0.18).add(edge.mul(0.5)).add(mx_noise_float(wp.mul(2.0)).mul(0.05));
+  // Indoors it mirrors the wall of light, not the sky: banks of colour that rise on the kick, dark above.
+  const inV = normalize(wp.sub(cameraPosition)), az = atan(inV.x, inV.z).div(6.28318).mul(16), bank = floor(az), hill = fract(az).sub(0.5).abs().mul(2).oneMinus();
+  const wallTop = hill.mul(U.kick.mul(0.35).add(0.12)).add(0.05);
+  m.envNode = pow(palette(bank.mul(0.13).add(U.hue)), vec3(1.6)).mul(smoothstep(wallTop.add(0.12), wallTop.sub(0.05), inV.y.negate())).mul(0.7).add(0.012);
   return m;
 }
 

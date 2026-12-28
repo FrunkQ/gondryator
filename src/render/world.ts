@@ -95,7 +95,7 @@ export class World {
     this.void = pack.vehicle === 'void';
     this.cart = pack.vehicle === 'cart';
     FX_UNIFORMS.starry.value = this.cart ? 0 : 1;
-    FX_UNIFORMS.skyPaint.value = this.ship ? 0.22 : 1;
+    FX_UNIFORMS.skyPaint.value = this.ship || pack.troupes ? 0.22 : 1;
     this.camera = new THREE.PerspectiveCamera(pack.rig.fov, 16 / 9, 0.05, 4000);
     this.baseFov = pack.rig.fov;
     this.camera.rotation.order = 'YXZ';
