@@ -91,6 +91,8 @@ src/
                            part that keeps them, with a bridge on every second bar line (`?noriver` leaves it out); models in models-harbour.ts
               tunnel.ts, models-tunnel.ts  a hill the line goes into two bars before the song's biggest moment that is clear of the water, and out of on it:
                            drum hits and tune are lamps on its wall (`?notunnel` leaves it out)
+              foliage.ts   leaves: crowns, hedges and cypresses, on real limbs; models-street.ts  the low rows and streets between the tall houses
+                           (an ambient layer with `run` lays its models end to end; they mark no note, so they stay lower than the ones that do)
               weather.ts   weather that listens, for a ride with `weather`: a quiet part of the song may bring rain, whose first drops land
                            on the glass with the hi-hats, and the sun comes out on the wet ground as the next part starts
               performer.ts, troupe.ts  the stage show: its stage and lights, and its jointed dancers and crowd
