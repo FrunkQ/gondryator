@@ -31,6 +31,11 @@ export const underWater = Fn(([p]) => {
   const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
   return step(BANK, d).mul(step(d, FAR_BANK)).mul(step(SHORE.x, x)).mul(step(x, SHORE.y));
 });
+/** 1 where nothing grows: under water, on the quays and their ramps, and in the footings of the sea wall. */
+export const paved = Fn(([p]) => {
+  const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
+  return step(5.9, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
+});
 
 /** A lamp the water mirrors. */
 export interface Lamp { x: number; y: number; z: number; r: number; g: number; b: number }
@@ -144,9 +149,8 @@ export class Crossing {
     const lamps = this.lamps, cols = this.lampCol, lit = this.lit;
     m.colorNode = Fn(() => {
       const p = positionWorld, d = p.z.negate(), along = p.x.sub(d.mul(SHORE.z)).toVar();
-      const rag = mx_noise_float(p.xz.mul(0.11)).mul(3).add(mx_noise_float(p.xz.mul(0.5)).mul(0.7));
-      const inland = along.sub(SHORE.x).min(SHORE.y.sub(along)).add(rag.mul(smoothstep(8, 30, d))).toVar();
-      Discard(inland.lessThan(0));
+      const inland = along.sub(SHORE.x).min(SHORE.y.sub(along)).add(0.3).toVar();
+      Discard(inland.lessThan(0)); // (the edge is tucked under the stone of the quay)
       const V = p.sub(cameraPosition).toVar(), D = length(V).toVar();
       V.divAssign(D);
       // Long slow swells and small ripples, dying away with distance (where they are finer than a pixel).
@@ -166,6 +170,12 @@ export class Crossing {
         const hill = mix(airColour(R), vec3(0.055, 0.075, 0.03).mul(AIR.above.mul(0.9).add(AIR.sun.mul(0.12))), T);
         c.assign(mix(hill, c, smoothstep(-1.5, 1.5, R.y.mul(run).sub(top))));
       });
+      // The quay behind, upside down: a wall along a line of constant `along`, met by the mirrored ray.
+      const rate = R.x.add(R.z.mul(SHORE.z)), run = along.sub(SHORE.x).div(rate.negate().max(1e-4)), y0 = R.y.mul(run).add(LEVEL), d0 = d.sub(R.z.mul(run));
+      const onWall = step(rate, -1e-4).mul(smoothstep(0.08, -0.08, y0.sub(1.5))).mul(step(BANK - 1, d0)).mul(step(d0, 240));
+      const course = smoothstep(0.02, 0.05, abs(fract(y0.div(0.35)).sub(0.5))).mul(0.25).add(0.75);
+      const wall = mix(vec3(0.02, 0.026, 0.015), vec3(0.27, 0.24, 0.19), smoothstep(0.35, 0.8, y0)).mul(course).mul(AIR.above.mul(0.8).add(AIR.sun.mul(0.1)));
+      c.assign(mix(c, mix(airColour(R), wall, exp(run.mul(AIR.haze).negate())), onWall));
       const mu = dot(R, AIR.sunDir);
       c.addAssign(AIR.sun.mul(exp(mu.sub(1).mul(2600)).mul(5).add(exp(mu.sub(1).mul(160)).mul(0.25))).mul(smoothstep(-0.03, 0.02, AIR.sunDir.y)));
       const deep = vec3(0.012, 0.03, 0.034).mul(AIR.above.add(AIR.sun.mul(0.12)).mul(1.6));
@@ -182,10 +192,10 @@ export class Crossing {
       });
       glim.mulAssign(F.mul(0.6).add(0.25).mul(0.75));
       out.addAssign(glim.div(max(max(glim.r, glim.g), glim.b).mul(0.7).add(1)));
-      // A line of wet stones and foam where it meets the land.
-      const edge = inland.min(d.sub(BANK).mul(1.4).add(mx_noise_float(q.mul(1.7)).mul(0.5)));
-      const lap = smoothstep(0.75, 0, edge.add(sin(t.mul(0.9).add(p.x.mul(0.2))).mul(0.12)));
-      out.assign(mix(out, AIR.above.mul(0.5).add(AIR.sun.mul(0.12)), lap.mul(0.45)));
+      // Dark wet stone at the foot of the quay, and a thin broken glint lapping along it.
+      const foot = inland.sub(0.3), lap = foot.sub(0.16).add(sin(t.mul(0.9).add(p.z.mul(0.7))).mul(0.05));
+      out.mulAssign(smoothstep(0.55, 0, foot).mul(0.55).oneMinus());
+      out.addAssign(AIR.above.mul(0.35).mul(smoothstep(0.06, 0, abs(lap))).mul(smoothstep(0.0, 0.3, mx_noise_float(vec3(q.mul(2.3), t)))));
       const T = exp(hazeRun(D).mul(AIR.haze).negate());
       return vec4(mix(airColour(V), out, T), 1);
     })();

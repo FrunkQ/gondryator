@@ -12,12 +12,14 @@ import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
 import type { Crossing, Lamp } from './crossing';
+import { standing } from './harbour';
 import { U } from './shaders';
 
 /** The lamp on a model, for the water to mirror: where it is, and its light. */
 const LAMP_OF: Record<string, [number, number, number, number, number]> = {
   'float-lantern': [0, 0.55, 2.6, 1.1, 0.3], 'sky-lantern': [0, 1, 3.6, 1.3, 0.35], 'channel-buoy': [0, 2.2, 1.6, 0.22, 0.12],
   'rowing-boat': [1.7, 1.75, 1.7, 0.85, 0.3], 'moored-yacht': [-0.3, 1.2, 1.9, 1, 0.38],
+  'yacht': [0.2, 1.25, 1.7, 0.9, 0.35], 'trawler-blue': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-red': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-green': [2.2, 3.05, 1.9, 1, 0.38],
 };
 
 interface LayerState {
@@ -445,7 +447,7 @@ export class Spawner {
     if (!o) return;
     const jitter = L.depthJitter ? ((hash32(h, 7) % 1000) / 1000 - 0.5) * 2 * L.depthJitter : 0;
     const semis = e.pitch !== null ? THREE.MathUtils.clamp(e.pitch - (L.pitchCenter ?? 60), -14, 18) : 0;
-    const depth = over ? Math.max(11, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
+    const depth = over && over.depth < 8 ? over.depth : over ? Math.max(13.5, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
     // Tier 1 follows the viewer's gaze, tier 2 half way, tier 3 the resting view.
     let yaw = THREE.MathUtils.degToRad(this.rig.spec.startYaw ?? 0);
     if (this.gazeSpawning) {
@@ -454,7 +456,7 @@ export class Spawner {
       else if (tier === 2) yaw = 0.5 * (yaw + clampAbs(gaze.predictYaw(Math.min(lead, 1.5)), yawMax));
     }
     this.rig.placeFor(e.t, depth, this.hitYaw(yaw), tmpV);
-    o.x = tmpV.x; o.y = over ? Math.max(0, (over.y ?? 0) + semis * (over.pitchY ?? 0)) : L.y ?? 0; o.z = tmpV.z;
+    o.x = tmpV.x; o.y = over ? Math.max(0, (over.y ?? 0) + semis * (over.pitchY ?? 0)) : (L.y ?? 0) + (this.crossing ? standing(this.crossing.list, this.crossing.slope, o.x, -tmpV.z) : 0); o.z = tmpV.z;
     const vel = Math.round(e.vel * 10) / 10;
     const sc = (over ? over.scale ?? 1 : L.scale ?? 1) * (1 + (L.scaleByVel ?? 0) * (vel - 0.5)) * crowdScale;
     o.sx = sc; o.sy = sc; o.sz = sc;
@@ -549,6 +551,7 @@ export class Spawner {
           const [s0, s1] = a.scale ?? [1, 1];
           const sc = s0 + rnd() * (s1 - s0);
           if (this.crossing?.wet(o.x, -o.z, 5)) { this.pools.release(o); continue; }
+          if (this.crossing) o.y = standing(this.crossing.list, this.crossing.slope, o.x, -o.z);
           o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = rnd() * 6.28; o.grow = 1;
           tmpC.setHSL(0.18 + rnd() * 0.08, 0.15, 0.85 + rnd() * 0.15);
           o.color.copy(tmpC);

@@ -17,6 +17,7 @@ import { buildCarriage, LAMPS, type Carriage } from './carriage';
 import { Sky, AIR, U_TIME, hazeNode, sunlightNode } from './sky';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Crossing, type Daylight, type Lamp } from './crossing';
+import { Harbour } from './harbour';
 import { makeGroundMaterial, makeShipSkyMaterial, makeCanopyMaterial, makeConsoleMaterial, U as SU } from './shaders';
 import { makePipeline, FX_UNIFORMS } from './fx';
 import { FLAGS } from './flags';
@@ -189,6 +190,7 @@ export class World {
 
   /** The water the line crosses where the song drops out (packs with `crossing`). */
   crossing: Crossing | null = null;
+  private harbour: Harbour | null = null;
   /** The lamps on it, from whoever placed them (main.ts). */
   lamps: ((camX: number) => Lamp[]) | null = null;
 
@@ -1049,7 +1051,14 @@ export class World {
     U_TIME.value = SU.showTime.value;
     if (this.crossing) {
       this.crossing.update(s, trainX);
-      if (this.crossing.water.visible) this.crossing.setLamps(this.lamps?.(trainX) ?? []);
+      this.harbour?.update(s, trainX);
+      if (this.crossing.water.visible) {
+        const lit = this.lamps?.(trainX) ?? [];
+        this.harbour?.lamps(lit);
+        // (The water mirrors the nearest two dozen.)
+        const far = (l: Lamp) => Math.abs(l.x - trainX) - l.z;
+        this.crossing.setLamps(lit.sort((a, b) => far(a) - far(b)));
+      }
     }
     if (this.wires && this.poles) this.wires.update(this.poles(), this.camera, this.renderer.domElement.height);
     // Ground tiles, themed by the section the train is in when it passes them.
@@ -1172,12 +1181,14 @@ export class World {
   /** Re-theme ground tiles (after a seek or when sections arrive). */
   invalidateGround() { for (const t of this.tiles) t.index = -999; }
   /** The song the branch lines follow (null at the station before any song). */
-  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); }
+  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; }
   /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
   addCrossing(rig: CameraRig) {
     if (!this.pack.crossing || !this.phys) return;
     this.crossing = new Crossing(rig, this.phys.mirrored);
     this.scene.add(this.crossing.water);
+    this.harbour = new Harbour(this.crossing, rig);
+    this.scene.add(this.harbour.pools.group);
   }
   private branches: BranchLines | null = null;
 

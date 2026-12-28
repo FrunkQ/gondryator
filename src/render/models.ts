@@ -8,6 +8,7 @@ import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, merge, windowsOnFace,
 import { canopy, cypress, hedgeBox, leafSkin } from './foliage';
 import { SPOOKY_MODELS } from './models-spooky';
 import { FAIR_MODELS } from './models-fair';
+import { HARBOUR_MODELS } from './models-harbour';
 
 /** A gutter along the front eaves, a chimney stack with its pots, and drainpipes down the corners. */
 const gutter = (w: number, y: number, z: number): Part[] => [T1(SURF.metal, box(w, 0.14, 0.16, 0, y - 0.02, z + 0.05, 0x3d4144))];
@@ -57,6 +58,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
   ...SPOOKY_MODELS,
   ...FAIR_MODELS,
+  ...HARBOUR_MODELS,
   // --- trackside -----------------------------------------------------------------
   'catenary-pole': () => merge([
     box(0.32, 7.6, 0.32, 0, 3.8, 0, 0x6f7377),
