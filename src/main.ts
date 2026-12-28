@@ -8,6 +8,7 @@ import { OTHER_SIDE } from './packs/other-side';
 import { SHIP_OTHER_SIDE } from './packs/ship-other-side';
 import { HALLOWEEN_OTHER } from './packs/halloween';
 import { Storm } from './render/storm';
+import { NIGHT } from './render/nightsky';
 import { Performer } from './render/performer';
 import { Visualiser } from './render/visualiser';
 import { Groove } from './render/groove';
@@ -616,7 +617,7 @@ class App {
     const ride = this.driver;
     this.world.poles = ride instanceof Spawner ? () => ride.poles() : null;
     this.world.lamps = ride instanceof Spawner ? x => ride.lamps(x) : null;
-    if (ride instanceof Spawner) ride.setCrossing(this.world.crossing);
+    if (ride instanceof Spawner) { ride.setCrossing(this.world.crossing); ride.setHouse(this.world.house); }
     // Star Guitar has a second window: invented worlds across the aisle, on the same beat.
     if (this.other && this.pack.rig.lookYaw && !params.has('noother')) {
       this.other.reset(-1e9);
@@ -626,6 +627,8 @@ class App {
       this.world.scene.add(this.other.group);
       this.other.spawner.refreshLeads();
     }
+    this.other?.spawner.setHouse(this.world.house);
+    this.world.rides = () => [ride.group, this.other?.group].flatMap((g, i) => !g?.visible ? [] : [i ? this.other!.spawner.group : g]);
     this.fx.setScore(placeholder ? null : s);
     this.world.setScore(placeholder ? null : s);
     this.driver.refreshLeads();
@@ -1082,6 +1085,7 @@ class App {
     }
     try {
       this.sky.update(s, dt, this.score, this.phase === 'run' || this.phase === 'ended', this.world.train.position, SU.energy.value);
+      if (this.world.cart) NIGHT.hell.value += ((this.driver?.themeAt(s + 0.8) === 'inferno' ? 1 : 0) - NIGHT.hell.value) * (1 - Math.exp(-dt / 0.6));
       this.storm?.update(s, dt, this.score, this.phase === 'run' || this.phase === 'ended', this.world.train.position, this.rig.speedAt(s));
       // Star Guitar's main window stays true to the video; the looks come in as you turn round.
       this.fx.split = !!this.pack.rig.lookYaw;

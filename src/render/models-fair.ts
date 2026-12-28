@@ -5,6 +5,7 @@
 
 import * as THREE from 'three/webgpu';
 import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, rockBlob, colorize, merge, windowsOnFace, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { SPIRITS } from './fires';
 
 // Kept for parity with the other model files (some helpers are unused here).
 void windowsOnFace;
@@ -483,27 +484,8 @@ export const FAIR_MODELS: Record<string, () => THREE.BufferGeometry> = {
   },
 
   // A sheet ghost floating above the ground: a bell with a wavy hem, stubby arms and two dark eyes.
-  'ghost': () => {
-    const pts: [number, number][] = [[1.0, 0], [0.84, 0.3], [0.72, 0.8], [0.67, 1.3], [0.63, 1.7], [0.54, 2.1], [0.34, 2.4], [0.001, 2.52]];
-    const g = lathe(pts, 0xd6eedf, 20);
-    const pos = g.getAttribute('position');
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      if (y < 0.5) {
-        const a = Math.atan2(z, x), f = 1 - y / 0.5;
-        pos.setY(i, y + 0.16 * Math.sin(a * 7) * f);
-      }
-    }
-    g.computeVertexNormals();
-    g.translate(0, 1.5, 0);
-    const parts: Part[] = [T1(SURF.glow, g)];
-    for (const sg of [-1, 1]) {
-      parts.push(T1(SURF.glow, colorize(new THREE.SphereGeometry(0.22, 8, 5).scale(1.6, 0.7, 0.8).rotateZ(sg * -0.5).translate(sg * 0.78, 2.85, 0.1), 0xcfe8d8, 0.8)));
-      parts.push(T1(SURF.paint, sphere(0.12, sg * 0.21, 3.38, 0.56, SOCKET, 0.85, 1.4, 0.4, 8)));
-    }
-    parts.push(T1(SURF.paint, sphere(0.11, 0, 3.0, 0.6, SOCKET, 1, 1.35, 0.4, 8)));
-    return merge(place(parts, 0, 0, 0.07, 0, 0, 0));
-  },
+  // (Its place only: render/fires.ts draws it, see SPIRITS below.)
+  'ghost': () => merge([box(0.01, 0.01, 0.01, 0, 3, 0, SOCKET)]),
 
   // A shipwreck on the shore: a broken hull on its side, bare ribs at the stern, a snapped mast.
   'shipwreck': () => {
@@ -843,3 +825,26 @@ export const FAIR_MODELS: Record<string, () => THREE.BufferGeometry> = {
     return merge(parts);
   },
 };
+
+// A shroud with nobody in it: deep folds, a hung head, two long sleeves reaching out, and a face of three holes.
+SPIRITS.set('ghost', () => {
+  const g = new THREE.CylinderGeometry(1, 1, 1, 56, 40, true), p = g.getAttribute('position');
+  const wide = (h: number) => h > 0.8 ? 0.5 * Math.sqrt(Math.max(0, 1 - ((h - 0.8) / 0.2) ** 2)) : h > 0.62 ? 0.5 + 0.22 * Math.sin((0.8 - h) / 0.18 * Math.PI / 2) : 0.72 + (0.62 - h) * 0.5;
+  for (let i = 0; i < p.count; i++) {
+    const h = p.getY(i) + 0.5, a = Math.atan2(p.getX(i), p.getZ(i)), loose = Math.max(0, 0.75 - h);
+    const r = wide(h) * (1 + loose * (0.16 * Math.sin(a * 9 + h * 3) + 0.08 * Math.sin(a * 17 - h * 5)));
+    p.setXYZ(i, Math.sin(a) * r, 1.1 + h * 2.9 - loose * 0.12 * Math.sin(a * 5), Math.cos(a) * r * 0.8 + Math.max(0, h - 0.7) * 0.7);
+  }
+  g.computeVertexNormals();
+  const parts: Part[] = [T1(SURF.glow, colorize(g, 0xd6eedf, 1))];
+  for (const e of [-1, 1]) {
+    const c = new THREE.QuadraticBezierCurve3(V(e * 0.55, 3.05, 0.1), V(e * 1.05, 2.75, 0.5), V(e * 0.9, 2.95, 1.25)), arm = new THREE.TubeGeometry(c, 14, 0.2, 12), q = arm.getAttribute('position');
+    // (The sleeve hangs open at the wrist.)
+    for (let i = 0; i < q.count; i++) { const k = Math.floor(i / 13) / 14, o = c.getPoint(k); if (q.getY(i) < o.y) q.setY(i, o.y + (q.getY(i) - o.y) * (1 + k * 2.6)); }
+    arm.computeVertexNormals();
+    parts.push(T1(SURF.glow, colorize(arm, 0xd6eedf, 1)));
+    parts.push(T1(SURF.paint, sphere(0.115, e * 0.19, 3.56, 0.62, SOCKET, 0.85, 1.5, 0.35, 14)));
+  }
+  parts.push(T1(SURF.paint, sphere(0.13, 0, 3.12, 0.66, SOCKET, 0.8, 1.7, 0.35, 14)));
+  return merge(parts);
+});

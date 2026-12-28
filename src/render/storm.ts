@@ -14,8 +14,9 @@ import type { Pack } from '../packs/types';
 import { sectionAt, type Score } from '../score/types';
 import { U } from './shaders';
 import type { World } from './world';
+import { NIGHT } from './nightsky';
 
-const N_RAIN = 900;
+const N_RAIN = 1700;
 const FALL = 24; // m/s
 
 function hash(n: number) { n = Math.imul(n ^ (n >>> 15), 0x2c1b3c6d); n = Math.imul(n ^ (n >>> 12), 0x297a2d39); return ((n ^ (n >>> 15)) >>> 0) / 4294967296; }
@@ -61,8 +62,8 @@ export class Storm {
     const st = pack.storm!;
     this.pulseCol = new THREE.Color(st.pulse ?? '#ffffff');
     if (st.rain) {
-      const g = new THREE.BoxGeometry(0.03, 0.9, 0.03);
-      const m = new THREE.MeshBasicMaterial({ color: st.rain, transparent: true, opacity: 0.75, depthWrite: false });
+      const g = new THREE.BoxGeometry(0.011, 0.75, 0.011);
+      const m = new THREE.MeshBasicMaterial({ color: st.rain, transparent: true, opacity: 0.6, depthWrite: false });
       this.rain = new THREE.InstancedMesh(g, m, N_RAIN);
       this.rain.frustumCulled = false;
       this.rain.count = 0;
@@ -129,6 +130,7 @@ export class Storm {
     if (sc && running) {
       for (const [t, k, seed] of this.strikes(s, sc)) {
         const f = Storm.shape(s - t) * k;
+        if (f > flash) NIGHT.flashDir.value.set((hash(seed + 2) - 0.3) * 1.4, 0.32, hash(seed) < 0.5 ? -1 : 1).normalize();
         flash = Math.max(flash, f);
         if (f > 0.05 && nb < this.bolts.length) {
           const b = this.bolts[nb++];
@@ -147,6 +149,7 @@ export class Storm {
     // The pulse: the kick, harder when the song is loud.
     const pulse = this.pack.storm?.pulse ? U.kick.value * (0.35 + 0.65 * U.energy.value) : 0;
     this.world.setStorm(flash, pulse, this.pulseCol);
+    NIGHT.flash.value = flash; NIGHT.pulse.value = pulse; NIGHT.pulseCol.value.copy(this.pulseCol);
     // Rain: thicker when it's loud, a downpour on breakdowns and drops; a drizzle while waiting.
     if (!this.rain) return;
     let want = 0.3;
@@ -156,6 +159,8 @@ export class Storm {
       if (sec?.label === 'breakdown' || sec?.label === 'drop') want = 1;
     }
     this.amount += (want - this.amount) * (1 - Math.exp(-dt / 1.5));
+    // (None under a roof.)
+    this.rain.visible = NIGHT.inside.value < 0.5;
     const n = Math.round(N_RAIN * this.amount * QUALITY.particles);
     this.rain.count = n;
     const now = performance.now() / 1000;
@@ -171,7 +176,7 @@ export class Storm {
       const bx = a * span * 7;
       const x = trainPos.x - 30 + ((((bx - trainPos.x + 30) % span) + span) % span);
       const y = top - ((now * FALL + c * top) % top);
-      const z = -(1.6 + b * b * 34);
+      const z = -(2.6 + b * b * 34);
       this.rain.setMatrixAt(i, m4.compose(p.set(x, y, z), q, one));
     }
     this.rain.instanceMatrix.needsUpdate = true;

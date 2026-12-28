@@ -51,6 +51,7 @@ export class Pools {
     if (!m) {
       const cap = model === 'fence-post' || model === 'marker-post' || model === 'vine-stake' || model === 'catenary-pole' ? this.capacity * 2 : this.capacity;
       m = new Instances(getModel(model), this.material, cap, this.leaf);
+      m.mesh.name = model;
       m.mesh.castShadow = true;
       m.mesh.receiveShadow = true;
       this.meshes.set(model, m);

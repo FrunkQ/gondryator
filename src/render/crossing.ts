@@ -34,7 +34,7 @@ export const underWater = Fn(([p]) => {
 /** 1 where nothing grows: under water, on the quays and their ramps, and in the footings of the sea wall. */
 export const paved = Fn(([p]) => {
   const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
-  return step(5.9, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
+  return step(5.6, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
 });
 
 /** A lamp the water mirrors. */

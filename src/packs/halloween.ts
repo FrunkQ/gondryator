@@ -85,6 +85,15 @@ export const HALLOWEEN: Pack = {
     { at: 0.5, sky: '#100818', horizon: '#3a1420', sun: '#ffd8b0', sunIntensity: 0.7, sunElevation: 3, fog: 0.0036 },
     { at: 1.0, sky: '#08060e', horizon: '#20101e', sun: '#d8d0c0', sunIntensity: 0.5, sunElevation: 1, fog: 0.0045 },
   ],
+  // Where the drums drop out, the car crashes through a haunted house, and out again on the hit that brings them back.
+  house: {
+    fence: { models: ['candelabra'], depth: 4.4, y: 0.12, scale: 1.25 },
+    trackside: { models: ['coffin'], depth: 6.2, y: 0.12, scale: 1.35 },
+    near: { models: ['ancestor-0', 'ancestor-1', 'ancestor-2'], depth: 14.9, from: 14.9, y: 4.3, scale: 1.1 },
+    mid: { models: ['armour'], depth: 11.5, from: 10, jitter: 0.6, y: 0.12, scale: 1.05 },
+    row: { models: ['ghost'], depth: 9.4, from: 8, jitter: 1.2, y: 1.6, pitchY: 0.24, scale: 0.9 },
+    far: { models: ['chandelier'], depth: 9, from: 8, jitter: 0.8, y: 17.5, scale: 1.15 },
+  },
   storm: { rain: '#8a0a14', lightning: 0.8, pulse: '#a01020' },
   // Moody first: one hue drenching the night (a green churchyard, a bruised sky), then the classics.
   palettes: ['graveyard', 'pumpkin', 'bruise', 'blood', 'witchlight', 'ember-dusk', 'toxic', 'cold-moon', 'swamp', 'moonlight'],

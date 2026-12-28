@@ -8,6 +8,7 @@ import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, merge, windowsOnFace,
 import { canopy, cypress, hedgeBox, leafSkin } from './foliage';
 import { SPOOKY_MODELS } from './models-spooky';
 import { FAIR_MODELS } from './models-fair';
+import { HOUSE_MODELS } from './models-house';
 import { HARBOUR_MODELS } from './models-harbour';
 import { PAPER_MODELS } from './models-paper';
 
@@ -59,6 +60,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
   ...SPOOKY_MODELS,
   ...FAIR_MODELS,
+  ...HOUSE_MODELS,
   ...HARBOUR_MODELS,
   ...PAPER_MODELS,
   // --- trackside -----------------------------------------------------------------

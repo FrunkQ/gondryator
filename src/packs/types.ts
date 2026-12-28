@@ -181,6 +181,9 @@ export interface RigSpec {
   coaster?: { low: number; high: number; bump?: number };
 }
 
+/** What a layer's notes become for the length of a break. `from`: never nearer than this, m (default 13.5). */
+export interface CrossingLayer { models: string[]; depth: number; from?: number; jitter?: number; scale?: number; y?: number; pitchDepth?: number; pitchY?: number; tints?: string[] }
+
 export interface Pack {
   id: string;
   name: string;
@@ -236,7 +239,9 @@ export interface Pack {
    * brings the drums back. `layers`: what each layer's notes are on the water, and how far out;
    * `pitchDepth` puts higher notes further away (m per semitone), `pitchY` higher up.
    */
-  crossing?: { theme: ThemeName; layers: Record<string, { models: string[]; depth: number; jitter?: number; scale?: number; y?: number; pitchDepth?: number; pitchY?: number; tints?: string[] }> };
+  crossing?: { theme: ThemeName; layers: Record<string, CrossingLayer> };
+  /** The haunted house (render/house.ts) a cart ride crashes through in the song's breaks: what each layer's notes are in there. */
+  house?: Record<string, CrossingLayer>;
   /** perform mode: the cast. Mapping rules send events to a troupe by its id (as `layer`). */
   troupes?: TroupeSpec[];
   /** perform mode: text and colours for the stage screen. */

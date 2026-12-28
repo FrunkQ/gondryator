@@ -12,6 +12,7 @@ import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
 import type { Crossing, Lamp } from './crossing';
+import type { House } from './house';
 import { standing } from './harbour';
 import { U } from './shaders';
 
@@ -112,6 +113,7 @@ export class Spawner {
     if (pack.contour) for (const ms of Object.values(pack.contour.models)) ms.forEach(m => models.add(m));
     for (const R of pack.ridges ?? []) for (const ms of Object.values(R.models)) ms.forEach(m => models.add(m));
     for (const c of Object.values(pack.crossing?.layers ?? {})) c.models.forEach(m => models.add(m));
+    for (const c of Object.values(pack.house ?? {})) c.models.forEach(m => models.add(m));
     this.pools.warm([...models]);
   }
 
@@ -161,6 +163,18 @@ export class Spawner {
       }
       this.themeCache.length = 0;
     };
+  }
+  /** The haunted house the line runs through in the song's breaks (render/house.ts). */
+  private house: House | null = null;
+  setHouse(h: House | null) {
+    this.house = h;
+    h?.onChange.push(() => {
+      if (this.house !== h) return;
+      for (const items of this.ambientCells.values()) for (let i = items.length - 1; i >= 0; i--) {
+        const o = items[i].obj;
+        if (h.holds(o.x, -o.z, 3)) { this.pools.release(o); items.splice(i, 1); }
+      }
+    });
   }
   /** Lamps on the water, nearest first: it mirrors them. */
   lamps(camX: number): Lamp[] {
@@ -486,7 +500,7 @@ export class Spawner {
     if (tier === 3 && !keep(hash32(Math.round(e.t * 1000), 17))) return;
     if (tier === 2 && QUALITY.density < 0.6 && !keep(hash32(Math.round(e.t * 1000), 29) + 500)) return;
     const L = ls.layer;
-    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : undefined;
+    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : this.house?.layerFor(L.id, e.t);
     const theme = this.themeAt(e.t);
     let models = L.models[theme] ?? Object.values(L.models)[0];
     // Same musical content -> same object: hash pitch, kind and position in the bar.
@@ -520,7 +534,7 @@ export class Spawner {
     if (!o) return;
     const jitter = L.depthJitter ? ((hash32(h, 7) % 1000) / 1000 - 0.5) * 2 * L.depthJitter : 0;
     const semis = e.pitch !== null ? THREE.MathUtils.clamp(e.pitch - (L.pitchCenter ?? 60), -14, 18) : 0;
-    const depth = over && over.depth < 8 ? over.depth : over ? Math.max(13.5, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
+    const depth = over && over.depth < 8 ? over.depth : over ? Math.max(over.from ?? 13.5, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
     // Tier 1 follows the viewer's gaze, tier 2 half way, tier 3 the resting view.
     let yaw = THREE.MathUtils.degToRad(this.rig.spec.startYaw ?? 0);
     if (this.gazeSpawning) {
@@ -643,7 +657,7 @@ export class Spawner {
           o.z = -(a.depthMin + rnd() * (a.depthMax - a.depthMin));
           const [s0, s1] = a.scale ?? [1, 1];
           const sc = s0 + rnd() * (s1 - s0);
-          if (this.crossing?.wet(o.x, -o.z, 5)) { this.pools.release(o); continue; }
+          if (this.crossing?.wet(o.x, -o.z, 5) || this.house?.holds(o.x, -o.z, 3)) { this.pools.release(o); continue; }
           if (this.crossing) o.y = standing(this.crossing.list, this.crossing.slope, o.x, -o.z);
           o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = rnd() * 6.28; o.grow = 1;
           tmpC.setHSL(0.18 + rnd() * 0.08, 0.15, 0.85 + rnd() * 0.15);

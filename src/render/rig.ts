@@ -193,6 +193,12 @@ export class LateralRail implements CameraRig {
    * the track ahead never changes under the cart.
    */
   heightAt(s: number): number {
+    const h = this.trackHeight(s);
+    return this.level ? this.level(s, h) : h;
+  }
+  /** Something the track has to go through or under (render/house.ts) may set its height there. */
+  level: ((s: number, h: number) => number) | null = null;
+  private trackHeight(s: number): number {
     const c = this.spec.coaster;
     if (!c) return 0;
     const sc = this.score;

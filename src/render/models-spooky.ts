@@ -6,6 +6,7 @@
 
 import * as THREE from 'three/webgpu';
 import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, rockBlob, colorize, merge, tmpM, tmpQ, tmpE, type Part } from './model-kit';
+import { FIRES, type Fire } from './fires';
 
 // --- palette -----------------------------------------------------------------------------------
 const CHAR = 0x1c1816;      // charcoal
@@ -57,11 +58,12 @@ function spike(a: THREE.Vector3, dir: THREE.Vector3, r: number, len: number, col
   return colorize(orient(g, a, dir), color, 0.7);
 }
 
-/** A licking flame standing at (x, y, z): red-orange outside, a yellow heart poking out of the top. */
-function flame(x: number, y: number, z: number, r: number, h: number, lean = 0, seg = 6): Part[] {
-  const outer = new THREE.ConeGeometry(r, h, seg, 1).translate(0, h / 2, 0).rotateZ(lean).translate(x, y, z);
-  const inner = new THREE.ConeGeometry(r * 0.55, h * 1.12, seg, 1).translate(0, h * 0.56, 0).rotateZ(lean * 1.2).translate(x, y, z + r * 0.25);
-  return [T1(SURF.glow, colorize(outer, FIRE_O, 0.55)), T1(SURF.glow, colorize(inner, FIRE_Y, 0.8))];
+/** The flames of the model being built. */
+let lit: Fire[] = [];
+/** A licking flame standing at (x, y, z): it is drawn by render/fires.ts, wherever the model goes. */
+function flame(x: number, y: number, z: number, r: number, h: number): Part[] {
+  lit.push({ x, y, z, r: r * 1.5, h: h * 1.5 });
+  return [];
 }
 
 /** A little skull: cranium, cheeks, jaw, dark sockets and nose on +z. */
@@ -140,7 +142,7 @@ function branchOut(parts: Part[], a: THREE.Vector3, dir: THREE.Vector3, len: num
 }
 
 // --- models ------------------------------------------------------------------------------------
-export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
+const MODELS: Record<string, () => THREE.BufferGeometry> = {
   // --- fence (hi-hats, 4.6 m) -----------------------------------------------------------------
   // A big spider, red eyes towards the window, knees up.
   'spider': () => merge(spiderParts(1)),
@@ -161,8 +163,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
       // Drips down the front.
       parts.push(T1(SURF.paint, sphere(r * 0.35, x + r * 0.4, h * 0.75, z + r * 0.85, 0xeee4cc, 1, 2.2, 1, 5)));
       parts.push(T1(SURF.metal, cyl(0.008, 0.008, 0.05, x, h + 0.02, z, 0x111111, 3)));
-      parts.push(T1(SURF.glow, sphere(0.035, x, h + 0.08, z, FIRE_Y, 1, 2.2, 1, 6)));
-      parts.push(T1(SURF.glow, sphere(0.05, x, h + 0.06, z, FIRE_O, 1, 1.4, 1, 6)));
+      parts.push(...flame(x, h + 0.02, z, 0.05, 0.2));
     });
     return merge(parts);
   },
@@ -182,7 +183,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
       parts.push(T1(SURF.metal, spike(V(c * 0.48, 4.1, s * 0.48), V(c * 0.2, 1, s * 0.2), 0.03, 0.12, IRON, 3)));
     }
     parts.push(T1(SURF.glow, rockBlob(0.3, 5, EMBER, 0, 3.6, 0, [1.2, 0.5, 1.2])));
-    parts.push(...flame(0, 3.6, 0, 0.32, 0.9), ...flame(0.15, 3.6, 0.1, 0.18, 0.6, -0.3), ...flame(-0.15, 3.6, -0.05, 0.2, 0.7, 0.3));
+    parts.push(...flame(0, 3.6, 0, 0.32, 0.9), ...flame(0.15, 3.6, 0.1, 0.18, 0.6), ...flame(-0.15, 3.6, -0.05, 0.2, 0.7));
     return merge(parts);
   },
 
@@ -277,7 +278,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
     // Embers and flames.
     parts.push(T1(SURF.glow, rockBlob(0.9, 3, EMBER, -1.2, 0, 0.2, [1.4, 0.35, 1.0])));
     parts.push(T1(SURF.glow, rockBlob(0.6, 4, 0xd8300c, 1.3, 0, 0.8, [1.3, 0.35, 1.0])));
-    parts.push(...flame(-1.4, 0.1, 0.3, 0.45, 1.6), ...flame(-0.7, 0.1, 0.5, 0.3, 1.0, -0.2), ...flame(1.3, 0.1, 0.9, 0.3, 1.1, 0.15));
+    parts.push(...flame(-1.4, 0.1, 0.3, 0.45, 1.6), ...flame(-0.7, 0.1, 0.5, 0.3, 1.0), ...flame(1.3, 0.1, 0.9, 0.3, 1.1));
     parts.push(T1(SURF.glow, sphere(0.12, 2.4, 0.5, -1.0, FIRE_O, 1, 1, 1, 5)));
     return merge(parts);
   },
@@ -285,7 +286,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
   // A giant cracked egg someone lives in: glow inside the crack, a ladder, a tiny flag.
   'egg-hut': () => {
     const parts: Part[] = [
-      T1(SURF.plaster, lathe([[0, 0], [1.2, 0.15], [1.75, 0.8], [1.95, 1.8], [1.85, 2.8], [1.5, 3.8], [0.9, 4.6], [0, 5]], 0xe2dac4, 14)),
+      T1(SURF.plaster, lathe(Array.from({ length: 25 }, (_, i): [number, number] => { const a = i / 24 * Math.PI, y = 2.5 - 2.5 * Math.cos(a); return [Math.max(0.001, 1.97 * Math.sin(a) * (1.06 - 0.052 * y)), y]; }), 0xe2dac4, 40)),
     ];
     const rim = extrudeShape(crackShape(0.85), 0.45).translate(0, 2.0, 1.55);
     parts.push(T1(SURF.rock, colorize(rim, 0x1a1210, 1)));
@@ -399,7 +400,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
     parts.push(T1(SURF.glow, rockBlob(0.55, 9, EMBER, 0, 0.05, 0, [1.3, 0.4, 1.3])));
     parts.push(T1(SURF.rock, box(0.9, 0.12, 0.12, 0.1, 0.2, 0.3, CHAR, [0, 0.5, 0.2])));
     parts.push(T1(SURF.rock, box(0.8, 0.12, 0.12, -0.1, 0.22, -0.2, CHAR, [0, -0.7, -0.15])));
-    parts.push(...flame(0, 0.1, 0, 0.4, 1.4), ...flame(0.3, 0.1, 0.2, 0.25, 0.9, -0.25), ...flame(-0.3, 0.1, 0.15, 0.25, 1.0, 0.25), ...flame(0, 0.1, -0.3, 0.22, 0.8, 0));
+    parts.push(...flame(0, 0.1, 0, 0.4, 1.4), ...flame(0.3, 0.1, 0.2, 0.25, 0.9), ...flame(-0.3, 0.1, 0.15, 0.25, 1.0), ...flame(0, 0.1, -0.3, 0.22, 0.8));
     return merge(parts);
   },
 
@@ -466,7 +467,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
     // Fire inside, seen through the windows, and licking out of the top.
     parts.push(T1(SURF.glow, box(3.2, 8, 3, tx, 4.0, 0, 0xc0300a)));
     parts.push(T1(SURF.glow, box(1.6, 3.4, 0.3, tx, 5, 1.4, FIRE_O)));
-    parts.push(...flame(tx, 9, 0, 1.2, 4.2), ...flame(tx + 1.1, 8.6, 0.4, 0.8, 3), ...flame(tx - 1.2, 9.5, -0.5, 0.7, 2.8, 0.25));
+    parts.push(...flame(tx, 9, 0, 1.2, 4.2), ...flame(tx + 1.1, 8.6, 0.4, 0.8, 3), ...flame(tx - 1.2, 9.5, -0.5, 0.7, 2.8));
     // The nave: a long low broken wall with arches, fire inside too.
     parts.push(T1(SURF.stone, box(6.5, 5.5, 0.6, 2.4, 2.75, -1.6, S2)));
     for (const [x, h] of [[0.2, 6], [2.4, 4.5], [4.6, 3.2], [5.6, 1.6]] as [number, number][]) parts.push(T1(SURF.stone, box(0.8, h, 0.6, x, h / 2, 1.6, S)));
@@ -474,7 +475,7 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
     parts.push(T1(SURF.stone, box(1.4, 1.2, 0.6, 1.3, 0.6, 1.6, S)));
     parts.push(T1(SURF.stone, box(1.4, 1.2, 0.6, 3.5, 0.6, 1.6, S)));
     parts.push(T1(SURF.glow, box(5, 2.4, 2.4, 2.6, 1.2, 0, 0xa82808)));
-    parts.push(...flame(1.3, 2, 0.4, 0.6, 2.4), ...flame(3.6, 1.2, 0.2, 0.7, 2.6, -0.2));
+    parts.push(...flame(1.3, 2, 0.4, 0.6, 2.4), ...flame(3.6, 1.2, 0.2, 0.7, 2.6));
     parts.push(T1(SURF.stone, rockBlob(0.8, 4, S2, 6.4, 0.3, 1.0, [1.4, 0.5, 1])));
     return merge(parts).translate(-1, 0, 0);
   },
@@ -535,18 +536,13 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
 
   // A tall column of fire: a red sheath, orange tongues breaking out, a white-hot base.
   'flame-pillar': () => {
-    const parts: Part[] = [
-      T1(SURF.glow, lathe([[0, 0], [1.6, 0.4], [1.75, 2.5], [1.3, 5.5], [1.35, 7.5], [0.8, 10.2], [0.3, 11.5], [0, 12]], FIRE_R, 9)),
-    ];
-    const rnd = rng(31);
-    for (let i = 0; i < 9; i++) {
-      const y = 0.5 + i * 1.15, az = i * 2.4, r = 1.5 - i * 0.1;
-      const h = 1.6 + rnd() * 1.4;
-      const g = new THREE.ConeGeometry(0.55 - i * 0.03, h, 5, 1).translate(0, h / 2, 0).rotateZ(-0.35).rotateY(-az).translate(Math.cos(az) * r * 0.7, y, Math.sin(az) * r * 0.7);
-      parts.push(T1(SURF.glow, colorize(g, i % 3 ? FIRE_O : FIRE_Y, 0.6)));
+    const parts: Part[] = [T1(SURF.glow, rockBlob(1.1, 3, EMBER, 0, 0, 0, [1.7, 0.3, 1.5]))];
+    // What is burning: a bundle of charred stakes, taller than any tree.
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4, top = 6 + ((i * 5) % 7);
+      parts.push(T1(SURF.wood, limb(V(Math.cos(a) * 0.8, 0, Math.sin(a) * 0.8), V(Math.cos(a + 1) * 0.35, top, Math.sin(a + 1) * 0.35), 0.17, 0.05, CHAR, 5)));
     }
-    parts.push(T1(SURF.glow, sphere(1.3, 0, 0.6, 0.6, 0xffe080, 1.2, 0.6, 1, 9)));
-    parts.push(T1(SURF.glow, rockBlob(1.2, 3, EMBER, 0, 0, 0, [1.8, 0.3, 1.6])));
+    flame(0, 0.1, 0.2, 1.5, 8.6); flame(0.5, 0.1, 0.5, 0.8, 4); flame(-0.6, 0.1, 0.4, 0.7, 3.2);
     return merge(parts);
   },
 
@@ -656,3 +652,12 @@ export const SPOOKY_MODELS: Record<string, () => THREE.BufferGeometry> = {
     return merge(parts);
   },
 };
+
+/** Each builder, noting down where its flames stand. */
+export const SPOOKY_MODELS = Object.fromEntries(Object.entries(MODELS).map(([name, make]) => [name, () => {
+  lit = [];
+  const g = make();
+  if (name === 'burning-ruin') for (const f of lit) f.x -= 1; // (the whole ruin is shifted by that much)
+  if (lit.length) FIRES.set(name, lit);
+  return g;
+}])) as Record<string, () => THREE.BufferGeometry>;
