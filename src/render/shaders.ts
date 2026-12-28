@@ -122,6 +122,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const TRIP = opts.trip ?? U.trip;
   // (Both sides drawn: leaves are single triangles.)
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
+  m.userData.solidShadow = true; // (three-tuning.ts)
   // vertexColors stays off: colorNode multiplies the baked vertex colour itself so the trip layer
   // can replace it; the per-object tint goes on top.
   const id = attribute('mat', 'float');
@@ -362,6 +363,7 @@ const sway = (TRIP: any, leaf: any) => Fn(() => {
 /** The ground: the themed field texture with grass and soil detail, plus the trip paint. */
 export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0 });
+  m.userData.solidShadow = true; // (three-tuning.ts)
   const wp = positionWorld;
   const n1 = mx_noise_float(vec3(wp.x.mul(0.08), 0, wp.z.mul(0.08))).mul(0.5).add(0.5);
   const n2 = mx_noise_float(vec3(wp.x.mul(1.3), 0, wp.z.mul(1.3)));

@@ -144,6 +144,9 @@ export class Crossing {
 
   update(s: number, trainX: number) {
     const sc = this.score;
+    // The clock has jumped: a seek, or the train pulling away (it runs at the station too, and what was planned after a
+    // long wait there had left out all that seemed too near by then). Nothing in sight is worth keeping: plan again.
+    if (Math.abs(s - this.lastS) > 2) this.seen = '';
     if (sc) {
       const now = `${sc.track.hash} ${sc.frontierSec} ${sc.final} ${sc.sections.length} ${sc.events.length}`;
       if (now !== this.seen) {

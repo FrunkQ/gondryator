@@ -983,7 +983,7 @@ class App {
       // The sound pass gets a few seconds' grace to read the intro too (it loads a model first).
       const snd = this.sounds;
       const heard = !snd || snd.state === 'skipped' || snd.state === 'done' || (score.soundsFrontier ?? 0) >= need || this.p > this.titleCross + 5;
-      let ready = ahead >= need && (params.has('quick') || (this.p >= this.titleCross + 1.2 && warm && heard));
+      let ready = ahead >= need && this.world.opened && (params.has('quick') || (this.p >= this.titleCross + 1.2 && warm && heard));
       // Deep listen at the station: once everything else is ready, the train waits for it to read
       // the whole song with the GPU to itself (so the ride's frames never share it), saying how
       // far it has got and how long is left; DEPART_OFFER seconds in, "Depart early" lets the rider
@@ -1107,7 +1107,10 @@ class App {
       this.checkBlack(s);
       // The page opens on a plain picture of the board (index.html); lift it once the 3D station has
       // drawn a few frames with its shaders built (or after two seconds, whichever comes first).
-      if (this.boot && ++this.drawn > 3 && (this.world.warmPending === 0 || this.drawn > 120 || this.p > 2)) {
+      if (this.boot && !this.world.opened) {
+        const say = this.boot.querySelector('.strip span');
+        if (say && this.world.openLeft) say.textContent = `Building the view · ${this.world.openLeft} to go`;
+      } else if (this.boot && ++this.drawn > 3 && (this.world.warmPending === 0 || this.drawn > 120 || this.p > 2)) {
         const b = this.boot; this.boot = null;
         b.classList.add('gone'); setTimeout(() => b.remove(), 900);
       }
