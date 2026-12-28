@@ -10,8 +10,8 @@
 //   melody          a bright line engraved on the left wall, as high as the note, dim ahead and lit as it is played
 //   bass            the same on the right wall, broad and amber
 //   sections        a new pressing: black, blue, oxblood, smoke in the breakdown, gold for the last chorus
-//   next door       a record turns once in 1.8 s, so the groove to the right IS the song 1.8 s from now, and the one
-//                   to the left 1.8 s ago. Nothing is faked: it is the same shape, read at another time.
+//   next door       a record turns once in 1.8 s, so the groove to the left IS the song 1.8 s from now, and the one
+//                   to the right 1.8 s ago. Nothing is faked: it is the same shape, read at another time.
 //
 // "Now" is the needle. Nothing in the scene travels: the rider sits at the origin, and a rolling strip of the song
 // (a small texture) slides through a fixed mesh, so the drawing costs the same however busy the music is.
@@ -27,6 +27,7 @@ import type { CardInfo, ShowDriver } from './driver';
 import type { GazeSource } from './spawner';
 import { QUALITY, fewer } from './quality';
 import { U } from './shaders';
+import { Rooms, LAMP } from './rooms';
 
 /** Metres of groove a second. */
 const V = 24;
@@ -37,8 +38,8 @@ const TURN = 1.8, PITCH = 30;
 /** The strip: columns a second, and how many. */
 const HZ = 48, COLS = 2048, SPAN = COLS / HZ;
 const BEHIND = 15, AHEAD = 26.5;
-/** The groove is a spiral: metres to the right per metre ahead, squared. The label's middle is at the radius that makes. */
-const BEND = 0.0011, RADIUS = 1 / (2 * BEND);
+/** The groove is a spiral: metres to the left per metre ahead, squared (a record turns clockwise, so its label is on your left). The label's middle is at the radius that makes. */
+const BEND = -0.0011, RADIUS = 1 / (2 * -BEND);
 const RUN_IN = 4;
 
 const smooth = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
@@ -71,7 +72,9 @@ export class Groove implements ShowDriver {
   private tex: THREE.DataTexture;
   /** Columns [from, to) are the song; everything else is blank vinyl. */
   private from = 0; private to = 0;
-  private G = { now: uniform(0), cam: uniform(new THREE.Vector3()), kick: uniform(0), lamp: uniform(1), cat: uniform(0), play: uniform(0), boom: uniform(0) };
+  private G = { now: uniform(0), cam: uniform(new THREE.Vector3()), kick: uniform(0), play: uniform(0) };
+  /** Where the record player stands (render/rooms.ts): it changes with the song. */
+  private rooms: Rooms;
   /** What moves with the record (everything but the room). */
   private world = new THREE.Group();
   private shell = new THREE.Group();
@@ -95,7 +98,8 @@ export class Groove implements ShowDriver {
     this.tex = new THREE.DataTexture(this.data, COLS, 4, THREE.RGBAFormat, THREE.HalfFloatType);
     this.tex.wrapS = THREE.RepeatWrapping; this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter;
     this.blank(0, COLS);
-    this.group.add(this.room(), this.world);
+    this.rooms = new Rooms(_pack, score, camera);
+    this.group.add(this.rooms.group, this.world);
     this.vinyl = this.record();
     this.world.add(this.vinyl, this.middle());
     this.headshell();
@@ -110,10 +114,12 @@ export class Groove implements ShowDriver {
   }
 
   /** The next song on the same record player (so nothing is built twice). */
-  setScore(score: Score) { this.score = score; this.reset(-RUN_IN); return this; }
+  setScore(score: Score) { this.score = score; this.rooms.setScore(score); this.reset(-RUN_IN); return this; }
 
   themeAt() { return 'vinyl'; }
   refreshLeads() { /* everything is read straight off the song */ }
+  /** Built ahead, though nobody can see it yet. */
+  get hidden() { return this.rooms.hidden; }
   horizon() { return Math.max(0, this.last) + 14; }
   resync(from: number) { this.notesN = -1; this.to = Math.min(this.to, Math.floor(from * HZ)); }
   reset(s: number) { this.last = s; this.from = this.to = 0; this.notesN = -1; this.hitAt = -1; this.blank(0, COLS); this.chipT.array.fill(-99); this.chipT.needsUpdate = true; }
@@ -242,7 +248,7 @@ export class Groove implements ShowDriver {
     const up = sqrt(wall.mul(wall).add(0.012)).sub(0.11).div(0.896); // (a rounded bottom)
     const wig = select(q.lessThan(0), B.x, B.y).mul(smoothstep(0, 0.5, wall)).mul(land.oneMinus());
     const w = A.y.add(wig);
-    const x = s.mul(mix(w.mul(wall), float(PITCH / 2), land)).add(A.x.mul(land.oneMinus())).add(k.mul(PITCH));
+    const x = s.mul(mix(w.mul(wall), float(PITCH / 2), land)).add(A.x.mul(land.oneMinus())).sub(k.mul(PITCH));
     const lip = exp(pow(a.sub(0.74).div(0.06), 2).negate()).mul(0.28).mul(min(A.z.div(3), 1));
     const y = A.z.mul(up.sub(1)).mul(select(a.greaterThan(0.7), 0, 1)).add(lip).add(A.w.mul(0.75).mul(wall.oneMinus()).mul(min(A.z.div(2), 1)));
     return vec3(x.add(dist.add(NEEDLE).mul(abs(dist.add(NEEDLE))).mul(BEND)), y, dist.add(NEEDLE).negate());
@@ -280,13 +286,13 @@ export class Groove implements ShowDriver {
       n.assign(normalize(n.add(across1.mul(scr))));
       const wp = p0.sub(G.cam), v = normalize(wp), r = reflect(v, n), metal = P.w;
       const F = pow(max(dot(v, n).negate(), 0).oneMinus(), 4).mul(0.75).add(0.06);
-      const env = this.roomLight(r, 0.35);
-      const L = normalize(vec3(0.34, 0.3, -0.89)), H = normalize(L.sub(v)), th = dot(T, H);
+      const env = this.rooms.light(r, 0.35);
+      const L = vec3(LAMP.x, LAMP.y, LAMP.z), H = normalize(L.sub(v)), th = dot(T, H);
       const sheen = pow(max(th.mul(th).oneMinus(), 0), 90).mul(max(dot(n, L).add(0.25), 0));
       // A record is a diffraction grating: colours fan out across the grooves with the angle.
       const g1 = dot(across1, H).mul(5.5), rainbow = cos(vec3(0, 0.33, 0.67).add(g1).mul(6.283)).mul(0.5).add(0.5);
       const diff = max(dot(n, L), 0).mul(0.55).add(max(n.y, 0).mul(0.12)).add(0.05);
-      const lamp = vec3(1.0, 0.72, 0.42);
+      const lamp = this.rooms.key;
       const c = P.xyz.mul(diff).mul(lamp).mul(1.7).add(env.mul(mix(vec3(F), P.xyz.mul(1.1), metal)))
         .add(lamp.mul(sheen).mul(mix(vec3(0.22), P.xyz, metal))).add(rainbow.mul(sheen).mul(C.w.mul(0.5).add(0.12)).mul(metal.mul(0.7).oneMinus())).toVar();
       // How the engraving is lit: dim ahead, bright as the needle reads it, then glowing out behind.
@@ -304,72 +310,14 @@ export class Groove implements ShowDriver {
       // The needle's own glow on the vinyl round it.
       const tip = p0.sub(vec3(A.x, A.z.negate(), -NEEDLE));
       c.addAssign(vec3(0.55, 0.8, 1.0).mul(exp(dot(tip, tip).mul(-0.09))).mul(G.kick.mul(0.9).add(0.25)).mul(G.play));
-      return mix(this.roomLight(normalize(vec3(v.x, 0.02, v.z)), 1).mul(0.5), c, exp(max(length(wp).sub(60), 0).mul(-0.0065)));
+      return mix(this.rooms.light(normalize(vec3(v.x, 0.02, v.z)), 1).mul(0.5), c, exp(max(length(wp).sub(60), 0).mul(-0.0065)));
     })();
     const mesh = new THREE.Mesh(g, m);
     mesh.frustumCulled = false;
     return mesh;
   }
 
-  // ------------------------------------------------------------------ the room
-  /** The listening room, seen in a direction: a lamp low ahead, a window on the left, warm dark everywhere else. */
-  private roomLight(dir: any, soft: any) {
-    const lampAt = normalize(vec3(0.34, 0.3, -0.89)), c = max(dot(dir, lampAt), 0), up = dir.y;
-    const base = mix(vec3(0.03, 0.017, 0.012), vec3(0.012, 0.012, 0.028), smoothstep(-0.1, 0.8, up));
-    const glow = vec3(1.0, 0.55, 0.24).mul(pow(c, 5).mul(0.1).add(pow(c, 40).mul(0.35)).add(smoothstep(0.985, 0.995, c).mul(soft).mul(2)));
-    const w = normalize(vec3(-0.8, 0.38, -0.55)), win = pow(max(dot(dir, w), 0), 24);
-    return base.add(glow.mul(this.G.lamp)).add(vec3(0.16, 0.28, 0.6).mul(win).mul(0.5));
-  }
-
-  private room() {
-    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
-    m.colorNode = Fn(() => {
-      const dir = normalize(positionWorld.sub(cameraPosition)).toVar(), az = atan(dir.x, dir.z.negate()).mul(57.296), el = asin(clamp(dir.y, -1, 1)).mul(57.296);
-      const c = this.roomLight(dir, 0).toVar(), px = fwidth(el).max(0.02);
-      const fill = (sd: any) => smoothstep(px, px.negate(), sd);
-      const box = (x: any, y: any, w: number, h: number, r: number) => { const p = max(vec2(abs(x).sub(w - r), abs(y).sub(h - r)), 0); return length(p).sub(r); };
-      // Wallpaper, just there.
-      const px2 = fract(vec2(az.div(9), el.div(9).add(floor(az.div(9)).mul(0.5)))).sub(0.5);
-      c.mulAssign(smoothstep(0.2, 0.16, abs(px2.x).add(abs(px2.y))).mul(0.16).add(1));
-      // The window: four panes of blue night, with a moon in one of them.
-      const wx = az.add(56), wy = el.sub(25), pane = fill(box(abs(wx).sub(6.2), abs(wy).sub(7.6), 5.4, 6.8, 0.4));
-      c.assign(mix(c, mix(vec3(0.05, 0.09, 0.22), vec3(0.12, 0.2, 0.42), smoothstep(12, -14, wy)).add(vec3(0.95, 0.93, 0.8).mul(fill(length(vec2(wx.sub(7), wy.sub(8))).sub(2.1)))), pane));
-      // The lamp: a pleated shade on a tall stand, light pooling out of the top and bottom.
-      const lx = az.sub(20.9), ly = el.sub(17.4), shade = max(abs(lx).sub(float(6.6).sub(ly.mul(0.42))), abs(ly).sub(5.2));
-      const pleat = cos(lx.div(float(6.6).sub(ly.mul(0.42))).clamp(-1, 1).asin().mul(26)).mul(0.1).add(0.95);
-      c.assign(mix(c, vec3(0.05, 0.03, 0.02), fill(max(abs(lx).sub(0.35), abs(el.sub(6)).sub(7)))));
-      c.assign(mix(c, vec3(1.0, 0.56, 0.22).mul(pleat).mul(float(1.5).sub(abs(ly.add(1.5)).mul(0.11))).mul(this.G.lamp), fill(shade)));
-      // Furniture as far hills: a sofa, a plant, and a cat along the top of the sofa. It opens an eye on the drop.
-      const dark = vec3(0.02, 0.011, 0.012), sx = az.add(8);
-      const sofa = min(min(box(sx, el.sub(1), 25, 5.6, 2.5), box(abs(sx).sub(24.5), el.sub(1.5), 4, 6.8, 2.8)), 99);
-      const cx = az.add(16), cy = el.sub(7.6), body = min(length(vec2(cx.mul(0.42), cy)).sub(2.6), min(length(vec2(cx.sub(6.6), cy.sub(0.6))).sub(1.9), min(
-        max(abs(cx.sub(5.5)).add(cy.sub(3.2).mul(0.6)).sub(0.75), cy.sub(1.5).negate()), max(abs(cx.sub(7.7)).add(cy.sub(3.2).mul(0.6)).sub(0.75), cy.sub(1.5).negate()))));
-      const breath = body.sub(sin(U.showTime.mul(1.1)).mul(0.08));
-      c.assign(mix(c, dark, fill(breath)));
-      const ey = cy.sub(0.75), eye = length(vec2(abs(cx.sub(6.7)).sub(0.72), ey.div(this.G.cat.mul(0.9).add(0.08)))).sub(0.4);
-      c.assign(mix(c, vec3(0.75, 1.0, 0.3).mul(this.G.cat.mul(1.4).add(0.05)), fill(eye).mul(smoothstep(0.02, 0.1, this.G.cat))));
-      c.assign(mix(c, dark.mul(1.4), fill(sofa)));
-      const qx = az.sub(47), leaf = min(min(length(vec2(qx.add(el.sub(8).mul(0.5)), el.sub(13).mul(0.3))).sub(1.7), length(vec2(qx.sub(el.sub(8).mul(0.6)), el.sub(12).mul(0.35))).sub(1.7)), length(vec2(qx, el.sub(16).mul(0.25))).sub(1.6));
-      c.assign(mix(c, dark, fill(min(leaf, box(qx, el.sub(2), 3, 4.5, 0.6)))));
-      // Behind you: the pair of loudspeakers this is all coming out of, their cones moving with the bass and the kick.
-      const back = select(az.greaterThan(0), az.sub(180), az.add(180)).negate(), bx = abs(back).sub(31), by = el.sub(14);
-      const wood = mix(vec3(0.075, 0.034, 0.016), vec3(0.11, 0.055, 0.026), sin(by.mul(0.9).add(sin(bx.mul(0.35).add(by.mul(0.16))).mul(3))).mul(0.5).add(0.5));
-      c.assign(mix(c, wood.mul(float(1.1).sub(abs(bx).mul(0.03))), fill(box(bx, by, 12.5, 21, 0.8)).mul(step(90, abs(az)))));
-      const cone = (y: number, r: number, push: any) => {
-        const p = vec2(bx, by.sub(y)), l = length(p), rim = fill(abs(l.sub(r)).sub(0.45)), u = l.div(r), dish = fill(l.sub(r));
-        const k = push.mul(0.14).add(1), paper = vec3(0.035, 0.034, 0.038).mul(float(0.5).add(u.mul(1.3))).mul(sin(u.mul(42).div(k)).mul(0.12).add(1)).mul(p.y.div(r).mul(-0.5).add(1.1));
-        const cap = l.sub(float(r * 0.3).mul(k)), capC = vec3(0.09, 0.085, 0.09).mul(float(1.3).sub(length(p.sub(vec2(-r * 0.09, r * 0.1))).div(r * 0.36))).add(vec3(1.0, 0.5, 0.2).mul(push).mul(0.1));
-        c.assign(mix(c, paper, dish.mul(step(90, abs(az))))); c.assign(mix(c, capC.max(0.01), fill(cap).mul(step(90, abs(az))))); c.assign(mix(c, vec3(0.2, 0.19, 0.19), rim.mul(step(90, abs(az)))));
-      };
-      cone(-8.5, 9.6, this.G.boom); cone(7.5, 4.6, this.G.kick.mul(0.8)); cone(15.5, 2.3, U.hat);
-      return c;
-    })();
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), m);
-    dome.renderOrder = -10; dome.frustumCulled = false;
-    return dome;
-  }
-
-  /** The paper label in the middle of the record, far to the right, and the spindle standing on it like a lighthouse. */
+  /** The paper label in the middle of the record, far to the left, and the spindle standing on it like a lighthouse. */
   private middle() {
     const grp = new THREE.Group(), m = new THREE.MeshBasicNodeMaterial({ fog: false }), p = uv().sub(0.5).mul(2);
     const r = length(p), ring = smoothstep(0.012, 0, abs(r.sub(0.93))).add(smoothstep(0.012, 0, abs(r.sub(0.36))));
@@ -379,7 +327,7 @@ export class Groove implements ShowDriver {
     const pin = new THREE.Mesh(new THREE.CapsuleGeometry(9, 34, 8, 24), this.stuff([0.75, 0.76, 0.8], 1));
     pin.position.y = 20;
     grp.add(disc, pin);
-    grp.position.set(RADIUS, 0, 0);
+    grp.position.set(-RADIUS, 0, 0);
     return grp;
   }
 
@@ -387,8 +335,8 @@ export class Groove implements ShowDriver {
   /** A solid thing under the lamp; `metal` 0..1 is how much of the room it mirrors. */
   private stuff(c: number[], metal: number, glow = 0) {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false }), col = vec3(...c), n = normalize(normalWorld), v = normalize(positionWorld.sub(cameraPosition));
-    const d = max(dot(n, normalize(vec3(0.34, 0.3, -0.89))), 0).mul(0.8).add(max(n.y, 0).mul(0.25)).add(0.06), r = reflect(v, n), F = pow(max(dot(v, n).negate(), 0).oneMinus(), 4);
-    m.colorNode = col.mul(vec3(1.0, 0.78, 0.55)).mul(d).mul(1 - metal * 0.6).add(this.roomLight(r, 0.6).mul(mix(vec3(F.mul(0.5).add(0.05)), col.mul(1.6), metal))).add(col.mul(glow));
+    const d = max(dot(n, vec3(LAMP.x, LAMP.y, LAMP.z)), 0).mul(0.8).add(max(n.y, 0).mul(0.25)).add(0.06), r = reflect(v, n), F = pow(max(dot(v, n).negate(), 0).oneMinus(), 4);
+    m.colorNode = col.mul(this.rooms.key).mul(d).mul(1 - metal * 0.6).add(this.rooms.light(r, 0.6).mul(mix(vec3(F.mul(0.5).add(0.05)), col.mul(1.6), metal))).add(col.mul(glow));
     return m;
   }
 
@@ -408,14 +356,15 @@ export class Groove implements ShowDriver {
       const x = (i - 1.5) * 0.36, w = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(x, -0.25, -0.3), new THREE.Vector3(x * 1.3, 0.2, 0.7), new THREE.Vector3(x * 1.5, 0.75, 1.9), new THREE.Vector3(x * 0.6, 0.35, 3.4)]), 24, 0.05, 6), this.stuff(c, 0.05));
       this.shell.add(w);
     });
-    // The arm itself runs back over your head into the dark, like the girder of a bridge.
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 260, 48).rotateX(Math.PI / 2), steel);
-    arm.position.set(0, 0.1, 134.4);
+    // The record is pulled away from the arm's pivot, so the arm runs out ahead of you, rising off to the right like the girder of a bridge.
+    // (The shell is built facing away from you and turned about.)
+    const line = new THREE.CatmullRomCurve3([[0, 0.1, 4.4], [-0.6, 0.5, 9], [-5, 3.2, 26], [-26, 12, 78], [-66, 22, 150], [-112, 30, 232]].map(p => new THREE.Vector3(...p)));
+    const arm = new THREE.Mesh(new THREE.TubeGeometry(line, 160, 0.62, 28), steel);
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.9, 20).rotateX(Math.PI / 2), this.stuff([0.12, 0.12, 0.14], 0.7));
     collar.position.set(0, 0.1, 4.6);
-    // It turns on a pillar as big as a gasworks, off behind you, with a chrome weight on the end.
+    // It turns on a pillar as big as a gasworks, off beyond the edge of the record, with a chrome weight on the end.
     const pivot = new THREE.Mesh(new THREE.CylinderGeometry(9, 11, 60, 48), this.stuff([0.4, 0.41, 0.45], 0.85)), weight = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.4, 9, 40).rotateX(Math.PI / 2), steel);
-    pivot.position.set(0, -31, 236); weight.position.set(0, 0.1, 218);
+    pivot.position.set(-116, 2, 240); weight.position.set(-124, 32, 256); weight.rotation.y = -0.46;
     this.shell.add(arm, collar, pivot, weight);
     // The cantilever and the diamond, at the tip: y = 0 is where it touches.
     const dia = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 4).rotateX(Math.PI), this.stuff([0.55, 0.85, 1.0], 0.9, 1.4));
@@ -441,7 +390,7 @@ export class Groove implements ShowDriver {
     const press = varying(this.at(F.w, 3), 'cP');
     m.colorNode = Fn(() => {
       const n = normalize(cross(positionWorld.dFdx(), positionWorld.dFdy())), v = normalize(positionWorld.sub(cameraPosition));
-      return press.xyz.mul(1.5).add(this.roomLight(reflect(v, n), 1).mul(1.6)).add(0.02).add(vec3(1.0, 0.7, 0.4).mul(pow(abs(dot(n, normalize(vec3(0.34, 0.3, 0.89)))), 8)).mul(0.9));
+      return press.xyz.mul(1.5).add(this.rooms.light(reflect(v, n), 1).mul(1.6)).add(0.02).add(this.rooms.key.mul(pow(abs(dot(n, normalize(vec3(0.34, 0.3, 0.89)))), 8)).mul(0.9));
     })();
     const mesh = new THREE.InstancedMesh(g, m, N), I = new THREE.Matrix4();
     for (let i = 0; i < N; i++) mesh.setMatrixAt(i, I);
@@ -579,22 +528,25 @@ export class Groove implements ShowDriver {
     G.cam.value.set(this.camX, this.camY + this.bump, 0);
     // The stylus: the diamond in the groove, the shell riding over it on its spring.
     const lift = (1 - down) * 7 + away * 9, tx = nx + NEEDLE * NEEDLE * BEND, ty = -here.d + kick * 0.75 * Math.min(1, here.d / 2) + lift;
-    this.tip.position.set(tx, ty, -NEEDLE);
+    // While we wait, the arm is parked off to the right; it swings across as the needle comes down.
+    const park = (1 - down + away) * 30;
+    this.tip.position.set(tx + park, ty, -NEEDLE);
     const sy = -here.d + 2.5 + lift + this.bump * 0.8;
-    this.shell.position.set(lerp(this.camX, nx, 0.5), sy, -NEEDLE + 7.6);
-    this.shell.rotation.set(0, (this.shell.position.x - tx) * 0.12, (nx - this.camX) * -0.05);
+    this.shell.position.set(lerp(tx, nx, 0.4) + park, sy, -NEEDLE - 5.5);
+    this.shell.rotation.set(0, Math.PI, (nx - this.camX) * 0.05);
     this.shell.visible = true;
-    const a = new THREE.Vector3(this.shell.position.x, sy - 0.55, -NEEDLE + 4.7), b = new THREE.Vector3(tx, ty + 0.55, -NEEDLE + 0.05);
+    const a = new THREE.Vector3(this.shell.position.x, sy - 0.55, -NEEDLE - 2.5), b = new THREE.Vector3(tx + park, ty + 0.55, -NEEDLE - 0.05);
     this.rod.position.lerpVectors(a, b, 0.5); this.rod.scale.z = a.distanceTo(b); this.rod.lookAt(this.world.localToWorld(a.clone()));
-    G.boom.value = running && s >= 0 ? Math.min(1, sampleEnvelope(this.score.envelopes.bass, now) * 0.9 + G.kick.value * 0.4) : 0;
-    G.kick.value = Math.max(kick, G.kick.value * Math.exp(-dt / 0.14)); G.play.value = down * (1 - away);
+    this.rooms.boom.value = running && s >= 0 ? Math.min(1, sampleEnvelope(this.score.envelopes.bass, now) * 0.9 + G.kick.value * 0.4) : 0;
+    G.kick.value = Math.max(kick, G.kick.value * Math.exp(-dt / 0.14)); G.play.value = down * (1 - away); this.rooms.kick.value = G.kick.value;
+    this.rooms.update(s, dt, _gaze, frontier, running);
     if (running && s >= 0) this.strike(now, here, nx);
     for (const z of this.sparks) { const u = now - z.userData.t; z.visible = u >= 0 && u < 0.09; (z.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - u / 0.09); }
     this.litter(now, running);
     // The cat opens an eye as each drop lands, and goes back to sleep.
     let cat = 0;
     for (const m of this.score.moments ?? []) if (m.kind === 'drop' && s > m.t - 0.1 && s < m.t + 5) cat = smooth((s - m.t + 0.1) / 0.25) * (1 - smooth((s - m.t - 3.5) / 1.4));
-    G.cat.value = cat;
+    this.rooms.cat.value = cat;
     // The record as a card: standing ahead while we wait, sinking flat as the needle drops; back at the end, with the song on it.
     const show = Math.max(1 - smooth((s + RUN_IN) / 2.2) * (running ? 1 : 0), running ? smooth((s - D - 1.2) / 2.5) : 0);
     this.shown = show;

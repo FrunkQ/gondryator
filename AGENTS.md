@@ -71,7 +71,9 @@ src/
   render/     world.ts     sky, ground, carriage, stations, render loop, shader warm-up
               spawner.ts   the scheduler: score events → models placed to enter your view on the beat
               visualiser.ts  the Minterator: a seeded sphere of plasma, flowers, waves and lightning
-              groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song), the stylus, the listening room
+              groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song) and the stylus
+              rooms.ts     the rooms the record player stands in: one to each part of the song, curling up and spinning off as the part ends, and
+                           the Minterator all round in a breakdown (`?room=lounge`, `club`, `glasshouse`, `orbit` or `nowhere` holds one)
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
               farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
               craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,

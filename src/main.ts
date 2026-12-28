@@ -635,7 +635,7 @@ class App {
     if (this.lastCard) this.driver.card?.(this.lastCard.kind, this.lastCard.info);
     this.world.invalidateGround();
     // Build every shader now rather than when each thing first appears mid-ride.
-    if (!params.has('nowarm')) this.world.warmup([...(this.driver instanceof Visualiser ? this.driver.solos : []), ...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
+    if (!params.has('nowarm')) this.world.warmup([...(this.driver instanceof Visualiser ? this.driver.solos : []), ...(this.driver instanceof Groove ? this.driver.hidden : []), ...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
   }
 
   /**

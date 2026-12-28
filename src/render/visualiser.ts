@@ -111,6 +111,8 @@ export const ELEMENTS: { name: string; group: Group }[] = [
   { name: 'camels', group: 'mix' },          // 53 a caravan of blocky 8-bit camels, stepping on every beat (for Jeff Minter)
 ];
 const NE = ELEMENTS.length;
+/** What the Needle's breakdowns are made of: a sky-filler, and a figure. */
+const ROUND = [[16, 26, 35, 44, 22, 15], [31, 29, 49, 43, 47]];
 /** Never picked at random: the glitterball (41) is kept for its own showpiece. */
 const RETIRED = [41, 1, 2, 4, 6, 8, 21, 28, 36];
 /** Elements that fill the sky. One to a scene, or they turn each other to mud. */
@@ -546,9 +548,9 @@ export class Visualiser implements ShowDriver {
    * `far`: this show runs on the far side of a train or starship (the other window), not all round
    * you: only the half of the sky on the +z side faded in by
    * `far.reveal`, with no sprites and its gaze kept on that side, so none of it can leak into the
-   * main window.
+   * main window. `far.round`: the same with no sprites, but all round you (the Needle's breakdowns).
    */
-  constructor(private pack: Pack, private score: Score, private camera: THREE.PerspectiveCamera, private far?: { reveal: { value: number } }) {
+  constructor(private pack: Pack, private score: Score, private camera: THREE.PerspectiveCamera, private far?: { reveal: { value: number }; round?: boolean }) {
     this.V.wave = new THREE.DataTexture(this.waveData, 256, 1, THREE.RGBAFormat);
     this.V.wave.magFilter = THREE.LinearFilter;
     this.V.wave.minFilter = THREE.LinearFilter;
@@ -558,7 +560,7 @@ export class Visualiser implements ShowDriver {
     this.V.notes.needsUpdate = true;
     this.V.scroll = scrollerTexture(score);
     this.dome = far
-      ? new THREE.Mesh(new THREE.SphereGeometry(400, 96, 48, 0, Math.PI), makeVisualiserMaterial(this.V, far)) // phi 0..π: the +z half
+      ? new THREE.Mesh(new THREE.SphereGeometry(400, 96, 48, 0, far.round ? Math.PI * 2 : Math.PI), makeVisualiserMaterial(this.V, far)) // phi 0..π: the +z half
       : new THREE.Mesh(new THREE.SphereGeometry(400, 128, 64), makeVisualiserMaterial(this.V));
     this.dome.frustumCulled = false;
     this.dome.renderOrder = far ? -6 : -10;
@@ -663,6 +665,8 @@ export class Visualiser implements ShowDriver {
   }
 
   private applyScene(sc: Scene) {
+    // All round the Needle's breakdowns there are no sprites and only one part to play: something that fills the sky, and a figure in front of it.
+    if (this.far?.round) sc = { ...sc, solo: null, elements: [ROUND[0][this.seed % ROUND[0].length], ROUND[1][(this.seed >> 5) % ROUND[1].length]] };
     // The complexity bloom: early in the arc a scene shows one element and shallow mirrors; by the
     // climax it shows everything it picked, folded deep.
     if (this.journey === 1) {
@@ -920,7 +924,7 @@ export class Visualiser implements ShowDriver {
     this.group.position.copy(this.pos);
     this.camera.getWorldDirection(this.dir);
     // On the far side, the gaze is always somewhere out of the other window.
-    if (this.far) this.dir.set(this.dir.x * 0.5, this.dir.y, Math.max(this.dir.z, 0.75)).normalize();
+    if (this.far && !this.far.round) this.dir.set(this.dir.x * 0.5, this.dir.y, Math.max(this.dir.z, 0.75)).normalize();
     this.V.gaze.value.copy(this.dir);
     const gazeAz = Math.atan2(this.dir.x, -this.dir.z);
     this.V.gazeAz.value = gazeAz;
@@ -1257,6 +1261,7 @@ export class Visualiser implements ShowDriver {
       if (m.t > s) break;
       if (m.kind === 'stop' && s < m.t + (m.dur ?? 0) + 0.3) { snappy = true; if (s < m.t + (m.dur ?? 0)) arc *= 0.2; }
     }
+    if (this.far?.round) { arc = Math.max(arc, 0.8); this.arcLvl = Math.max(this.arcLvl, 0.7); }
     const k = 1 - Math.exp(-dt / (snappy ? 0.08 : 1.2));
     this.arcLvl += (arc - this.arcLvl) * k;
     this.tensionLvl += (tension - this.tensionLvl) * (1 - Math.exp(-dt / 0.5));

@@ -3,7 +3,8 @@ import type { Pack } from './types';
 // The Needle: riding the stylus of a record player, down in the groove, and the groove is the song.
 // "Now" is where the diamond touches the vinyl, so you see everything coming: every kick is a ridge
 // across the line, the tune is engraved on the left wall, and the drop is a valley at the end of the
-// canyon. All of it lives in render/groove.ts; this pack only sets the view and the credits.
+// canyon. All of it lives in render/groove.ts, and the rooms it plays in, a new one for each part of the
+// song, in render/rooms.ts; this pack only sets the view and the credits.
 export const NEEDLE: Pack = {
   id: 'needle',
   name: 'The Needle',
