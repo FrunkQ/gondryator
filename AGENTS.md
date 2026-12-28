@@ -63,6 +63,7 @@ src/
               halloween.ts    the ghost train: an open fairground cart on a track that rises and falls, hell on one side, every Halloween cliché on the other
               minterator.ts   the Minterator (in honour of Jeff Minter): no vehicle, a 360° visualiser around you (/minterator)
               needle.ts       the Needle: riding a stylus down a groove made of the song (render/groove.ts)
+              sleigh.ts       the Sleigh, for Christmas: over a snowy valley behind nine reindeer (render/sleigh.ts)
               other-side.ts   the train's other window: Provence, Cosmos and four hand-made worlds, a pop-up book, a colouring
                               book, a comic and a cardboard town (`?side=crayon` holds one, `?side=made` goes through all four)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
@@ -74,6 +75,8 @@ src/
               groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song) and the stylus
               rooms.ts     the rooms the record player stands in: one to each part of the song, curling up and spinning off as the part ends, and
                            the Minterator all round in a breakdown (`?room=lounge`, `club`, `glasshouse`, `orbit` or `nowhere` holds one)
+              sleigh.ts, models-sleigh.ts  the Christmas ride: each melody note lights a cottage, each kick a pair of river lamps, each snare a fir;
+                           above the clouds in a breakdown, where the tune draws a constellation, and down to the great tree on the drop
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
               farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
               craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,

@@ -12,6 +12,7 @@ import { NIGHT } from './render/nightsky';
 import { Performer } from './render/performer';
 import { Visualiser } from './render/visualiser';
 import { Groove } from './render/groove';
+import { Sleigh } from './render/sleigh';
 import type { CardInfo, ShowDriver } from './render/driver';
 import { FxDirector, FX_LOOKS, type FxLook } from './render/fx';
 import { VR } from './ui/vr';
@@ -556,7 +557,7 @@ class App {
     const cam = this.world.camera;
     const drivers: ShowDriver[] = [this.pack.spawnMode === 'perform'
       ? new Performer(this.pack, rig, score, cam)
-      : this.pack.spawnMode === 'visualise' ? new Visualiser(this.pack, score, cam) : this.pack.spawnMode === 'groove' ? new Groove(this.pack, score, cam) : new Spawner(this.pack, rig, score, cam)];
+      : this.pack.spawnMode === 'visualise' ? new Visualiser(this.pack, score, cam) : this.pack.spawnMode === 'groove' ? new Groove(this.pack, score, cam) : this.pack.spawnMode === 'sleigh' ? new Sleigh(this.pack, score, cam) : new Spawner(this.pack, rig, score, cam)];
     const other = this.pack.rig.lookYaw && this.pack.spawnMode !== 'perform' ? this.makeOther(rig, score) : null;
     // Everything sits where it would be with the train at this song time, so shift it to the real train.
     const group = new THREE.Group();
@@ -612,6 +613,8 @@ class App {
         ? new Visualiser(this.pack, s, this.world.camera)
         : this.pack.spawnMode === 'groove'
         ? (this.driver instanceof Groove ? this.driver.setScore(s) : new Groove(this.pack, s, this.world.camera))
+        : this.pack.spawnMode === 'sleigh'
+        ? (this.driver instanceof Sleigh ? this.driver.setScore(s) : new Sleigh(this.pack, s, this.world.camera))
         : new Spawner(this.pack, this.rig, s, this.world.camera, undefined, pools);
     this.world.scene.add(this.driver.group);
     const ride = this.driver;
@@ -635,7 +638,7 @@ class App {
     if (this.lastCard) this.driver.card?.(this.lastCard.kind, this.lastCard.info);
     this.world.invalidateGround();
     // Build every shader now rather than when each thing first appears mid-ride.
-    if (!params.has('nowarm')) this.world.warmup([...(this.driver instanceof Visualiser ? this.driver.solos : []), ...(this.driver instanceof Groove ? this.driver.hidden : []), ...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
+    if (!params.has('nowarm')) this.world.warmup([...(this.driver instanceof Visualiser ? this.driver.solos : []), ...(this.driver instanceof Groove || this.driver instanceof Sleigh ? this.driver.hidden : []), ...(this.other?.hidden ?? []), ...(this.storm?.hidden ?? [])]);
   }
 
   /**
@@ -1203,7 +1206,7 @@ class App {
   private end() {
     this.phase = 'ended';
     if (this.deep) this.deep.riding = false; // (free to finish the cached copy now)
-    $('#endcard .lead').textContent = this.world.mode === 'train' ? 'Terminus.' : this.pack.spawnMode === 'groove' ? 'End of side one.' : 'Curtain.';
+    $('#endcard .lead').textContent = this.world.mode === 'train' ? 'Terminus.' : this.pack.spawnMode === 'groove' ? 'End of side one.' : this.pack.spawnMode === 'sleigh' ? 'Happy Christmas.' : 'Curtain.';
     // At the end of a train ride, invite people to hear the same song again with no train at all.
     $('#tonon').classList.toggle('hidden', this.pack.id === 'minterator');
     if (!this.playlist) { $('#endcard').classList.remove('hidden'); this.pausedMenu('ended'); }
