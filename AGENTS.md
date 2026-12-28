@@ -62,6 +62,7 @@ src/
               starship.ts     an open cockpit in space; ship-other-side.ts its far side, a space reef and a crystal canyon
               halloween.ts    the ghost train: an open fairground cart on a track that rises and falls, hell on one side, every Halloween cliché on the other
               minterator.ts   the Minterator (in honour of Jeff Minter): no vehicle, a 360° visualiser around you (/minterator)
+              needle.ts       the Needle: riding a stylus down a groove made of the song (render/groove.ts)
               other-side.ts   the train's other window: Provence and Cosmos (the disco takes over on breaks and drops)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
               views.ts        viewing profiles: out of a side window, or facing forward
@@ -69,6 +70,7 @@ src/
   render/     world.ts     sky, ground, carriage, stations, render loop, shader warm-up
               spawner.ts   the scheduler: score events → models placed to enter your view on the beat
               visualiser.ts  the Minterator: a seeded sphere of plasma, flowers, waves and lightning
+              groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song), the stylus, the listening room
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
               models.ts    every model, built from boxes, cylinders and lathes; `T(SURF.x, ...)` picks the surface
                            (helpers in model-kit.ts; the ghost train's in models-spooky.ts and models-fair.ts: a new ride can keep its own file)

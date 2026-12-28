@@ -20,5 +20,7 @@ export interface ShowDriver {
   resync?(from: number): void;
   themeAt(t: number): string;
   /** Show a title/landing/end card in the set. Return false to let the world build a station board. */
+  /** While the ride waits: what for, and how far that has got (0..1, or null). */
+  setWaiting?(text: string, progress?: number | null): void;
   card?(kind: 'landing' | 'title' | 'end', info: CardInfo): boolean;
 }

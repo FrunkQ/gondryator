@@ -10,6 +10,7 @@ import { HALLOWEEN_OTHER } from './packs/halloween';
 import { Storm } from './render/storm';
 import { Performer } from './render/performer';
 import { Visualiser } from './render/visualiser';
+import { Groove } from './render/groove';
 import type { CardInfo, ShowDriver } from './render/driver';
 import { FxDirector, FX_LOOKS, type FxLook } from './render/fx';
 import { VR } from './ui/vr';
@@ -554,7 +555,7 @@ class App {
     const cam = this.world.camera;
     const drivers: ShowDriver[] = [this.pack.spawnMode === 'perform'
       ? new Performer(this.pack, rig, score, cam)
-      : this.pack.spawnMode === 'visualise' ? new Visualiser(this.pack, score, cam) : new Spawner(this.pack, rig, score, cam)];
+      : this.pack.spawnMode === 'visualise' ? new Visualiser(this.pack, score, cam) : this.pack.spawnMode === 'groove' ? new Groove(this.pack, score, cam) : new Spawner(this.pack, rig, score, cam)];
     const other = this.pack.rig.lookYaw && this.pack.spawnMode !== 'perform' ? this.makeOther(rig, score) : null;
     // Everything sits where it would be with the train at this song time, so shift it to the real train.
     const group = new THREE.Group();
@@ -568,7 +569,7 @@ class App {
     return {
       scene: this.world.scene, camera: cam, from: SYNTH_DROP - 2,
       step: (s, dt) => {
-        if (this.pack.spawnMode !== 'visualise') { rig.pose(s, at, turn); group.position.copy(this.world.train.position).sub(at); }
+        if (!this.world.void) { rig.pose(s, at, turn); group.position.copy(this.world.train.position).sub(at); }
         for (const d of drivers) d.update(s, dt, gaze, Infinity, true);
         other?.update(s, dt, this.look, Infinity, true, rig.travel(s));
       },
@@ -608,6 +609,8 @@ class App {
       ? new Performer(this.pack, this.rig, s, this.world.camera)
       : this.pack.spawnMode === 'visualise'
         ? new Visualiser(this.pack, s, this.world.camera)
+        : this.pack.spawnMode === 'groove'
+        ? (this.driver instanceof Groove ? this.driver.setScore(s) : new Groove(this.pack, s, this.world.camera))
         : new Spawner(this.pack, this.rig, s, this.world.camera, undefined, pools);
     this.world.scene.add(this.driver.group);
     const ride = this.driver;
@@ -960,7 +963,7 @@ class App {
     const score = this.score;
     if (this.phase === 'landing' && this.dynoSign) {
       this.world.setDeparture(this.dynoSign.text, this.dynoSign.p);
-      if (this.driver instanceof Visualiser) this.driver.setWaiting(this.dynoSign.text, this.dynoSign.p);
+      this.driver?.setWaiting?.(this.dynoSign.text, this.dynoSign.p);
     }
     if (this.phase === 'title' && score) {
       const ahead = score.final ? Infinity : score.frontierSec;
@@ -998,7 +1001,7 @@ class App {
       // While the line ahead is being read, the strip fills as a progress bar.
       const bar = deepBar ?? (ready || ahead >= need ? null : Math.min(1, ahead / need));
       this.world.setDeparture(dep, bar);
-      if (this.driver instanceof Visualiser) this.driver.setWaiting(dep, bar);
+      this.driver?.setWaiting?.(dep, bar);
       if (ready) this.go();
     }
     if (this.phase === 'run' || this.phase === 'ended') {
@@ -1195,7 +1198,7 @@ class App {
   private end() {
     this.phase = 'ended';
     if (this.deep) this.deep.riding = false; // (free to finish the cached copy now)
-    $('#endcard .lead').textContent = this.world.mode === 'train' ? 'Terminus.' : 'Curtain.';
+    $('#endcard .lead').textContent = this.world.mode === 'train' ? 'Terminus.' : this.pack.spawnMode === 'groove' ? 'End of side one.' : 'Curtain.';
     // At the end of a train ride, invite people to hear the same song again with no train at all.
     $('#tonon').classList.toggle('hidden', this.pack.id === 'minterator');
     if (!this.playlist) { $('#endcard').classList.remove('hidden'); this.pausedMenu('ended'); }

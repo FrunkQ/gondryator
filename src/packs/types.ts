@@ -190,8 +190,8 @@ export interface Pack {
   inspiration?: { title: string; url: string; label?: string };
   viewpoint: 'fixed-window' | 'wraparound' | 'cockpit';
   rig: RigSpec;
-  /** pass-by: scenery scheduled past a window; perform: a cast on a stage; visualise: a 360° abstract world (render/visualiser.ts). */
-  spawnMode: 'pass-by' | 'replicate' | 'perform' | 'loop-layer' | 'visualise';
+  /** pass-by: scenery scheduled past a window; perform: a cast on a stage; visualise: a 360° abstract world (render/visualiser.ts); groove: a ride down a record (render/groove.ts). */
+  spawnMode: 'pass-by' | 'replicate' | 'perform' | 'loop-layer' | 'visualise' | 'groove';
   layers: PackLayer[];
   mapping: MappingRule[];
   ambient: AmbientLayer[];
