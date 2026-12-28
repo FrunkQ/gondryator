@@ -29,9 +29,12 @@ export const CAVE = uniform(0);
 export function findBore(sc: Score, lakes: Break[]): Break | null {
   const downs = sc.beats.filter(b => b.downbeat).map(b => b.t);
   let best: (Break & { rank: number }) | null = null;
-  const offer = (t: number, rank: number) => {
+  const last = sc.sections[sc.sections.length - 1], stop = Math.min(sc.track.durationSec - 20, last?.label === 'outro' && sc.final ? last.t - 1 : Infinity);
+  // (Of two as big, the later: a song saves its best.)
+  const offer = (t: number, size: number) => {
+    const rank = size + 0.25 * t / sc.track.durationSec;
     let i = downs.findIndex(d => Math.abs(d - t) < 0.2);
-    if (i < 4 || t < 16 || t + 6 > sc.frontierSec) return;
+    if (i < 4 || t < 16 || t > stop || t + 6 > sc.frontierSec) return;
     const bar = (downs[i] - downs[i - 4]) / 4, n = Math.max(1, Math.round(3.6 / bar)), a = downs[i - n];
     if (a === undefined || lakes.some(l => a < l.b + 14 && downs[i] > l.a - 8)) return;
     if (!best || rank > best.rank + 1e-6) best = { a, b: downs[i], bar, rank };

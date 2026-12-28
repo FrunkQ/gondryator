@@ -80,6 +80,7 @@ function banks(sc: Score, lakes: Break[], bore: Break | null): Break[] {
     const n = Math.min(24, D.length - 1);
     if (n < (cut ? 5 : 7)) return;
     const a = D[0], b = D[n], bar = (b - a) / n;
+    if (b > sc.track.durationSec - 14) return; // (the last station is no place for one)
     if (lakes.some(l => a < l.b + 14 && b > l.a - 9)) return;
     // (A quieter part suits it best, and its return: the loudest parts have the town to themselves.)
     out.push({ a, b, bar, rank: (sec.label === 'verse' ? 0 : 1) + sec.energy * 0.5 });
