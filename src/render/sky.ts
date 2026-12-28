@@ -207,6 +207,9 @@ export class Sky {
   /** How far the clouds have blown since the start of the song (m); taken up at each repaint. */
   readonly drift = uniform(0);
   private bakeDrift = uniform(0);
+  /** How much cloud the next painting should have; `hurry` paints it at once (after a seek). */
+  want = 0.5;
+  hurry = false;
 
   private w: number;
   private h: number;
@@ -328,9 +331,12 @@ export class Sky {
     if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + dt / 9) : Math.max(target, f - dt / 9);
     if (this.strip < 0) {
       const turned = this.bakedDir.dot(this.wanted);
-      if (turned > 0.9965 || (this.fade.value !== target && turned > 0.97)) return;
+      const changed = Math.abs(this.want - this.amount.value) > 0.05;
+      if (changed ? this.fade.value !== target && !this.hurry : turned > 0.9965 || (this.fade.value !== target && turned > 0.97)) return;
       this.strip = 0;
-      this.jump = turned < 0.94;
+      this.jump = turned < 0.94 || (changed && this.hurry);
+      this.hurry = false;
+      this.amount.value = this.want;
       this.bakeDrift.value = this.drift.value;
       this.bakeSun.value.copy(this.wanted);
       this.bakedDir.copy(this.wanted);

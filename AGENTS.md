@@ -82,6 +82,8 @@ src/
               shipyard.ts, cockpit.ts  what the starship's scenery is made of, and the ship you sit in
               nightsky.ts, fires.ts, cart.ts  the ghost train's night, its flames and ghosts, its fairground car
               house.ts     the haunted house the ghost train rides through where the song drops out
+              weather.ts   weather that listens, for a ride with `weather`: a quiet part of the song may bring rain, whose first drops land
+                           on the glass with the hi-hats, and the sun comes out on the wet ground as the next part starts
               storm.ts     rain, lightning and a pulse on the kick, for any ride with `storm`
               cues.ts      hits worth winding up for (fireworkCues): rockets launch early and burst exactly on them
               rig.ts       how the ride moves: speed, the angled start, and `coaster` (a track that rises and falls with the song)

@@ -91,6 +91,7 @@ export const STAR_GUITAR: Pack = {
   themeCycle: ['industrial', 'town', 'country'],
   themeBySection: { breakdown: 'country', intro: 'industrial' },
   clouds: 0.5,
+  weather: true,
   // Low sun behind the train at both ends of the song: long shadows, light through the leaves, haze
   // that glows. Round to our side of the line in the middle, so the houses stand in full sun.
   light: [

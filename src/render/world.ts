@@ -26,6 +26,7 @@ import { Fires } from './fires';
 import { Cart } from './cart';
 import { NightSky, NIGHT, MOON, nightFog, makeNightGround } from './nightsky';
 import { makeGroundMaterial, U as SU } from './shaders';
+import { Weather } from './weather';
 import { makePipeline, FX_UNIFORMS } from './fx';
 import { FLAGS } from './flags';
 import { perf } from '../ui/frames';
@@ -129,7 +130,7 @@ export class World {
       const software = !!gl && !!ext && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
       if (software) setQualityLevel(0);
       this.phys = new Sky(software ? 0 : QUALITY.level >= 2 && !gl ? 2 : 1);
-      this.phys.amount.value = this.pack.clouds ?? 0.5;
+      this.phys.want = this.phys.amount.value = this.pack.clouds ?? 0.5;
       sc.add(this.phys.dome);
       this.sky.visible = false;
       this.sunDisc.visible = false;
@@ -225,7 +226,13 @@ export class World {
   /** u = position through the track, 0..1: morning to evening. s = show time: a crossing has its own evening and dawn. */
   setTimeOfDay(u: number, s = -1) {
     const nightRun = !!this.crossing?.list.some(c => s > c.a - 4 * c.bar - 1 && s < c.b + 8 * c.bar + 1);
-    if (!nightRun && !this.nightRun && Math.abs(u - this.lastLightU) < 0.001) return;
+    const w = this.weather?.at(s);
+    if (this.phys) {
+      const want = w?.sky ? 0.97 : this.pack.clouds ?? 0.5;
+      if (want !== this.phys.want && Math.abs(s - this.lastS) > 1) this.phys.hurry = true;
+      this.phys.want = want; this.lastS = s;
+    }
+    if (!nightRun && !this.nightRun && !this.wasWeather && !(w && (w.cloud > 0.002 || w.burst > 0.01)) && Math.abs(u - this.lastLightU) < 0.001) return;
     this.nightRun = nightRun;
     this.lastLightU = u;
     const L = this.pack.light;
@@ -239,6 +246,8 @@ export class World {
     const day: Daylight = { sky, horizon: hor, sun: sunC, inten: a.sunIntensity + (b.sunIntensity - a.sunIntensity) * f, elev: a.sunElevation + (b.sunElevation - a.sunElevation) * f,
       az: a.sunAzimuth !== undefined ? a.sunAzimuth + ((b.sunAzimuth ?? a.sunAzimuth) - a.sunAzimuth) * f : 0, fog: fogA + (fogB - fogA) * f, stars: 0 };
     if (nightRun) this.crossing!.daylight(s, day);
+    const weathered = this.weather?.daylight(s, day) ?? false;
+    this.wasWeather = weathered;
     const elev = THREE.MathUtils.degToRad(day.elev), inten = day.inten;
     this.fog.density = day.fog;
     this.fog.color.copy(hor);
@@ -279,7 +288,8 @@ export class World {
       AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
       AIR.haze.value = this.fog.density;
       // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
-      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars;
+      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars + 0.3 * (w?.cloud ?? 0);
+      AIR.cover.value = 0.45 + 0.5 * (w?.cloud ?? 0); AIR.shade.value = 0.3 + 0.5 * (w?.cloud ?? 0);
       this.phys.drift.value = u * 26000;
       AIR.wind.value.set(u * 1400, u * 500); // cloud shadows cross the fields as the song goes by
       // The light from all round is baked again when it has changed by a fifth, not on every step.
@@ -998,7 +1008,7 @@ export class World {
     this.updateCoaster(rig, trainX);
     for (const f of this.followers) f.position.x = trainX;
     this.branches?.update(trainX, rig);
-    if (this.carriage) this.carriage.rain.visible = SU.rain.value > 0.01;
+    if (this.carriage) this.carriage.rain.visible = SU.rain.value > 0.01 && (xr || Math.cos(yaw) > -0.75);
     this.meadow?.update(trainX, this.camera);
     this.horizon?.update(trainX);
     U_TIME.value = SU.showTime.value;
@@ -1010,6 +1020,7 @@ export class World {
       this.car.update(dt, 2 * Math.asin(THREE.MathUtils.clamp(tmpQuat.z, -1, 1)), SU.kick.value);
     }
     this.fires?.update([...(this.rides?.() ?? []), ...(this.house?.hall.visible ? [this.house.pools.group] : [])], trainX);
+    this.weather?.update(s, yaw);
     if (this.crossing) {
       this.crossing.update(s, trainX);
       this.harbour?.update(s, trainX);
@@ -1143,16 +1154,20 @@ export class World {
   /** Re-theme ground tiles (after a seek or when sections arrive). */
   invalidateGround() { for (const t of this.tiles) t.index = -999; }
   /** The song the branch lines follow (null at the station before any song). */
-  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; this.house?.setScore(score); this.deep?.setScore(score); }
+  setScore(score: Score | null) { this.weather?.setScore(score); if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; this.house?.setScore(score); this.deep?.setScore(score); }
   /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
   addCrossing(rig: CameraRig) {
     if (this.pack.house && this.cart) { this.house = new House(this.pack, rig); this.scene.add(this.house.group); }
+    if (this.pack.weather && this.phys && !new URLSearchParams(location.search).has('dry')) { this.weather = new Weather(this.pack, () => this.crossing?.list ?? []); this.train.add(this.weather.group); }
     if (!this.pack.crossing || !this.phys) return;
     this.crossing = new Crossing(rig, this.phys.mirrored);
     this.scene.add(this.crossing.water);
     this.harbour = new Harbour(this.crossing, rig);
     this.scene.add(this.harbour.pools.group);
   }
+  weather: Weather | null = null;
+  private wasWeather = false;
+  private lastS = -1e9;
   private branches: BranchLines | null = null;
 
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */

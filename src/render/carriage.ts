@@ -6,6 +6,7 @@
 // shadow map is needed.
 
 import * as THREE from 'three/webgpu';
+import { Loop, If, int } from 'three/tsl';
 import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, abs, max, min, step, smoothstep, fract, floor, length, dot, pow, hash, clamp, select, normalize,
   positionGeometry, normalGeometry, vertexColor, cameraPosition, positionWorld, mx_noise_float, mx_worley_noise_float, viewportSharedTexture, screenUV, sin, exp,
@@ -13,6 +14,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR, airColour, sunReaching } from './sky';
 import { U } from './shaders';
+import { HATS, HAT_COUNT } from './weather';
 import type { Pack } from '../packs/types';
 
 /** Finishes: what each part of the carriage is made of. */
@@ -113,7 +115,7 @@ function makeRainMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
       const h = hash(c.x.add(c.y.mul(131)).add(s)), h2 = hash(c.x.mul(17).add(c.y.mul(57)).add(s + 3)), h3 = hash(c.x.mul(5).add(c.y.mul(91)).add(s + 9));
       const r = h3.mul(0.2).add(0.12).mul(step(h, full)).mul(U.rain.mul(1.4).sub(h3.mul(0.4)).clamp(0, 1));
       const q = f.sub(vec2(h2.sub(0.5), h.mul(3).fract().sub(0.5)).mul(0.44)).mul(vec2(1, 0.88)).div(max(r, 0.001));
-      const d = length(q.add(mx_noise_float(vec3(w.mul(k * 3), s)).mul(0.13)));
+      const d = length(q.add(vec2(sin(q.y.mul(3).add(h.mul(40))), sin(q.x.mul(4).add(h2.mul(40)))).mul(0.09)));
       const a = smoothstep(1.0, 0.86, d).mul(step(0.01, r));
       off.assign(mix(off, q.negate().mul(0.05).mul(float(1).sub(d.mul(d)).max(0).sqrt().mul(0.6).add(0.4)), a));
       rim.assign(mix(rim, smoothstep(0.55, 0.95, d).mul(q.y.mul(0.5).add(0.35)), a));
@@ -134,11 +136,23 @@ function makeRainMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
       rim.assign(mix(rim, y.mul(90).clamp(-0.2, 0.6), a));
       wet.assign(max(wet, a));
     }
+    // The hi-hats' own drops: each lands on its beat with a little ring, sits a moment, then lets go.
+    Loop({ start: int(0), end: int(HAT_COUNT) }, ({ i }) => {
+      const D = HATS.element(i), age = U.showTime.sub(D.z), go = age.sub(1.1).max(0), at = D.xy.sub(vec2(go.mul(go).mul(0.5), go.mul(go).mul(0.5).mul(slope)));
+      If(age.greaterThan(0).and(age.lessThan(3)), () => {
+        const q = w.sub(at).div(D.w), d = length(q.add(mx_noise_float(q.mul(1.3).add(D.z)).mul(0.14)));
+        const a = smoothstep(1.0, 0.86, d).mul(smoothstep(0, 0.03, age)).mul(smoothstep(3, 2.6, age));
+        off.assign(mix(off, q.negate().mul(0.05).mul(float(1).sub(d.mul(d)).max(0).sqrt().mul(0.6).add(0.4)), a));
+        rim.assign(mix(rim, smoothstep(0.55, 0.95, d).mul(q.y.mul(0.5).add(0.35)), a));
+        const ring = smoothstep(0.35, 0.0, abs(length(q).sub(age.mul(16).add(1)))).mul(smoothstep(0.17, 0.05, age)).mul(step(0, age));
+        rim.assign(mix(rim, -1.2, ring)); wet.assign(max(wet, max(a, ring.mul(0.8))));
+      });
+    });
     const behind = viewportSharedTexture(screenUV.add(vec2(off.x, off.y.negate()))).rgb;
     return vec4(behind.mul(float(0.94).sub(rim.max(0).mul(0.45))).add(airColour(vec3(0, 0, -1)).mul(rim.negate().max(0).mul(0.5).add(0.02))), wet);
   })();
   m.colorNode = all.rgb;
-  m.opacityNode = all.a;
+  m.opacityNode = all.a.mul(step(positionWorld.z, cameraPosition.z)); // (the other window has no weather)
   return m;
 }
 

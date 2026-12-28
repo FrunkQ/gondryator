@@ -319,6 +319,8 @@ export class FxDirector {
   calm = 0;
   /** No rain on the glass in this breakdown (the train is crossing the water at sunset). */
   dry = false;
+  /** How wet the glass is, on a ride with weather of its own (render/weather.ts); null leaves it to the looks. */
+  glass: number | null = null;
   /** Everything bright glows (a show made of light). */
   glowAll = false;
   private cur: Weights = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS.clean };
@@ -499,7 +501,7 @@ export class FxDirector {
     W.echo.value = this.cur.echo * a; W.bloom.value = LOOKS.clean.bloom + (this.cur.bloom - LOOKS.clean.bloom) * a;
     // Monochrome phosphor glows on: the trails lengthen while it shows. (?crtmode=1 pins green, 2 amber.)
     if (CRT_PIN !== null) W.crtMode.value = CRT_PIN;
-    if (W.crt.value > 0 && W.crtMode.value > 0.5 && this.crtOn) W.echo.value = Math.max(W.echo.value, 0.85); W.fold.value = (this.cur.fold ?? 0) * a; U.rain.value = label === 'breakdown' || !split ? this.cur.rain ?? 0 : 0;
+    if (W.crt.value > 0 && W.crtMode.value > 0.5 && this.crtOn) W.echo.value = Math.max(W.echo.value, 0.85); W.fold.value = (this.cur.fold ?? 0) * a; U.rain.value = this.glass ?? (label === 'breakdown' || !split ? this.cur.rain ?? 0 : 0);
     W.punch.value = this.cur.punch * a; W.glitch.value = this.glitch * a;
     W.aspect.value = aspect; W.kalRot.value += dt * (0.1 + this.kick * 0.6);
     W.segments.value = 6 + 2 * (this.secIdx % 3);

@@ -33,6 +33,7 @@ export const U = {
   beatPhase: uniform(0),// 0..1 within the current beat
   showTime: uniform(0),
   rain: uniform(0),      // 0..1 raindrops on the carriage windows
+  wet: uniform(0),       // 0..1 how wet the land is out of the main window (render/weather.ts)
   speed: uniform(0),     // travel speed, m/s (drops streak backwards)
   // The world's palette (see PALETTES): starts as the rainbow, the FX director moves it per section.
   pa: uniform(new THREE.Vector3(0.5, 0.5, 0.5)), pb: uniform(new THREE.Vector3(0.5, 0.5, 0.5)),
@@ -293,9 +294,11 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const inked = mix(base, vec3(0.88, 0.85, 0.77), smoothstep(0.62, 0.7, rim)), drawn = mix(vec3(0.74, 0.62, 0.42), vec3(0.035, 0.045, 0.09), max(pen, hatch).mul(0.95));
   real = mix(real, mix(drawn, inked, PAPER.ink).mul(fine.mul(0.05).mul(fadeFine).add(1)), isCard);
   const TRIPPED = TRIP.mul(isCard.oneMinus());
-  m.colorNode = mix(real, tripCol, TRIPPED).mul(instanceTint);
+  // Rain darkens everything and gives it a shine, most of all what faces up.
+  const wetHere = U.wet.mul(step(positionWorld.z, cameraPosition.z)).mul(isCard.oneMinus());
+  m.colorNode = mix(real.mul(wetHere.mul(0.3).oneMinus()), tripCol, TRIPPED).mul(instanceTint);
 
-  m.roughnessNode = float(0.9)
+  m.roughnessNode = float(0.9).sub(wetHere.mul(normalWorldGeometry.y.max(0).mul(0.25).add(0.3)))
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
     .sub(max(is(SURF.glass), pane.mul(curtain.mul(0.5).oneMinus())).mul(0.86))
     .sub(isLeaf.mul(0.32))
@@ -388,14 +391,18 @@ export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMa
   const field = mix(mix(lawn, crop, out.mul(0.85)), mix(soil, sown, smoothstep(0.35, 0.75, ridge.add(clump.sub(0.5).mul(0.5)))), fine).mul(texel);
   // One ground runs under both windows: on a two-window ride only the far side takes the paint.
   const trip = max(U.trip, U.tripFar.mul(smoothstep(0.0, 4.0, wp.z.sub(cameraPosition.z))));
-  const paint = vec4(mix(field.mul(detail), tripCol, trip.mul(0.85)), 1);
+  // Rain: the soil darkens, and water stands in the hollows, by the ballast and between the rows, and shines.
+  const soaked = U.wet.mul(step(wp.z, cameraPosition.z)), hollow = mx_noise_float(wp.xz.mul(vec2(0.11, 0.3)).add(7)).mul(0.6).add(clump.sub(0.5).mul(0.5)).sub(ridge.mul(fine).mul(0.25)).add(smoothstep(10, 6, abs(wp.z)).mul(0.2));
+  const pool = smoothstep(float(0.66).sub(soaked.mul(0.38)), float(0.72).sub(soaked.mul(0.38)), hollow.sub(smoothstep(12, 60, abs(wp.z)).mul(0.22))).mul(smoothstep(0.1, 0.4, soaked));
+  const paint = vec4(mix(field.mul(detail).mul(soaked.mul(0.36).oneMinus()).mul(pool.mul(0.72).oneMinus()), tripCol, trip.mul(0.85)), 1);
+  m.roughnessNode = mix(float(1).sub(soaked.mul(0.35)), float(0.05), pool);
   // Out among the planets there is no ground at all beyond the ballast.
   m.colorNode = Fn(() => {
     const a = farAngle();
     Discard(wp.z.sub(cameraPosition.z).greaterThan(3.3).and(a.greaterThan(FAR.open.from)).and(a.lessThan(FAR.open.to)));
     return paint;
   })();
-  m.normalNode = bumpMap(ridge.mul(fine).mul(2.2).add(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1))), 0.35);
+  m.normalNode = bumpMap(pool.oneMinus().mul(ridge.mul(fine).mul(2.2).add(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1)))), 0.35);
   m.emissiveNode = tripCol.mul(trip).mul(U.kick.mul(0.5));
   return m;
 }

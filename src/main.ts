@@ -1092,6 +1092,7 @@ class App {
       const cam = this.world.camera;
       this.fx.view.yaw = this.look.yaw;
       this.fx.view.tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect / cam.zoom;
+      this.fx.glass = this.world.weather ? this.world.weather.at(s).glass : null;
       this.fx.dry = !!this.world.crossing?.list.some(c => s > c.a - 6 && s < c.b + 12);
       this.fx.calm = this.other?.calm ?? 0;
       this.fx.update(s, dt, this.phase === 'run' || this.phase === 'ended', this.world.night, this.world.camera.aspect);

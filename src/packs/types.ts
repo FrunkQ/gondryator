@@ -239,6 +239,8 @@ export interface Pack {
    * brings the drums back. `layers`: what each layer's notes are on the water, and how far out;
    * `pitchDepth` puts higher notes further away (m per semitone), `pitchY` higher up.
    */
+  /** Rain in some of the song's quiet stretches, and the sun coming out on what follows (render/weather.ts). */
+  weather?: boolean;
   crossing?: { theme: ThemeName; layers: Record<string, CrossingLayer> };
   /** The haunted house (render/house.ts) a cart ride crashes through in the song's breaks: what each layer's notes are in there. */
   house?: Record<string, CrossingLayer>;
