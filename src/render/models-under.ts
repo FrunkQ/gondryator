@@ -4,7 +4,7 @@
 
 import * as THREE from 'three/webgpu';
 import { SURF, T1, box, cyl, cone, sphere, roof, lathe, merge, windowsOnFace, colorize, type Part } from './model-kit';
-import { canopy, hedgeBox, limb } from './foliage';
+import { canopy, hedgeBox, leafSkin, limb } from './foliage';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const glowBox = (w: number, h: number, x: number, y: number, z: number) => T1(SURF.glow, box(w, h, 0.06, x, y, z, 0xffc46a));
@@ -49,15 +49,18 @@ export const UNDER_MODELS: Record<string, () => THREE.BufferGeometry> = {
   ]),
   // A garden terrace, laid as long as its bass note.
   'under-terrace': () => merge([
-    T1(SURF.stone, box(9, 1.6, 5, 0, 0.8, 0, 0xa79a83)), ...hedgeBox(9, 1.2, 0.9, 0, 2.2, 1.7, 0x4b7431), ...canopy(-2.6, 5.2, -0.6, 1.9, 0x5f8f3a, 11), cyl(0.16, 0.24, 3, -2.6, 3, -0.6, 0x6b5a45, 6),
-    ...canopy(2.4, 4.6, -0.4, 1.6, 0x7a9a3c, 23), cyl(0.14, 0.2, 2.6, 2.4, 2.8, -0.4, 0x6b5a45, 6), T1(SURF.paint, box(1.2, 1.3, 0.08, 0.2, 2.2, 2.22, 0xf4efe2)),
+    T1(SURF.stone, box(9, 1.6, 5, 0, 0.8, 0, 0xa79a83)), ...hedgeBox(9, 1.2, 0.9, 0, 2.2, 1.7, 0x4b7431, 0.42), ...canopy(-2.6, 5.2, -0.6, 1.9, 0x5f8f3a, 11, 0.85, { leaf: 0.5, clumps: 6 }), cyl(0.16, 0.24, 3, -2.6, 3, -0.6, 0x6b5a45, 6),
+    ...canopy(2.4, 4.6, -0.4, 1.6, 0x7a9a3c, 23, 0.85, { leaf: 0.46, clumps: 5 }), cyl(0.14, 0.2, 2.6, 2.4, 2.8, -0.4, 0x6b5a45, 6), T1(SURF.paint, box(1.2, 1.3, 0.08, 0.2, 2.2, 2.22, 0xf4efe2)),
   ]),
   'under-spire': () => merge([
     T1(SURF.stone, box(3.2, 9, 3.2, 0, 4.5, 0, 0xcbbd9f)), T1(SURF.stone, box(3.6, 0.35, 3.6, 0, 9, 0, 0xb5a88c)), T1(SURF.tile, colorize(new THREE.ConeGeometry(2.4, 7, 4, 1).rotateY(Math.PI / 4).translate(0, 12.6, 0), 0x56707a)),
     T1(SURF.glow, cyl(0.95, 0.95, 0.12, 0, 0, 0, 0xffe3a8, 18).rotateX(Math.PI / 2).translate(0, 7, 1.63)), box(0.13, 0.72, 0.05, 0.14, 7.28, 1.72, 0x24262a, [0, 0, -0.45]), box(0.16, 0.5, 0.05, -0.2, 7.06, 1.72, 0x24262a, [0, 0, 1.3]),
     ...Array.from({ length: 12 }, (_, i) => box(0.07, 0.15, 0.04, Math.sin(i * Math.PI / 6) * 0.78, 7 + Math.cos(i * Math.PI / 6) * 0.78, 1.71, 0x24262a, [0, 0, -i * Math.PI / 6])), glowBox(0.5, 1.5, -0.6, 3.6, 1.62), glowBox(0.5, 1.5, 0.6, 3.6, 1.62), sphere(0.22, 0, 16.2, 0, 0xe0b04a),
   ]),
-  'under-poplar': () => merge([cyl(0.2, 0.34, 3, 0, 1.5, 0, 0x6b5a45, 6), ...[0, 1, 2, 3, 4].flatMap(i => canopy(Math.sin(i * 2.4) * 0.2, 3.6 + i * 2.1, Math.cos(i * 2.4) * 0.2, 2.2 - i * 0.3, i % 2 ? 0x6f9a45 : 0x5b8639, 31 + i, 1.3))]),
+  // (Forty of these are in view at once, so they have few leaves, and big ones.)
+  'under-poplar': () => merge([cyl(0.2, 0.34, 3.4, 0, 1.7, 0, 0x6b5a45, 6),
+    ...leafSkin(sphere(1.5, 0, 6.4, 0, 0x5b8639, 1, 2.6, 1, 8), 420, 0.52, 0x5b8639, 31, { droop: -0.7 }), ...leafSkin(sphere(1.15, 0.25, 9.8, 0.15, 0x6f9a45, 1, 2.7, 1, 7), 260, 0.48, 0x6f9a45, 32, { droop: -0.8 }),
+    ...leafSkin(sphere(1.1, -0.5, 4.4, 0.1, 0x64903f, 1, 1.3, 1, 7), 170, 0.48, 0x64903f, 33, { droop: -0.5 })]),
   // A whole hill with its walls and its sheep, 60 m across.
   'under-hill': () => merge([
     T1(SURF.grass, colorize(new THREE.SphereGeometry(30, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.85, 0.5), 0x86a850)),
