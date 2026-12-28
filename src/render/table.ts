@@ -62,17 +62,38 @@ const spot = (s: number, u = 0) => { const r = radius(s), a = angle(r); return {
 
 interface Item { t: number; x: number; z: number; turn: number; size: number; ch: number; level: number; seed: number; c: THREE.Color; c2: THREE.Color }
 
+/**
+ * Copies of a model, placed by the attributes their shader reads. (An InstancedMesh brings a matrix for each copy too,
+ * and with many copies that is a ninth vertex buffer: WebGPU allows eight, and draws nothing.) It answers to what
+ * World.warmup asks of `userData.instances`, so its shader is built at the station.
+ */
+class Copies {
+  readonly mesh: THREE.Mesh; readonly array = new Float32Array(16); private geo = new THREE.InstancedBufferGeometry();
+  constructor(model: THREE.BufferGeometry, mat: THREE.Material) {
+    for (const [k, v] of Object.entries(model.attributes)) this.geo.setAttribute(k, v as THREE.BufferAttribute);
+    this.geo.index = model.index;
+    this.mesh = new THREE.Mesh(this.geo, mat);
+    this.mesh.frustumCulled = false; this.mesh.renderOrder = mat.transparent ? 3 : 0; this.mesh.userData.instances = this;
+    this.count = 0;
+  }
+  get count() { return this.geo.instanceCount; }
+  set count(n: number) { this.geo.instanceCount = n; this.mesh.visible = n > 0; }
+  /** Draw this many from now on. */
+  show(n: number) { this.count = n; this.mesh.userData.used = n > 0; }
+  flush() { /* the rows send their own */ }
+  dispose() { this.geo.dispose(); }
+}
+
 /** Everything of one kind: the newest few in full detail, the rest in a light version, each with its shadow. */
 class Row {
   items: Item[] = [];
-  private near: THREE.InstancedMesh[] = []; private far: THREE.InstancedMesh[] = [];
+  private near: Copies[] = []; private far: Copies[] = [];
   private nb: THREE.InstancedBufferAttribute[]; private fb: THREE.InstancedBufferAttribute[];
   private shown = -1; private shadows = -1;
   constructor(group: THREE.Group, fine: THREE.BufferGeometry, plain: THREE.BufferGeometry | null, mats: THREE.Material[], private cap: number, private close: number) {
-    const build = (geo: THREE.BufferGeometry, n: number, out: THREE.InstancedMesh[]) => {
+    const build = (geo: THREE.BufferGeometry, n: number, out: Copies[]) => {
       const at = ['aP', 'aQ', 'aC', 'aD'].map(name => { const b = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(name, b); return b; });
-      const I = new THREE.Matrix4();
-      for (const mat of mats) { const m = new THREE.InstancedMesh(geo, mat, n); for (let i = 0; i < n; i++) m.setMatrixAt(i, I); m.count = 0; m.frustumCulled = false; m.renderOrder = mat.transparent ? 3 : 0; out.push(m); group.add(m); }
+      for (const mat of mats) { const c = new Copies(geo, mat); out.push(c); group.add(c.mesh); }
       return at;
     };
     this.nb = build(fine, close, this.near); this.fb = plain ? build(plain, cap, this.far) : [];
@@ -93,8 +114,8 @@ class Row {
     for (let i = a; i < n; i++) this.put(this.nb, i - a, this.items[i]);
     for (const b of this.nb) b.needsUpdate = true;
     // (The second material of a row is its shadow: a struggling machine goes without the far ones.)
-    this.near.forEach(m => { m.count = n - a; m.userData.used = n > a; });
-    this.far.forEach((m, k) => { m.count = k === 1 && q < 2 ? 0 : Math.min(a, this.cap); m.userData.used = m.count > 0; });
+    this.near.forEach(m => m.show(n - a));
+    this.far.forEach((m, k) => m.show(k === 1 && q < 2 ? 0 : Math.min(a, this.cap)));
   }
   get count() { return Math.max(0, this.shown); }
 }
