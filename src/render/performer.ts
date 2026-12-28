@@ -5,6 +5,7 @@
 
 import * as THREE from 'three/webgpu';
 import type { Pack, MappingRule } from '../packs/types';
+import { gridAt } from '../score/types';
 import type { Score, ScoreEvent } from '../score/types';
 import type { CameraRig } from './rig';
 import type { GazeSource } from './spawner';
@@ -196,11 +197,10 @@ export class Performer implements ShowDriver {
 
   update(s: number, dt: number, _gaze: GazeSource, frontier: number, running: boolean) {
     this.ingest();
-    const tempo = this.score.tempo;
-    const beat = tempo.length ? 60 / tempo[tempo.length - 1].bpm : 0.5;
     // Only perform what the score has committed; idle otherwise.
     const sp = running ? Math.min(s, frontier) : -1;
-    for (const t of this.troupes) t.update(sp, dt, beat);
+    const g = gridAt(this.score, sp), beats = g ? g.bar * 4 + g.beat - 1 + g.beatFrac : sp * 2;
+    for (const t of this.troupes) t.update(sp, dt, beats);
     // Stage light: section colour on the ring, the centre flashes on kicks.
     while (this.kickPtr < this.kicks.length && this.kicks[this.kickPtr] <= sp) this.kickPtr++;
     const lastKick = this.kickPtr > 0 ? this.kicks[this.kickPtr - 1] : -10;

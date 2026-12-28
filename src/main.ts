@@ -330,7 +330,7 @@ class App {
     await this.world.init(this.canvas, params.has('webgl'), prev?.renderer);
     this.world.fxEnabled = params.get('fx') !== 'off';
     const locked = this.fx?.locked ?? (FX_LOOKS.includes(params.get('fx') as FxLook) ? params.get('fx') as FxLook : null);
-    this.fx = new FxDirector(pack.fx?.cycle ?? ['clean'], pack.fx?.bySection, pack.palettes);
+    this.fx = new FxDirector(pack.fx?.cycle ?? ['clean'], pack.fx?.bySection, pack.palettes, pack.fx?.burst, pack.fx?.warp);
     this.fx.locked = locked;
     this.fx.warpAll = pack.vehicle === 'ship';
     this.sky = new SkyLife(this.world.mode === 'stage');

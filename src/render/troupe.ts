@@ -143,14 +143,16 @@ function costume(style: Style, A: number, B: number): Record<PartName, THREE.Buf
       thigh = both(() => tube(b.thigh, 0.075)); shin = both(() => [...tube(b.shin - 0.06, 0.068), ...shoe(-b.shin, 0.09, 0.14, 0xb8553a, 0xe8e0c8)]);
       break;
     }
-    case 'swimmers': { // A striped bathing suit, a cap with petals, goggles.
+    case 'swimmers': { // Deep-sea swimmers: striped from neck to ankle, flippers, goggles, a finned cap and a lantern on a stalk.
       const stripes = (y: number, w = 0.052): [number, number] => ((y / w) % 2 + 2) % 2 < 1 ? [0xf6f4ee, 0.25] : [A, 0];
       torso = [dress(turned([[0.001, -0.14], [0.13, -0.09], [0.168, 0], [0.125, h * 0.4], [0.18, h * 0.76], [0.155, h * 0.92], [0.055, h + 0.01], [0.001, h + 0.03]], 0.66, 40, 66), (_x, y) => stripes(y)), dress(hoop(0.128, 0.018, h * 0.38, 0.68), 0xff5a4a, 0.8)];
-      head = [...face(r), dress(new THREE.SphereGeometry(r * 1.1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(-0.32), 0xffd23e), ...Array.from({ length: 16 }, (_, k) => { const a = k * 2.4, u = 0.25 + (k / 16) * 1.0; return dress(ball(r * 0.2, Math.sin(a) * Math.sin(u) * r * 1.12, Math.cos(u) * r * 1.12, Math.cos(a) * Math.sin(u) * r * 1.12 - r * 0.1, 1, 0.6, 1), k % 2 ? 0xff7a8a : 0xffffff, 0.35); }),
+      head = [...face(r), dress(new THREE.SphereGeometry(r * 1.1, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(-0.32), 0x1fb5a6), ...[0, 1, 2, 3, 4].map(k => dress(ball(r * 0.34, 0, r * 0.45, 0, 0.16, 1.5 - k * 0.12, 0.7).translate(0, r * 0.75, 0).rotateX(0.1 - k * 0.42), k % 2 ? 0xffb03a : 0xff7a3c, 0.35)),
+        dress(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 1.0, 0.45], [0, 1.75, 0.75], [0, 1.95, 1.35], [0, 1.6, 1.75]].map(([x, y, z]) => new THREE.Vector3(x, y * r, z * r))), 18, r * 0.05, 8), 0x1fb5a6), dress(ball(r * 0.26, 0, r * 1.45, r * 1.8), 0xfff0a0, 2.6),
         ...[-1, 1].map(e => dress(new THREE.TorusGeometry(r * 0.24, r * 0.07, 8, 18).translate(e * r * 0.36, r * 0.17, r * 0.95), 0xff5a4a, 0.8))];
       const L = (len: number, r0: number, r1: number) => dress(limb(len, r0, r1), 0xffffff);
-      arm = both(() => [L(b.arm, 0.056, 0.042)]); fore = both(() => [L(b.fore, 0.044, 0.03), ...hand(-b.fore, 0.042, 0xffffff)]);
-      thigh = both(() => [dress(limb(b.thigh, 0.092, 0.058), (_x, y) => y > -0.16 ? stripes(y) : [0xffffff, 0])]); shin = both(() => [L(b.shin - 0.05, 0.06, 0.036), ...shoe(-b.shin, 0.045, 0.14, 0xffffff, 0xffffff)]);
+      arm = both(() => [dress(limb(b.arm, 0.058, 0.045), (_x, y) => stripes(y))]); fore = both(() => [L(b.fore, 0.044, 0.03), ...hand(-b.fore, 0.042, 0xffffff)]);
+      thigh = both(() => [dress(limb(b.thigh, 0.092, 0.058), (_x, y) => stripes(y))]);
+      shin = both(() => [dress(limb(b.shin - 0.05, 0.061, 0.038), (_x, y) => stripes(y)), dress(new THREE.CapsuleGeometry(0.075, 0.24, 6, 16).rotateX(Math.PI / 2).scale(1.25, 0.32, 1).translate(0, -b.shin + 0.03, 0.12), 0xff7a3c, 0.5)]);
       break;
     }
     case 'hoppers': { // A chorus line: pleated skirts, a feather plume, and a visor with a light running in it.
@@ -191,17 +193,20 @@ export class Troupe {
   readonly stairs: { origin: THREE.Vector3; dir: THREE.Vector3; side: THREE.Vector3 } | null = null;
   private meshes = new Map<PartName, THREE.InstancedMesh>();
   private hit = uniform(0);
+  /** For a troupe whose notes belong to one dancer at a time: how brightly each is lit. */
+  private flare: THREE.InstancedBufferAttribute | null = null;
   private ptr = 0;
 
   constructor(readonly spec: TroupeSpec, group: THREE.Group) {
-    const geo = costume(spec.style, new THREE.Color(spec.body).getHex(), new THREE.Color(spec.accent).getHex()), mat = costumeMaterial(spec.style, this.hit);
+    const geo = costume(spec.style, new THREE.Color(spec.body).getHex(), new THREE.Color(spec.accent).getHex()), solo = spec.style === 'hoppers', mat = costumeMaterial(spec.style, solo ? attribute('flare', 'float') : this.hit);
+    if (solo) { this.flare = new THREE.InstancedBufferAttribute(new Float32Array(spec.count), 1); this.flare.setUsage(THREE.DynamicDrawUsage); for (const k of PARTS) geo[k].setAttribute('flare', this.flare); }
     for (const k of PARTS) {
       const m = new THREE.InstancedMesh(geo[k], mat, spec.count);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
       m.castShadow = m.receiveShadow = true;
       // Everybody has their own skin (tin has none).
-      const bare = spec.style !== 'walkers' && (k === 'head' || (spec.style === 'swimmers' && k !== 'torso'));
+      const bare = spec.style !== 'walkers' && (k === 'head' || (spec.style === 'swimmers' && (k === 'foreL' || k === 'foreR')));
       for (let i = 0; i < spec.count; i++) m.setColorAt(i, c3.set(bare ? SKIN[(i * 3 + spec.count) % SKIN.length] : 0xffffff));
       this.meshes.set(k, m);
       group.add(m);
@@ -210,9 +215,9 @@ export class Troupe {
     this.center.set(Math.sin(a) * spec.at.radius, 0, Math.cos(a) * spec.at.radius);
     for (let i = 0; i < spec.count; i++) this.poses.push({ ...REST });
     if (spec.style === 'climbers') {
-      // Stairs lead up and away from the stage centre.
-      const dir = this.center.clone().normalize();
-      this.stairs = { origin: this.center.clone().addScaledVector(dir, -1.6), dir, side: new THREE.Vector3(dir.z, 0, -dir.x) };
+      // The stairs stand along the edge of the stage, turned a little outwards, so they never hide the middle.
+      const dir = this.center.clone().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(70));
+      this.stairs = { origin: this.center.clone().addScaledVector(dir, -2.25), dir, side: new THREE.Vector3(dir.z, 0, -dir.x) };
     }
   }
 
@@ -232,7 +237,7 @@ export class Troupe {
     return [a, b];
   }
 
-  update(s: number, _dt: number, beat: number) {
+  update(s: number, _dt: number, beats: number) {
     while (this.ptr < this.events.length && this.events[this.ptr].t <= s) this.ptr++;
     while (this.ptr > 0 && this.events[this.ptr - 1].t > s) this.ptr--;
     const sp = this.spec, a0 = THREE.MathUtils.degToRad(sp.at.angle), last = this.events[this.ptr - 1];
@@ -245,7 +250,7 @@ export class Troupe {
       const w = s * 1.3 + i * 1.7;
       p.roll = 0.025 * Math.sin(w); p.lean = 0.03 + 0.015 * Math.sin(w * 1.7); p.look = 0.18 * Math.sin(w * 0.6); p.kneeL = p.kneeR = 0.06; p.legL = p.legR = -0.03;
     });
-    this[sp.style](s, beat);
+    this[sp.style](s, beats);
     this.write();
   }
 
@@ -256,7 +261,7 @@ export class Troupe {
     const up = kn ? Math.sin(Math.PI * clamp01(1 - (kn.t - s) / gap)) ** 0.8 : 0, thud = k ? Math.exp(-(s - k.t) / 0.13) * (0.5 + 0.5 * k.vel) : 0;
     const clap = land(s, c, cn, 0.22, 0.13), open = cn ? Math.sin(Math.PI * clamp01(1 - (cn.t - s) / 0.3)) : 0;
     // Counted per kick, not per note, so the feet always take turns.
-    const count = this.kicksBefore(n), left = count % 2 === 0, turn = [0, 0.7, 0, -0.7][(count >> 3) % 4];
+    const count = this.kicksBefore(n), left = count % 2 === 0, heading = (c: number) => [0, 0.7, 0, -0.7][(c >> 3) % 4], turn = heading(count) + (heading(count + 1) - heading(count)) * (kn && k ? smooth(1 - (kn.t - s) / gap) : 0);
     this.poses.forEach((p, i) => {
       const L = left !== (i % 2 === 1), knee = 1.25 * up;
       const bend = 0.12 + 0.42 * thud;
@@ -317,10 +322,12 @@ export class Troupe {
   }
 
   /** Pads: each chord takes the swimmers off the floor, and they crawl through the air until it fades. */
-  private swimmers(s: number, beat: number) {
-    const [e, n] = this.near(() => true), up = land(s, e, n, 0.6, 2.6), root = e ? (e.pitch % 12) / 12 : 0.5;
+  private swimmers(s: number, beats: number) {
+    const [e, n] = this.near(() => true), up = land(s, e, n, 0.6, 2.6), whole = (x: Ev) => { let j = x.idx; while (this.events[j + 1] && this.events[j + 1].t - x.t < 0.03) j++; return (this.events[j].pitch % 12) / 12; };
+    // They turn to each new chord's heading on the way up to it; the strokes keep to the beat.
+    const r0 = e ? whole(e) : 0.5, root = r0 + (n ? (whole(n) - r0) * smooth(1 - (n.t - s) / 0.6) : 0);
     this.poses.forEach((p, i) => {
-      const lift = smooth(up * 1.25 - i * 0.05), ph = (s / (beat * 2)) * Math.PI + i * 0.8, stroke = 0.35 + 0.65 * lift;
+      const lift = smooth(up * 1.25 - i * 0.05), ph = (beats / 2) * Math.PI + i * 0.8, stroke = 0.35 + 0.65 * lift;
       p.y += lift * (1.15 + 0.28 * Math.sin(s * 1.6 + i * 1.1)); p.pitch = 1.32 * lift; p.rotY += (root - 0.5) * 0.7 + 1.25 * lift;
       p.armL = lift * (ph % (Math.PI * 2)) + (1 - lift) * (-1.5 + 0.7 * Math.sin(ph)); p.armR = lift * ((ph + Math.PI) % (Math.PI * 2)) + (1 - lift) * (-1.5 - 0.7 * Math.sin(ph));
       p.elbowL = -0.25 - 0.5 * Math.max(0, Math.sin(ph)) * stroke; p.elbowR = -0.25 - 0.5 * Math.max(0, -Math.sin(ph)) * stroke; p.spreadL = p.spreadR = 0.15;
@@ -334,12 +341,14 @@ export class Troupe {
     const N = this.spec.count;
     this.poses.forEach((p, i) => {
       const [a, b] = this.near(e => e.idx % N === i), e = a && (!b || s - a.t < b.t - s) ? a : b, d = e ? s - e.t : 9;
-      const k = d < 0 ? smooth(1 + d / 0.13) : Math.exp(-d / 0.11), big = k * (0.6 + 0.4 * (e?.vel ?? 0)), left = e ? Math.floor(e.idx / N) % 2 === 0 : true;
+      const k = d < 0 ? smooth(1 + d / 0.13) : Math.exp(-Math.max(0, d - 0.12) / 0.14), big = k * (0.6 + 0.4 * (e?.vel ?? 0)), left = e ? Math.floor(e.idx / N) % 2 === 0 : true;
       const bend = 0.1 * (1 - k);
-      p.legL = -bend - (left ? 1.65 * big : 0); p.legR = -bend - (left ? 0 : 1.65 * big); p.kneeL = 0.1 + bend + (left ? 0.5 * Math.sin(Math.PI * k) : 0); p.kneeR = 0.1 + bend + (left ? 0 : 0.5 * Math.sin(Math.PI * k));
+      if (this.flare) this.flare.setX(i, d < 0 ? 0 : k);
+      p.legL = -bend - (left ? 1.9 * big : 0); p.legR = -bend - (left ? 0 : 1.9 * big); p.kneeL = 0.1 + bend + (left ? 0.5 * Math.sin(Math.PI * k) : 0); p.kneeR = 0.1 + bend + (left ? 0 : 0.5 * Math.sin(Math.PI * k));
       p.y += 0.09 * big; p.lean = -0.14 * big; p.nod = 0.1 * big; p.look = (left ? -0.3 : 0.3) * big; p.roll += (left ? -0.05 : 0.05) * big;
       p.spreadL = p.spreadR = 1.42; p.armL = p.armR = 0.12; p.elbowL = p.elbowR = -0.12;
     });
+    if (this.flare) this.flare.needsUpdate = true;
   }
 
   /** Hang every part from the one before it: hips, then waist, neck and arms, and the legs. */

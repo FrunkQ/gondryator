@@ -14,7 +14,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { U, palette, PALETTES, DEFAULT_PALETTES } from './shaders';
 import { blueNoise } from './grain';
 import { clean, loom, LOOM, NO_WEAVE, type Weave } from './loom';
-import { sampleEnvelope, subPartAt, type Score } from '../score/types';
+import { gridAt, sampleEnvelope, subPartAt, type Score } from '../score/types';
 
 export type FxLook = 'clean' | 'prism' | 'trip' | 'kaleido' | 'liquid' | 'thermal' | 'echo' | 'fold' | 'hyper' | 'tunnel' | 'crt' | 'film' | 'glitch';
 export const FX_LOOKS: FxLook[] = ['clean', 'prism', 'trip', 'kaleido', 'liquid', 'thermal', 'echo', 'fold', 'hyper', 'tunnel', 'crt', 'film', 'glitch'];
@@ -340,7 +340,7 @@ export class FxDirector {
 
   private palettes: string[];
   private palTarget = PALETTES.rainbow;
-  constructor(private cycle: FxLook[], private bySection: Partial<Record<string, FxLook>> = {}, palettes?: string[]) {
+  constructor(private cycle: FxLook[], private bySection: Partial<Record<string, FxLook>> = {}, palettes?: string[], private burst: Partial<Record<string, FxLook>> = {}, private zoom = 1) {
     this.palettes = (palettes ?? DEFAULT_PALETTES).filter(n => PALETTES[n]);
     if (!this.palettes.length) this.palettes = DEFAULT_PALETTES;
     this.palTarget = PALETTES[this.palettes[0]];
@@ -446,7 +446,10 @@ export class FxDirector {
       }
     } else this.look = 'clean';
     if (this.override && running) this.look = this.override;
-    const target = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS[this.locked ?? this.look] };
+    // Some sections open with a look of their own for two bars, then settle.
+    const burst = sc && running && !this.override ? this.burst[label] : undefined;
+    const look = burst && s - sc!.sections[idx].t < 8 * (gridAt(sc!, s)?.beatSec ?? 0.5) ? burst : this.look;
+    const target = { film: 0, dmosh: 0, crt: 0, fold: 0, rain: 0, hyper: 0, tunnel: 0, ...LOOKS[this.locked ?? look] };
     if (label === 'breakdown') target.rain = this.dry ? 0 : 1;
     // (A new look snaps in under the section's warp and glitch, so it is there on the beat.)
     const k = 1 - Math.exp(-dt / (this.warp > 0.4 || this.glitch > 0.4 ? 0.2 : 0.8));
@@ -496,7 +499,7 @@ export class FxDirector {
     // A build-up charges the warp: the smear and the field of view swell as it climbs, then the
     // section change fires the full jump.
     const rise = sc && running ? sampleEnvelope(sc.envelopes.rise, s) : 0;
-    W.warp.value = Math.max(this.warp, rise * 0.22) * (1 - 0.85 * this.calm);
+    W.warp.value = Math.max(this.warp, rise * 0.22) * (1 - 0.85 * this.calm) * this.zoom;
     W.kal.value = this.cur.kal * a; W.liquid.value = this.cur.liquid * a; W.rgb.value = this.cur.rgb * a; W.thermal.value = this.cur.thermal * a;
     W.echo.value = this.cur.echo * a; W.bloom.value = LOOKS.clean.bloom + (this.cur.bloom - LOOKS.clean.bloom) * a;
     // Monochrome phosphor glows on: the trails lengthen while it shows. (?crtmode=1 pins green, 2 amber.)

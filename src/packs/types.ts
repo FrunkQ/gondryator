@@ -249,7 +249,13 @@ export interface Pack {
   /** perform mode: text and colours for the stage screen. */
   stage?: { floor: string; ring: string[]; screen: string };
   /** Effects: a look per section (cycled), or forced for some section labels. */
-  fx?: { cycle: FxLookName[]; bySection?: Partial<Record<string, FxLookName>> };
+  fx?: {
+    cycle: FxLookName[]; bySection?: Partial<Record<string, FxLookName>>;
+    /** A look for just the first two bars of some section labels, before its usual one. */
+    burst?: Partial<Record<string, FxLookName>>;
+    /** How hard a new section zooms, 0..1 (default 1). */
+    warp?: number;
+  };
   /**
    * The colours the psychedelic paint, the vortex and the warp use, by name (render/shaders.ts
    * PALETTES: 'embers', 'ocean', 'pumpkin', 'blood', 'toxic', 'cyan-magenta'...). One per section,
