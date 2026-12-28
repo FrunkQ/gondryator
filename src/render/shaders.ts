@@ -441,43 +441,6 @@ export function makeSpaceMaterial(): THREE.MeshBasicNodeMaterial {
   return m;
 }
 
-/**
- * The starship's sky, all the way round. Out of the main canopy: deep space, stars and slow
- * nebulae. Out of the other side (+z): a psychedelic vortex that spins and pulses with the music.
- */
-export function makeShipSkyMaterial(): THREE.MeshBasicNodeMaterial {
-  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
-  const d = positionLocal.normalize();
-  const stars = (k: number, th: number) => {
-    const c = floor(d.mul(k));
-    const h = hash(c.dot(vec3(1.0, 57.0, 113.0)));
-    const f = fract(d.mul(k)).sub(0.5);
-    return step(th, h).mul(smoothstep(0.35, 0.0, length(f)));
-  };
-  const twinkle = sin(U.showTime.mul(3.0).add(hash(floor(d.mul(420.0)).dot(vec3(3, 7, 11))).mul(40.0))).mul(0.3).add(0.7);
-  const field = stars(420, 0.982).mul(twinkle).add(stars(170, 0.991).mul(1.5)).add(stars(64, 0.996).mul(3.2));
-  // Real side: two nebulae (teal and rose) with dark dust lanes through them.
-  const n1 = mx_noise_float(d.mul(1.7).add(vec3(3.1, 0, U.showTime.mul(0.004)))).mul(0.5).add(0.5);
-  const n2 = mx_noise_float(d.mul(4.3).add(9.0)).mul(0.5).add(0.5);
-  const lanes = smoothstep(0.42, 0.62, mx_noise_float(d.mul(7.0).add(2.0)).mul(0.5).add(0.5));
-  const glowA = pow(max(n1.mul(n2), 0.0), 2.4).mul(2.2);
-  const glowB = pow(smoothstep(0.35, 0.9, mx_noise_float(d.mul(2.6).add(5.0)).mul(0.5).add(0.5)), 2.0).mul(0.9);
-  const neb = vec3(0.12, 0.55, 0.7).mul(glowA).add(vec3(0.75, 0.22, 0.45).mul(glowB)).mul(float(1).sub(lanes.mul(0.7)));
-  const real = vec3(0.003, 0.004, 0.012).add(neb.mul(float(0.55).add(U.kick.mul(0.12)))).add(vec3(field));
-  // Trip side: a vortex centred on the other window.
-  const ang = atan(d.y, d.x);
-  const rad = acos(clamp(d.z, -1.0, 1.0));
-  const swirl = rad.mul(3.2).sub(U.showTime.mul(0.35)).add(ang.mul(0.477));
-  const bands = sin(swirl.mul(12.566)).mul(0.5).add(0.5);
-  const rays = sin(ang.mul(12.0).add(U.showTime.mul(0.6)).add(rad.mul(4.0))).mul(0.5).add(0.5);
-  const trip = pow(palette(swirl.add(U.hue).add(rays.mul(0.15))), vec3(1.8))
-    .mul(float(0.18).add(bands.mul(0.32)).add(U.kick.mul(0.45)).add(rays.mul(0.1)))
-    .add(vec3(field).mul(0.6));
-  const side = smoothstep(-0.2, 0.3, d.z);
-  m.colorNode = mix(real, trip, side);
-  return m;
-}
-
 /** The starship's canopy: almost nothing, a faint sheen and a lattice that shimmers on the kick. */
 export function makeCanopyMaterial(): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
@@ -496,21 +459,6 @@ export function makeCanopyMaterial(): THREE.MeshBasicNodeMaterial {
   // Additive: the canopy can only ever add light, so the view through it is never dimmed.
   m.blending = THREE.AdditiveBlending;
   m.colorNode = tint.mul(a.add(0.012));
-  return m;
-}
-
-/** The starship's console: rows of buttons blinking along with the track. */
-export function makeConsoleMaterial(): THREE.MeshStandardNodeMaterial {
-  const m = new THREE.MeshStandardNodeMaterial({ color: 0x2a2f36, roughness: 0.45, metalness: 0.6 });
-  const p = positionLocal.xz.mul(vec2(7.0, 9.0));
-  const cell = floor(p);
-  const h = hash(cell.dot(vec2(1.0, 57.0)));
-  const f = fract(p).sub(0.5);
-  const key = smoothstep(0.36, 0.3, max(abs(f.x), abs(f.y)));
-  const lit = step(0.5, hash(cell.dot(vec2(3.0, 11.0)).add(floor(U.showTime.mul(float(1.5).add(h.mul(4.0)))))));
-  const col = pow(palette(h.mul(0.8).add(U.hue.mul(0.5))), vec3(1.6));
-  const top = smoothstep(0.5, 0.8, normalLocal.y);
-  m.emissiveNode = col.mul(key).mul(top).mul(lit.mul(float(0.7).add(U.kick.mul(1.6))).add(0.08));
   return m;
 }
 

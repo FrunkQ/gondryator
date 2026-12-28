@@ -4,7 +4,7 @@
 // (bright thin lines), alpha is fine grain.
 
 import * as THREE from 'three/webgpu';
-import { texture } from 'three/tsl';
+import { texture, Fn, cross, dot, normalView, positionView, normalize } from 'three/tsl';
 
 const N = 256;
 let tile: THREE.DataTexture | null = null;
@@ -46,3 +46,13 @@ function make(): THREE.DataTexture {
 export const soft = (at: any) => texture((tile ??= make()), at);
 /** The same without mipmaps, for skies (where directions wrap round, the sharpest level avoids a seam) and vertex shaders. */
 export const softSharp = (at: any) => texture((tile ??= make()), at).level(0);
+
+/**
+ * A normal for a surface that stands `h` metres proud, wherever `h` comes from. (three's bumpMap works the
+ * height out three times over, and only sees the parts of it read from a texture.)
+ */
+export const relief = Fn(([h]) => {
+  const X = positionView.dFdx(), Y = positionView.dFdy(), N = normalView;
+  const a = cross(Y, N), b = cross(N, X), det = dot(X, a);
+  return normalize(N.mul(det.abs()).sub(a.mul(h.dFdx()).add(b.mul(h.dFdy())).mul(det.sign())));
+});

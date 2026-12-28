@@ -7,7 +7,7 @@
 import * as THREE from 'three/webgpu';
 import {
   pass, uniform, Fn, vec2, vec3, vec4, float, screenUV, mix, abs, atan, cos, sin, length, mod, fract, floor, step,
-  mx_noise_float, select, mrt, output, emissive, normalView, directionToColor, colorToDirection, sample, luminance, hash, dot, clamp, smoothstep, If, perspectiveDepthToViewZ, convertToTexture, max, min, pow, time, interleavedGradientNoise, screenCoordinate,
+  mx_noise_float, select, mrt, output, emissive, normalView, directionToColor, colorToDirection, sample, luminance, hash, dot, clamp, smoothstep, If, perspectiveDepthToViewZ, convertToTexture, max, min, pow, exp, time, interleavedGradientNoise, screenCoordinate,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -56,7 +56,8 @@ const W = {
    * look out of the far side (yaw is the camera's, tanH the tangent of half the horizontal field
    * of view), so nothing psychedelic spills onto the main window while you turn.
    */
-  split: uniform(0), yaw: uniform(0), tanH: uniform(1), warpAll: uniform(0),
+  /** 0: no star streaks in a warp jump (a ride with no stars to jump to). */ starry: uniform(1),
+  /** 0..1: how far the trip look paints over the sky (less where the ride's own sky is worth seeing). */ skyPaint: uniform(1), split: uniform(0), yaw: uniform(0), tanH: uniform(1), warpAll: uniform(0),
 };
 
 /** A different corner of the noise tile every frame. */
@@ -189,19 +190,19 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
       });
       clean.assign(sum.div(wsum));
       If(zc.greaterThan(0.0005), () => {
-        for (let k = 1; k < 6; k++) clean.addAssign(src.sample(uv0.sub(uv0.sub(0.5).mul(zc.mul(k / 5)))).level(0).rgb);
+        for (let k = 1; k < 6; k++) clean.addAssign(src.sample(uv0.sub(uv0.sub(0.5).mul(zc.mul(jitter.add(k - 0.5).div(5))))).level(0).rgb);
         clean.divAssign(6);
       });
     });
     If(S.greaterThan(0.001), () => {
       const blurStep = W.blurDir.mul(own).mul(2 / 6);
       for (let i = 0; i < 6; i++) {
-        const o = blurStep.mul(jitter.add(i - 3)).sub(u.sub(0.5).mul(zb.mul(i / 5)));
+        const o = blurStep.mul(jitter.add(i - 3)).sub(u.sub(0.5).mul(zb.mul(jitter.add(i).div(6))));
         acc.addAssign(vec3(src.sample(u.add(off).add(o)).level(0).r, src.sample(u.add(o)).level(0).g, src.sample(u.sub(off).add(o)).level(0).b));
       }
     });
     // Trip looks repaint the sky: a rolling sunburst in the palette, spinning with the kicks.
-    const skyMask = smoothstep(1500.0, 2500.0, viewZ.negate()).mul(W.trip);
+    const skyMask = smoothstep(1500.0, 2500.0, viewZ.negate()).mul(W.trip).mul(W.skyPaint);
     const sc = uv0.sub(vec2(0.5, 0.35)).mul(vec2(W.aspect, 1));
     const rays = sin(atan(sc.y, sc.x).mul(14.0).add(W.kalRot.mul(3.0))).mul(0.5).add(0.5);
     const skyRaw = pow(palette(length(sc).mul(1.4).sub(U.showTime.mul(0.15)).add(U.hue).add(rays.mul(0.12))), vec3(1.8)).mul(float(1.4).add(rays.mul(0.8)).add(U.kick.mul(0.6)));
@@ -214,9 +215,10 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const lh = hash(lane);
     const head = fract(lh.mul(13.7).add(time.mul(float(0.25).add(lh.mul(0.6))).mul(float(1).add(W.warp.mul(5.0)))) ).mul(1.3);
     const len = float(0.015).add(W.warp.mul(0.4)).add(W.hyper.mul(0.05).add(U.kick.mul(W.hyper).mul(0.08)));
-    const thin = smoothstep(0.5, 0.15, abs(fract(lanes).sub(0.5)));
-    const streak = smoothstep(head.sub(len), head, rr).mul(float(1).sub(smoothstep(head, head.add(0.003), rr))).mul(smoothstep(0.55, 0.56, hash(lane.add(7.0)))).mul(smoothstep(0.02, 0.12, rr)).mul(thin);
-    const streakCol = mix(vec3(0.75, 0.9, 1.0), palette(lh.add(U.hue)), 0.45).mul(streak).mul(W.warp.mul(wAll).mul(1.6).add(W.hyper.mul(S).mul(0.6)));
+    // (Fine lines, a little wider as they come: never wedges.)
+    const thin = exp(pow(abs(fract(lanes).sub(0.5)).mul(rr).mul(6.28318 / 150).div(rr.mul(0.0016).add(0.0005)), 2).negate());
+    const streak = pow(smoothstep(head.sub(len), head, rr), 2).mul(float(1).sub(smoothstep(head, head.add(0.003), rr))).mul(smoothstep(0.55, 0.56, hash(lane.add(7.0)))).mul(smoothstep(0.02, 0.12, rr)).mul(thin);
+    const streakCol = mix(vec3(0.75, 0.9, 1.0), palette(lh.add(U.hue)), 0.45).mul(streak).mul(W.starry).mul(W.warp.mul(wAll).mul(1.6).add(W.hyper.mul(S).mul(0.6)));
     const flash = pow(W.warp.mul(wAll), 4.0).mul(0.12);
     return vec4(mix(clean, mix(acc.div(6.0), skyCol, skyMask), S).add(streakCol).add(flash), 1);
   })();

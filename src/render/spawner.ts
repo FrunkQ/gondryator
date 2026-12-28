@@ -8,6 +8,7 @@ import * as THREE from 'three/webgpu';
 import type { Pack, PackLayer, MappingRule, RidgeLayer } from '../packs/types';
 import { sampleEnvelope, type Envelope, type Score, type ScoreEvent } from '../score/types';
 import type { CameraRig } from './rig';
+import { shipyard } from './shipyard';
 import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
@@ -102,7 +103,7 @@ export class Spawner {
   constructor(private pack: Pack, private rig: CameraRig, private score: Score, camera: THREE.PerspectiveCamera, material?: THREE.Material, pools?: Pools) {
     this.camera = camera;
     this.probe = camera.clone();
-    this.pools = pools ?? new Pools(200, material);
+    this.pools = pools ?? new Pools(200, material ?? (pack.vehicle === 'ship' ? shipyard() : undefined));
     for (const l of pack.layers) this.layers.set(l.id, { layer: l, events: [], ptr: 0, lead: this.leadOf(l) });
     const models = new Set<string>();
     for (const l of pack.layers) for (const ms of [...Object.values(l.models), ...Object.values(l.rare?.models ?? {}), ...Object.values(l.crowd?.models ?? {})]) ms!.forEach(m => models.add(m));

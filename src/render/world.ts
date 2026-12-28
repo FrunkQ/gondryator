@@ -19,10 +19,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Crossing, type Daylight, type Lamp } from './crossing';
 import { Harbour } from './harbour';
 import { House } from './house';
+import { DeepSky } from './space';
+import { STAR } from './shipyard';
+import { buildCockpit } from './cockpit';
 import { Fires } from './fires';
 import { Cart } from './cart';
 import { NightSky, NIGHT, MOON, nightFog, makeNightGround } from './nightsky';
-import { makeGroundMaterial, makeShipSkyMaterial, makeCanopyMaterial, makeConsoleMaterial, U as SU } from './shaders';
+import { makeGroundMaterial, U as SU } from './shaders';
 import { makePipeline, FX_UNIFORMS } from './fx';
 import { FLAGS } from './flags';
 import { perf } from '../ui/frames';
@@ -77,7 +80,7 @@ export class World {
   readonly void: boolean;
   /** A little open fairground cart on a track that rises and falls (rig.coaster). */
   readonly cart: boolean;
-  private shipSky: THREE.Mesh | null = null;
+  private deep: DeepSky | null = null;
   private nightSky: NightSky | null = null;
   private car: Cart | null = null;
   /** The flames and ghosts of the ghost train; `rides` lists the pooled scenery now in view (main.ts). */
@@ -90,6 +93,8 @@ export class World {
     this.ship = pack.vehicle === 'ship';
     this.void = pack.vehicle === 'void';
     this.cart = pack.vehicle === 'cart';
+    FX_UNIFORMS.starry.value = this.cart ? 0 : 1;
+    FX_UNIFORMS.skyPaint.value = this.ship ? 0.22 : 1;
     this.camera = new THREE.PerspectiveCamera(pack.rig.fov, 16 / 9, 0.05, 4000);
     this.baseFov = pack.rig.fov;
     this.camera.rotation.order = 'YXZ';
@@ -136,15 +141,17 @@ export class World {
     if (this.mode === 'train') {
       // The ground (fields, a river or a road), then what only a railway has: grass, rails, wires.
       if (this.ship) {
-        this.shipSky = new THREE.Mesh(new THREE.SphereGeometry(3000, 64, 32), makeShipSkyMaterial());
-        this.shipSky.renderOrder = -10;
-        this.shipSky.frustumCulled = false;
-        sc.add(this.shipSky);
-        this.sky.visible = false;
+        // Deep space (render/space.ts), and a cockpit to see it from.
+        this.deep = new DeepSky(this.renderer);
+        sc.add(this.deep.dome);
+        this.envScene.add(this.deep.envDome);
+        this.sky.visible = this.sunDisc.visible = false;
         sc.background = new THREE.Color(0x000000);
-        this.buildCockpit();
+        this.train.add(buildCockpit(this.pack));
+        if (FLAGS.env) try { this.envRT = this.pmrem!.fromScene(this.envScene, 0.01, 0.1, 100); sc.environment = this.envRT.texture; sc.environmentIntensity = 0.9; } catch { /* no reflections */ }
       } else if (this.cart) {
         // Midnight (render/nightsky.ts), a fairground car, and fires that burn.
+
         this.nightSky = new NightSky();
         sc.add(this.nightSky.dome);
         this.envScene.add(this.nightSky.envDome);
@@ -252,10 +259,11 @@ export class World {
       dir.set(Math.sin(z) * Math.cos(elev), Math.sin(elev), -Math.cos(z) * Math.cos(elev));
     }
     if (this.cart) dir.copy(MOON);
+    if (this.ship) dir.copy(STAR);
     this.sun.position.copy(dir).multiplyScalar(100);
     this.sunDir.copy(dir);
     // (Once the sun is down, what light there is comes from higher up.)
-    if (day.elev < 3 && !this.cart) { this.sunDir.y = Math.sin(THREE.MathUtils.degToRad(3 + (3 - day.elev) * 2.5)); this.sunDir.normalize(); }
+    if (day.elev < 3 && !this.cart && !this.ship) { this.sunDir.y = Math.sin(THREE.MathUtils.degToRad(3 + (3 - day.elev) * 2.5)); this.sunDir.normalize(); }
     AIR.sunDir.value.copy(dir);
     AIR.stars.value = day.stars;
     this.night = THREE.MathUtils.clamp((12 - day.elev) / 12, 0, 1);
@@ -291,10 +299,11 @@ export class World {
     this.sun.color.copy(sunC);
     this.sun.intensity = inten * 1.35;
     if (this.cart) { this.sun.color.set(0xa9c0ff); this.sun.intensity = 1.5; this.renderer.toneMappingExposure = 1.05; }
+    if (this.ship) { this.sun.intensity = 3.6; this.renderer.toneMappingExposure = 0.95; }
     this.baseSun = this.sun.intensity;
     this.hemi.color.copy(sky).lerp(new THREE.Color(0xffffff), 0.35);
     this.hemi.groundColor.set(0xa89f80).lerp(sunC, 0.15);
-    this.hemi.intensity = this.ship ? 0.45 : this.cart ? 0.75 : this.phys ? 0 : 1.3 + 0.4 * (inten / 2.3);
+    this.hemi.intensity = this.ship ? 0.06 : this.cart ? 0.75 : this.phys ? 0 : 1.3 + 0.4 * (inten / 2.3);
     this.baseHemi = this.hemi.intensity;
     // (Other rides light their leaves with the hemisphere above, plus a little of what surrounds them.)
     if (!this.phys) { AIR.above.value.copy(sky).multiplyScalar(0.25); AIR.below.value.copy(sky).multiplyScalar(0.08); }
@@ -486,64 +495,11 @@ export class World {
     const roof = this.house?.inside ?? 0;
     if (this.house) {
       this.sun.intensity = this.baseSun * (1 - roof);
+      this.scene.environmentIntensity = 0.8 - 0.55 * roof;
       this.hemi.intensity *= 1 - 0.45 * roof;
       this.hemi.color.set(0x9fb2e6).lerp(CANDLE, roof);
       this.hemi.groundColor.set(0x4a2a24).lerp(CANDLE, roof * 0.7);
     }
-  }
-
-  // ------------------------------------------------------------------ starship cockpit
-  /**
-   * An open canopy: one sweep of glass from below the console on the main side, over your head,
-   * down past the other side, held by a few slim ribs. Consoles of blinking buttons under each side.
-   */
-  private buildCockpit() {
-    const eye = this.pack.rig.eyeHeight;
-    const L = 20, R = 2.7, y0 = eye - 0.3, z0 = 0.75;
-    const under = 0.52; // how far the glass wraps below the horizontal, radians
-    const cockpit = new THREE.Group();
-    const glass = new THREE.Mesh(
-      new THREE.CylinderGeometry(R, R, L, 64, 1, true, Math.PI - under, Math.PI + 2 * under).rotateZ(-Math.PI / 2).translate(0, y0, z0),
-      makeCanopyMaterial());
-    glass.renderOrder = 10;
-    cockpit.add(glass);
-    const lit = (c: THREE.ColorRepresentation, e = 0.15) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4, metalness: 0.7, emissive: new THREE.Color(c).multiplyScalar(e) });
-    const frame = lit(this.pack.window.frame);
-    const hull = lit(this.pack.window.wall, 0.2);
-    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
-    const add = (g: THREE.BufferGeometry, m: THREE.Material) => { if (!parts.has(m)) parts.set(m, []); parts.get(m)!.push(g); };
-    // Ribs: thin arcs every few metres, none straight ahead.
-    for (let k = -3; k < 3; k++) {
-      add(new THREE.TorusGeometry(R + 0.02, 0.03, 6, 48, Math.PI + 2 * under).rotateZ(-under).rotateY(Math.PI / 2).translate((k + 0.5) * 3.4, y0, z0), frame);
-    }
-    // Sills along both lower edges of the glass, with a light strip.
-    const sillY = y0 - Math.sin(under) * R, sillZ = Math.cos(under) * R;
-    const strip = new THREE.MeshBasicMaterial({ color: 0x7fe8ff, toneMapped: false });
-    for (const sz of [-1, 1]) {
-      add(new THREE.BoxGeometry(L, 0.12, 0.3).translate(0, sillY - 0.06, z0 + sz * sillZ), frame);
-      add(new THREE.BoxGeometry(L, 0.025, 0.025).translate(0, sillY + 0.01, z0 + sz * (sillZ - 0.16)), strip);
-    }
-    // Floor, and bulkheads closing each end.
-    const floorY = eye - 1.5;
-    add(new THREE.BoxGeometry(L, 0.06, 2 * sillZ).translate(0, floorY, z0), hull);
-    // Each end is a round window of the same glass in a slim frame (a solid bulkhead here was a
-    // big grey wall whenever you looked fore or aft).
-    for (const sx of [-1, 1]) {
-      const end = new THREE.Mesh(new THREE.CircleGeometry(R, 64).rotateY(Math.PI / 2).translate(sx * L / 2, y0, z0), makeCanopyMaterial());
-      end.renderOrder = 10;
-      cockpit.add(end);
-      add(new THREE.TorusGeometry(R, 0.05, 8, 64).rotateY(Math.PI / 2).translate(sx * L / 2, y0, z0), frame);
-      add(new THREE.TorusGeometry(R * 0.55, 0.025, 6, 48).rotateY(Math.PI / 2).translate(sx * L / 2, y0, z0), frame);
-    }
-    // Consoles: a sloping desk under each side of the canopy.
-    const desk = makeConsoleMaterial();
-    for (const sz of [-1, 1]) {
-      const g = new THREE.BoxGeometry(L - 0.4, 0.3, 0.75).rotateX(sz * -0.28).translate(0, sillY - 0.35, z0 + sz * (sillZ - 0.5));
-      add(g, desk);
-      add(new THREE.BoxGeometry(L - 0.4, sillY - 0.5 - floorY, 0.08).translate(0, (sillY - 0.5 + floorY) / 2, z0 + sz * (sillZ - 0.85)), hull);
-    }
-    for (const [m, gs] of parts) cockpit.add(new THREE.Mesh(mergeGeometries(gs, false)!, m));
-    this.train.add(cockpit);
   }
 
   // ------------------------------------------------------------------ stations
@@ -1032,7 +988,7 @@ export class World {
     this.sky.position.set(trainX, 0, tmpPos.z);
     this.phys?.dome.position.set(trainX, 0, tmpPos.z);
     this.nightSky?.dome.position.set(trainX, 0, tmpPos.z);
-    this.shipSky?.position.set(trainX, this.pack.rig.eyeHeight, tmpPos.z);
+    this.deep?.dome.position.set(trainX, this.pack.rig.eyeHeight, tmpPos.z);
     // Keep the shadow box centred on what the camera sees.
     this.sun.target.position.set(trainX, 0, tmpPos.z - 30);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 200);
@@ -1047,6 +1003,7 @@ export class World {
     this.horizon?.update(trainX);
     U_TIME.value = SU.showTime.value;
     this.house?.update(s, trainX);
+    if (this.deep) { this.deep.update(s, Math.min(0.1, Math.max(0, SU.showTime.value - this.carT))); this.carT = SU.showTime.value; }
     if (this.car) {
       const dt = Math.min(0.1, Math.max(0, SU.showTime.value - this.carT));
       this.carT = SU.showTime.value;
@@ -1186,7 +1143,7 @@ export class World {
   /** Re-theme ground tiles (after a seek or when sections arrive). */
   invalidateGround() { for (const t of this.tiles) t.index = -999; }
   /** The song the branch lines follow (null at the station before any song). */
-  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; this.house?.setScore(score); }
+  setScore(score: Score | null) { if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; this.house?.setScore(score); this.deep?.setScore(score); }
   /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
   addCrossing(rig: CameraRig) {
     if (this.pack.house && this.cart) { this.house = new House(this.pack, rig); this.scene.add(this.house.group); }

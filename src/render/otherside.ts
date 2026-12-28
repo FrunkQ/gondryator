@@ -12,6 +12,7 @@ import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Spawner, type GazeSource } from './spawner';
 import { Pools } from './pool';
+import { makeShipyardMaterial } from './shipyard';
 import { makeSceneryMaterial, makeLeafMaterial, makeSpaceMaterial, U } from './shaders';
 import { FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, type Region } from './farworld';
 import { AIR } from './sky';
@@ -61,7 +62,7 @@ export class OtherSide {
     if (side && pack.themes.some(t => t.name === side)) this.pack = pack = { ...pack, themeCycle: [side as any], themeBySection: {} };
     this.discoAlways = side === 'disco';
     // Its own copy of the scenery material: in space the paint is always a little psychedelic.
-    this.material = makeSceneryMaterial({ trip: this.trip });
+    this.material = pack.vehicle === 'ship' ? makeShipyardMaterial(this.trip) : makeSceneryMaterial({ trip: this.trip });
     (this.material as any).side = THREE.DoubleSide; // the mirror flips triangle winding
     this.spawner = new Spawner(pack, rig, score, camera, this.material, new Pools(200, this.material, makeLeafMaterial({ trip: this.trip })));
     this.spawner.group.scale.z = -1;
