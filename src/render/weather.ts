@@ -91,6 +91,8 @@ export class Weather {
   }
 
   update(s: number, yaw: number) {
+    // (The clock has jumped: a seek, or the train pulling away after a wait it ran through. Plan again from here, as crossing.ts does.)
+    if (Math.abs(s - this.last) > 2) this.key = '';
     this.plan(s);
     const w = this.at(s), dt = Math.min(0.1, Math.max(0, s - this.last)), sc = this.score;
     SU.wet.value = w.wet;

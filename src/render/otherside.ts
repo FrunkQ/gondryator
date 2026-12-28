@@ -11,10 +11,11 @@
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Spawner, type GazeSource } from './spawner';
-import { Pools } from './pool';
+import { HANG, Pools } from './pool';
 import { makeShipyardMaterial } from './shipyard';
 import { makeSceneryMaterial, makeLeafMaterial, makeSpaceMaterial, U } from './shaders';
-import { FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, Region } from './farworld';
+import { UNDER, FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, Region } from './farworld';
+import { makeAir, makeLand } from './underside';
 import { BURST, makeCraftSky, makeCraftFloor, makeFlatCraft, makeKraft } from './craft';
 import { craftOf } from './models-craft';
 import { AIR } from './sky';
@@ -49,6 +50,22 @@ export class OtherSide {
   /** The hand-made worlds this ride has, each with its share of the view, its sky and its floor. */
   private crafts: { name: string; region: Region; meshes: THREE.Mesh[] }[] = [];
   private crafted = new Map<string, THREE.Material>();
+  /** How far the hanging world has turned over (0..1), and when it does: worked out once for each part of the song. */
+  private over = { sec: -1, T: Infinity, beat: 0.5 };
+  private turnedOver(s: number, frontier: number) {
+    const { section: sec, index } = sectionAt(this.score, s), v = this.over;
+    if (!sec) return 0;
+    if (v.sec !== index) {
+      // On the hit, if this part has one; or else on the phrase's downbeat nearest its middle.
+      const end = this.score.sections[index + 1]?.t ?? this.score.track.durationSec, len = end - sec.t, downs = this.score.beats.filter(b => b.downbeat && b.t > sec.t + 3.5 && b.t < Math.min(end - 3, frontier)).map(b => b.t);
+      const hit = this.score.moments?.find(m => (m.kind === 'drop' || m.kind === 'lift') && m.t > sec.t + 3.5 && m.t < end - 3)?.t;
+      const mid = hit ?? sec.t + len / 2, near = downs.reduce((a, t) => Math.abs(t - mid) < Math.abs(a - mid) ? t : a, Infinity), i = this.score.beats.findIndex(b => b.t >= near - 0.01);
+      if (end > frontier && !this.score.final) return 0; // (not read to its end yet: ask again)
+      this.over = { sec: index, T: len > 9 ? near : Infinity, beat: i > 0 ? near - this.score.beats[i - 1].t : 0.5 };
+    }
+    const k = THREE.MathUtils.clamp((s - this.over.T) / (this.over.beat * 1.5) + 1, 0, 1);
+    return k * k * (3 - 2 * k);
+  }
   /** 0..1: this world's colours are its own (no looks, no paint). */
   calm = 0;
   private trip = uniform(0);
@@ -82,12 +99,12 @@ export class OtherSide {
     const half = new THREE.SphereGeometry(2400, 48, 24, 0, Math.PI); // (phi 0..π is the +z half)
     this.space = new THREE.Mesh(half, makeSpaceMaterial());
     this.group.add(this.space);
-    for (const name of ['paper', 'crayon', 'comic', 'kraft']) {
+    for (const name of ['paper', 'crayon', 'comic', 'kraft', 'underside']) {
       if (!pack.themes.some(t => t.name === name) || !this.pack.themeCycle.includes(name)) continue;
       const region = name === 'paper' ? FAR.book : new Region();
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), name === 'paper' ? makePaperFloor() : makeCraftFloor(name, region));
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), name === 'paper' ? makePaperFloor() : name === 'underside' ? makeLand(region) : makeCraftFloor(name, region));
       floor.receiveShadow = true;
-      const meshes = [new THREE.Mesh(half, name === 'paper' ? makePaperSky() : makeCraftSky(name, region)), floor];
+      const meshes = [new THREE.Mesh(half, name === 'paper' ? makePaperSky() : name === 'underside' ? makeAir(region) : makeCraftSky(name, region)), floor];
       this.crafts.push({ name, region, meshes });
       this.group.add(...meshes);
     }
@@ -171,14 +188,27 @@ export class OtherSide {
       r.to.value = now && turn && !next ? edge : now || next ? SWEEP : -SWEEP;
       return THREE.MathUtils.clamp(r.share, 0, 1);
     };
-    const open = share(FAR.open, 'cosmos');
-    let book = 0;
+    const open = share(FAR.space, 'cosmos');
+    let book = 0, hung = 0;
     for (const c of this.crafts) {
       const part = share(c.region, c.name);
       book += part;
+      if (c.name === 'underside') {
+        // No ground out there, as among the planets; the land overhead comes down as it turns over.
+        const k = part > 0.001 ? this.turnedOver(s, frontier) : 0, was = HANG.k;
+        HANG.k = k; hung = part * (1 - k);
+        c.meshes[1].position.y = HANG.h * (1 - k) - 0.12 * (1 - k);
+        if (k !== was) this.spawner.pools.rehang();
+      }
       for (const m of c.meshes) { m.visible = part > 0.001; m.position.x = trainX; }
     }
     book = Math.min(1, book);
+    const holes = [FAR.space, ...this.crafts.filter(c => c.name === 'underside').map(c => c.region)].filter(r => r.shows);
+    FAR.open.from.value = holes.length ? Math.min(...holes.map(r => r.from.value)) : SWEEP;
+    FAR.open.to.value = holes.length ? Math.max(...holes.map(r => r.to.value)) : -SWEEP;
+    // (The right way up, it keeps a little of that light: the air all round is bright.)
+    const under = this.crafts.find(c => c.name === 'underside')?.region.share ?? 0;
+    UNDER.value = Math.max(hung, 0.22 * under) * (0.62 - 0.45 * U.night.value);
     this.space.visible = open > 0.001;
     this.space.position.x = trainX;
     // The disco paints the passing scenery too: the trippy surfaces, in the show's colours.
@@ -214,5 +244,5 @@ export class OtherSide {
     PAPER.lamp.value = 0.05 + 0.3 * U.night.value;
   }
 
-  dispose() { FAR.open.from.value = FAR.book.from.value = SWEEP; AIR.clear.value = 0; this.spawner.reset(-1e9); }
+  dispose() { FAR.open.from.value = FAR.space.from.value = FAR.book.from.value = SWEEP; HANG.k = 0; AIR.clear.value = 0; this.spawner.reset(-1e9); }
 }

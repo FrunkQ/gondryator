@@ -29,6 +29,8 @@ export interface PooledObject {
   seed: number;
 }
 
+/** Models that hang from the land overhead (underside.ts): how high it is, and how far the world has turned over (0 hanging .. 1 upright). */
+export const HANG = { h: 11, k: 0 };
 let sharedScenery: THREE.Material | undefined, sharedLeaf: THREE.Material | undefined;
 /** Steps round 0..1 so that neighbours never get close seeds (the golden ratio). */
 let nextSeed = 0;
@@ -112,8 +114,17 @@ export class Pools {
     return n;
   }
 
+  /** Set down again everything that hangs: the land it hangs from is on the move. */
+  rehang() { for (const [name, list] of this.owners) if (name.startsWith('under-')) for (const o of list) this.write(o); }
+
   write(o: PooledObject) {
     const g = o.grow >= 1 ? 1 : easeOutBack(o.grow);
+    if (o.model.startsWith('under-')) {
+      // Turned about the line of sight (not mirrored), so that its lighting stays right; flat at the half-way point.
+      const up = 2 * HANG.k - 1, way = up < 0 ? -1 : 1, big = Math.max(0.001, g);
+      this.meshes.get(o.model)!.set(o.slot, o.x, HANG.h * (1 - HANG.k) + o.y * up, o.z, way * o.sx * big, way * o.sy * Math.max(0.001, g * o.fold * Math.abs(up)), o.sz * big, o.rotY, o.color, o.seed);
+      return;
+    }
     this.meshes.get(o.model)!.set(o.slot, o.x, o.y, o.z, o.sx * Math.max(0.001, g), o.sy * Math.max(0.001, g * o.fold), o.sz * Math.max(0.001, g), o.rotY, o.color, o.seed);
   }
 

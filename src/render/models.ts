@@ -13,6 +13,7 @@ import { SHIP_MODELS } from './models-ship';
 import { HARBOUR_MODELS } from './models-harbour';
 import { TUNNEL_MODELS } from './models-tunnel';
 import { STREET_MODELS } from './models-street';
+import { UNDER_MODELS } from './models-under';
 import { PAPER_MODELS } from './models-paper';
 import { CRAFT_MODELS } from './models-craft';
 
@@ -69,6 +70,7 @@ export const MODELS: Record<string, () => THREE.BufferGeometry> = {
   ...HARBOUR_MODELS,
   ...TUNNEL_MODELS,
   ...STREET_MODELS,
+  ...UNDER_MODELS,
   ...PAPER_MODELS,
   ...CRAFT_MODELS,
   // --- trackside -----------------------------------------------------------------

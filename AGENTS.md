@@ -64,8 +64,9 @@ src/
               minterator.ts   the Minterator (in honour of Jeff Minter): no vehicle, a 360° visualiser around you (/minterator)
               needle.ts       the Needle: riding a stylus down a groove made of the song (render/groove.ts)
               sleigh.ts       the Sleigh, for Christmas: over a snowy valley behind nine reindeer (render/sleigh.ts)
-              other-side.ts   the train's other window: Provence, Cosmos and four hand-made worlds, a pop-up book, a colouring
-                              book, a comic and a cardboard town (`?side=crayon` holds one, `?side=made` goes through all four)
+              other-side.ts   the train's other window: Provence, Cosmos, four hand-made worlds (a pop-up book, a colouring
+                              book, a comic and a cardboard town) and the Underside (`?side=crayon` holds one, `?side=made` goes through
+                              the hand-made ones and the Underside)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
               views.ts        viewing profiles: out of a side window, or facing forward
               around-the-world.ts  hidden until it gets its twist (?pack=around-the-world)
@@ -81,6 +82,9 @@ src/
               farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
               craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,
                            their models models-craft.ts. A new art style is one entry in each, and a theme in packs/other-side.ts
+              underside.ts, models-under.ts  the Underside: a village hanging from the land overhead, with only air below, that turns the right way
+                           up on a downbeat (`?side=underside`; pool.ts hangs any model whose name starts `under-`)
+              three-tuning.ts  what makes three.js build its shaders once, early and in parallel (used by the opening in world.ts)
               models.ts    every model, built from boxes, cylinders and lathes; `T(SURF.x, ...)` picks the surface
                            (helpers in model-kit.ts; the ghost train's in models-spooky.ts, models-fair.ts and models-house.ts, the starship's in models-ship.ts: a new ride can keep its own file)
               space.ts     the starship's sky: nebulae, stars, the vortex, and the black hole it falls towards in a breakdown

@@ -18,7 +18,7 @@ import { instancePosition, instanceTint, instanceSeed, instanceSize } from './in
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
-import { FAR, PAPER, farAngle } from './farworld';
+import { FAR, PAPER, UNDER, farAngle } from './farworld';
 
 /** Uniforms shared by every procedural material and the post effects; the FX director writes them. */
 export const U = {
@@ -335,7 +335,8 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
   const selfGlow = base.mul(is(SURF.glow)).mul(float(0.7).add(U.night.mul(1.5)));
-  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp));
+  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp))
+    .add(real.mul(UNDER).mul(step(cameraPosition.z, positionWorld.z)).mul(normalWorldGeometry.y.negate().mul(0.5).add(0.62).clamp(0, 1)));
   return m;
 }
 
@@ -438,7 +439,7 @@ export function makeSpaceMaterial(): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
   m.colorNode = Fn(() => {
     const d = positionWorld.sub(cameraPosition).normalize(), a = farAngle();
-    Discard(a.lessThan(FAR.open.from).or(a.greaterThan(FAR.open.to)));
+    Discard(a.lessThan(FAR.space.from).or(a.greaterThan(FAR.space.to)));
     // Stars in three sizes, thicker along a band that runs up and across the sky.
     const band = exp(pow(dot(d, vec3(0.42, 0.8, -0.43)), 2.0).mul(-9)), dust = mx_noise_float(d.mul(4.3).add(11)).mul(0.5).add(0.5);
     const stars = (k: number, th: number, size: number) => {
