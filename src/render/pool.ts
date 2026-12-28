@@ -19,6 +19,8 @@ export interface PooledObject {
   color: THREE.Color;
   // Animation
   grow: number; // 0..1 spawn-in animation progress (1 = done)
+  /** 0 folded flat on the ground .. 1 standing: the page turn, and pop-ups (spawner.ts). */
+  fold: number;
   vx: number; // world velocity along x (moving objects like the passing train)
   t0: number; // show time the x refers to (for movers)
   // Bookkeeping for the spawner
@@ -66,12 +68,12 @@ export class Pools {
     const owners = this.owners.get(model)!;
     if (m.count >= m.capacity) return null;
     const o = this.free.pop() ?? {
-      model, slot: -1, x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, rotY: 0, color: new THREE.Color(1, 1, 1), grow: 1, vx: 0, t0: 0, tag: 0, seed: 0,
+      model, slot: -1, x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, rotY: 0, color: new THREE.Color(1, 1, 1), grow: 1, fold: 1, vx: 0, t0: 0, tag: 0, seed: 0,
     };
     o.model = model;
     if (!m.mesh.userData.used) { m.mesh.userData.used = true; perf.mark(`first ${model}`); }
     o.slot = m.count;
-    o.grow = 1; o.vx = 0; o.t0 = 0; o.rotY = 0; o.y = 0;
+    o.grow = 1; o.fold = 1; o.vx = 0; o.t0 = 0; o.rotY = 0; o.y = 0;
     o.seed = nextSeed = (nextSeed + 0.61803399) % 1;
     o.color.setRGB(1, 1, 1);
     owners[o.slot] = o;
@@ -96,9 +98,21 @@ export class Pools {
     this.free.push(o);
   }
 
+  /** The same object in another costume: it keeps its place, its turn and its seed. */
+  swap(o: PooledObject, model: string): PooledObject | null {
+    if (o.model === model) return o;
+    const { x, y, z, sx, sy, sz, rotY, grow, fold, vx, t0, seed } = o, color = o.color.clone();
+    this.release(o);
+    const n = this.acquire(model);
+    if (!n) return null;
+    Object.assign(n, { x, y, z, sx, sy, sz, rotY, grow, fold, vx, t0, seed });
+    n.color.copy(color);
+    return n;
+  }
+
   write(o: PooledObject) {
     const g = o.grow >= 1 ? 1 : easeOutBack(o.grow);
-    this.meshes.get(o.model)!.set(o.slot, o.x, o.y, o.z, o.sx * Math.max(0.001, g), o.sy * Math.max(0.001, g), o.sz * Math.max(0.001, g), o.rotY, o.color, o.seed);
+    this.meshes.get(o.model)!.set(o.slot, o.x, o.y, o.z, o.sx * Math.max(0.001, g), o.sy * Math.max(0.001, g * o.fold), o.sz * Math.max(0.001, g), o.rotY, o.color, o.seed);
   }
 
   flush() {

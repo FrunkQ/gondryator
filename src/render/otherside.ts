@@ -1,6 +1,8 @@
 // The other window. A second pass-by spawner, mirrored to the far side of the carriage, plays the
-// same score into invented worlds that alternate by section (see packs/other-side.ts). When the
-// world is space, a starfield dissolves in over the real sky on that side, with a floor of stars.
+// same score into invented worlds that alternate by section (see packs/other-side.ts). Each new world
+// arrives like a page turning (spawner.ts `pageTurn`, render/farworld.ts): a clean edge sweeps across
+// the window in the beat before its section. Space has stars all the way down; the pop-up book has a
+// paper sky and floor.
 // On breakdowns and drops the disco takes over: the Minterator's backdrops (render/visualiser.ts)
 // fill that side of the sky and the floor, on the same score, while the scenery keeps passing in
 // trippy paint. The intro and the last stretch stay the ride itself.
@@ -11,6 +13,8 @@ import { uniform } from 'three/tsl';
 import { Spawner, type GazeSource } from './spawner';
 import { Pools } from './pool';
 import { makeSceneryMaterial, makeLeafMaterial, makeSpaceMaterial, U } from './shaders';
+import { FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, type Region } from './farworld';
+import { AIR } from './sky';
 import type { Pack } from '../packs/types';
 import type { CameraRig } from './rig';
 import { sectionAt, type Score } from '../score/types';
@@ -39,8 +43,9 @@ export class OtherSide {
   readonly group = new THREE.Group();
   spawner: Spawner;
   private space: THREE.Mesh;
-  private floor: THREE.Mesh;
-  private reveal = uniform(0);
+  private paper: THREE.Mesh[] = [];
+  /** 0..1: this world's colours are its own (no looks, no paint). */
+  calm = 0;
   private trip = uniform(0);
   private material: THREE.Material;
   private gaze: MirroredGaze | null = null;
@@ -61,16 +66,17 @@ export class OtherSide {
     this.spawner = new Spawner(pack, rig, score, camera, this.material, new Pools(200, this.material, makeLeafMaterial({ trip: this.trip })));
     this.spawner.group.scale.z = -1;
     this.group.add(this.spawner.group);
-    // Space: half a sphere of stars on the far side, and a starry floor to hide the fields.
-    const spaceMat = makeSpaceMaterial(this.reveal);
-    this.space = new THREE.Mesh(new THREE.SphereGeometry(2400, 48, 24, 0, Math.PI), spaceMat);
-    // phi 0..π is already the +z half.
-    this.space.frustumCulled = false;
-    this.space.renderOrder = -6;
-    const floorMat = makeSpaceMaterial(this.reveal, true);
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), floorMat);
-    this.floor.frustumCulled = false;
-    this.group.add(this.space, this.floor);
+    // Space: half a sphere of stars, right down to below the rails (the ground opens to show it).
+    const half = new THREE.SphereGeometry(2400, 48, 24, 0, Math.PI); // (phi 0..π is the +z half)
+    this.space = new THREE.Mesh(half, makeSpaceMaterial());
+    this.group.add(this.space);
+    if (pack.themes.some(t => t.name === 'paper')) {
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), makePaperFloor());
+      floor.receiveShadow = true;
+      this.paper = [new THREE.Mesh(half, makePaperSky()), floor];
+      this.group.add(...this.paper);
+    }
+    for (const m of [this.space, ...this.paper]) { m.frustumCulled = false; m.renderOrder = -6; }
     this.disco = this.makeDisco(score, camera);
   }
 
@@ -101,6 +107,7 @@ export class OtherSide {
     const { section: sec, index } = sectionAt(sc, s);
     if (!sec || sec.label === 'intro' || sec.label === 'outro' || index === 0) return false;
     if (sc.final && s > sc.track.durationSec - 15) return false;
+    if (this.pack.ownMoments?.includes(this.spawner.themeAt(s))) return false;
     if (sec.label === 'breakdown' || sec.label === 'drop') return true;
     for (const m of sc.moments ?? []) {
       if (m.t > s) break;
@@ -123,25 +130,34 @@ export class OtherSide {
   }
 
   /** Objects hidden until the train leaves for space (for shader warm-up). */
-  get hidden(): THREE.Object3D[] { return [this.space, this.floor, ...(this.pack.farTakeover === false ? [] : [...this.disco.meshes, ...(this.discoFloor ? [this.discoFloor] : [])])]; }
+  get hidden(): THREE.Object3D[] { return [this.space, ...this.paper, ...(this.pack.farTakeover === false ? [] : [...this.disco.meshes, ...(this.discoFloor ? [this.discoFloor] : [])])]; }
 
   reset(s: number) { this.spawner.reset(s); this.disco.reset(s); }
 
   update(s: number, dt: number, gaze: GazeSource, frontier: number, running: boolean, trainX: number) {
     this.gaze ??= new MirroredGaze(gaze, THREE.MathUtils.degToRad(this.pack.rig.maxYaw));
     this.spawner.update(s, dt, this.gaze, frontier, running);
-    // Both fade in over the second before their section starts (looking 1.2 s ahead, quick
-    // ease), so they are full on its first beat.
-    const cosmos = running && this.spawner.themeAt(s + 1.2) === 'cosmos';
-    const k = 1 - Math.exp(-dt / 0.45);
-    this.reveal.value += ((cosmos ? 1.05 : -0.05) - this.reveal.value) * k;
+    const theme = running ? this.spawner.themeAt(s) : '', turn = this.spawner.pageAt(s, frontier);
+    // The edge between the worlds crosses the window in the beat before the section, from ahead.
+    const edge = turn ? SWEEP - 2 * SWEEP * turn.k : 0;
+    const share = (r: Region, name: string) => {
+      const now = running && theme === name, next = running && !!turn && turn.theme === name;
+      r.from.value = now ? -SWEEP : next ? edge : SWEEP;
+      r.to.value = now && turn && !next ? edge : now || next ? SWEEP : -SWEEP;
+      return THREE.MathUtils.clamp(r.share, 0, 1);
+    };
+    const open = share(FAR.open, 'cosmos'), book = share(FAR.book, 'paper');
+    this.space.visible = open > 0.001;
+    for (const m of this.paper) { m.visible = book > 0.001; m.position.x = trainX; }
+    this.space.position.x = trainX;
     // The disco paints the passing scenery too: the trippy surfaces, in the show's colours.
-    this.trip.value = Math.max(U.trip.value, U.tripFar.value, this.reveal.value * 0.3, this.discoReveal.value * 0.6, this.minTrip);
-    this.space.visible = this.floor.visible = this.reveal.value > 0.01;
-    this.space.position.x = this.floor.position.x = trainX;
+    this.trip.value = Math.max(U.trip.value, U.tripFar.value, open * 0.3, this.discoReveal.value * 0.6, this.minTrip);
+    this.calm = Math.max(book, open * 0.75) * (1 - this.discoReveal.value);
+    AIR.clear.value = Math.max(open, book);
+    if (book > 0) this.colourIn(s);
     // The disco fades in and out with its parts of the song; it only runs while it shows.
     // It fades in over the second before the break or drop, so it is full on the beat.
-    const disco = running && this.discoAt(s + 1.2);
+    const disco = running && this.discoAt(s + 1.2), k = 1 - Math.exp(-dt / 0.45);
     this.discoReveal.value += ((disco ? 1.05 : -0.05) - this.discoReveal.value) * k;
     this.discoReveal.value = Math.max(0, Math.min(1, this.discoReveal.value));
     const on = this.discoReveal.value > 0.01;
@@ -150,5 +166,21 @@ export class OtherSide {
     if (on || disco) this.disco.update(s, dt, gaze, frontier, running);
   }
 
-  dispose() { this.spawner.reset(-1e9); }
+  /**
+   * The pop-up book's breakdown is drawn in pencil: the colour drains away in its first bar, creeps
+   * back as the music gathers itself, and floods in on the hit that ends it. After a drop, a paper sun.
+   */
+  private colourIn(s: number) {
+    const { section: sec, index } = sectionAt(this.score, s), next = this.score.sections[index + 1];
+    let ink = 1, sun = 0.35;
+    if (sec?.label === 'breakdown') {
+      const through = next ? THREE.MathUtils.clamp((s - sec.t) / Math.max(1, next.t - sec.t), 0, 1) : 0.5;
+      ink = Math.max(1 - (s - sec.t) / 1.6, 0.45 * through ** 3, 0.03); sun = 0;
+    } else if (sec?.label === 'drop') { const r = THREE.MathUtils.clamp((s - sec.t) / 4, 0, 1); sun = r * (2 - r); }
+    PAPER.ink.value = Math.min(1, ink);
+    PAPER.sun.value = sun;
+    PAPER.lamp.value = 0.05 + 0.3 * U.night.value;
+  }
+
+  dispose() { FAR.open.from.value = FAR.book.from.value = SWEEP; AIR.clear.value = 0; this.spawner.reset(-1e9); }
 }

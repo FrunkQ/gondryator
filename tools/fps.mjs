@@ -2,7 +2,7 @@
 // times the frames at chosen moments, with the frame-rate limit off and the quality governor held still
 // (so the numbers say what a frame costs, and 60 fps means under 16.7 ms).
 //   npm run build && node tools/fps.mjs [--pack star-guitar,minterator] [--at 5,30,43,55] [--secs 4]
-//     [--gpu low] [--webgl] [--w 1920 --h 1080] [--query "..."] [--root dist] [--json out.json]
+//     [--gpu low] [--webgl] [--w 1920 --h 1080] [--query "..."] [--look yaw,pitch] [--root dist] [--json out.json]
 // Run it with nothing else using the card. A slow frame (over 25 ms) is counted separately: those are
 // the hitches a rider sees. --governed leaves the governor on and shows where it settles.
 import { chromium } from 'playwright-core';
@@ -54,7 +54,8 @@ for (const pack of arg('pack', 'star-guitar,minterator').split(',')) {
   if (!has('governed')) await page.evaluate(() => { const w = window.app.world; w.adaptQuality = () => {}; });
   if (has('warmed')) await page.waitForFunction(() => window.app.world.warmPending === 0, null, { timeout: 60000, polling: 200 }).catch(() => console.log('  (shaders still building)'));
   for (const t of at) {
-    const r = await page.evaluate(async ([t, secs]) => {
+    const r = await page.evaluate(async ([t, secs, look]) => {
+      if (look) { const l = window.app.look; l.targetYaw = l.yaw = look[0] * Math.PI / 180; l.targetPitch = l.pitch = (look[1] ?? 0) * Math.PI / 180; }
       const raf = () => new Promise(r => requestAnimationFrame(r));
       window.app.seek(t);
       const w0 = performance.now();
@@ -67,7 +68,7 @@ for (const pack of arg('pack', 'star-guitar,minterator').split(',')) {
       const q = f => d[Math.min(d.length - 1, Math.floor(d.length * f))];
       const w = window.app.world;
       return { t, ms: +(d.reduce((a, b) => a + b, 0) / d.length).toFixed(2), median: +q(0.5).toFixed(2), p95: +q(0.95).toFixed(2), worst: +q(1).toFixed(1), slow: d.filter(x => x > 25).length, frames: d.length, s: +window.__gondry.s.toFixed(1), px: +w.pixelRatio.toFixed(2), objects: window.__gondry.objects };
-    }, [t, secs]);
+    }, [t, secs, arg('look', null)?.split(',').map(Number)]);
     all.push({ pack, card, ...r });
     console.log(`  ${String(t).padStart(5)} s  ${(1000 / r.ms).toFixed(0).padStart(4)} fps  mean ${r.ms} ms  p95 ${r.p95}  worst ${r.worst}  slow ${r.slow}/${r.frames}  pixels x${r.px}  ${r.objects ?? 0} objects`);
   }

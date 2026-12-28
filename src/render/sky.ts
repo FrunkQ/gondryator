@@ -31,6 +31,8 @@ export const AIR = {
   below: uniform(new THREE.Color(0.1, 0.12, 0.06)),
   /** Haze per metre at ground level. */
   haze: uniform(0.0012),
+  /** 0..1: how much of the haze is lifted out of the far window (render/farworld.ts). */
+  clear: uniform(0),
   /** 0..1: how far the stars are out. */
   stars: uniform(0),
   /** 0: clear sky, 1: every cloud there is. */
@@ -86,7 +88,8 @@ export const hazeRun = (D: any) => D.sub(float(1).sub(exp(D.div(-110))).mul(85))
 export const hazeNode = Fn(() => {
   const V = positionWorld.sub(cameraPosition), D = length(V);
   const h = exp(positionWorld.y.max(0).mul(-1 / 70)).mul(0.7).add(0.3);
-  const T = exp(hazeRun(D).mul(AIR.haze).mul(h).negate().mul(vec3(0.8, 1.0, 1.25)));
+  // (The far window's paper country and open space are clear: they have no weather.)
+  const T = exp(hazeRun(D).mul(AIR.haze).mul(AIR.clear.mul(step(0, V.z)).oneMinus()).mul(h).negate().mul(vec3(0.8, 1.0, 1.25)));
   return vec4(output.rgb.mul(T).add(airColour(V.div(D)).mul(vec3(1).sub(T))), output.a);
 })();
 

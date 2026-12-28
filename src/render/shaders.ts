@@ -13,11 +13,12 @@ import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, select, abs, floor, fract, sin, cos, clamp, smoothstep, step,
   positionGeometry, normalGeometry, positionWorld, normalWorld, vertexColor, fwidth, length, max, min, dot, bumpMap, time,
   mx_noise_float, mx_worley_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
-  asin, texture, exp, normalize, cross, If, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
+  asin, texture, exp, normalize, cross, If, Discard, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
 import { instancePosition, instanceTint, instanceSeed, instanceSize } from './instancing';
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
+import { FAR, PAPER, farAngle } from './farworld';
 
 /** Uniforms shared by every procedural material and the post effects; the FX director writes them. */
 export const U = {
@@ -45,6 +46,8 @@ export const SURF = {
   leaf: 16, facade: 17, works: 18, birch: 19,
   // Hills under wood and pasture.
   hill: 20,
+  // Cut card (models-paper.ts): from 21 in the middle to 21.4 at the edge.
+  card: 21,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -282,7 +285,15 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Stripes ride up the buildings with the beat.
   const stripe = smoothstep(0.42, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))).mul(smoothstep(0.58, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))));
   const tripCol = mix(trippy, palette(bands.add(0.5)), stripe.mul(0.7));
-  m.colorNode = mix(real, tripCol, TRIP).mul(instanceTint);
+  // --- card: flat colour with a white cut edge; with the ink gone, cream with a pencil outline and hatching
+  const isCard = step(20.6, id), rim = id.sub(21).div(0.4).clamp(0, 1);
+  const wide = clamp(length(fwidth(p)).mul(3), 0, 0.35); // (a line far off is drawn wider, or it would vanish)
+  const pen = smoothstep(float(0.42).sub(wide), float(0.55).sub(wide), rim.add(mx_noise_float(p.mul(2.3)).mul(0.16))).mul(smoothstep(0.98, 0.8, rim));
+  const hatch = smoothstep(0.3, 0.1, abs(fract(p.x.add(p.y).mul(1.6)).sub(0.5))).mul(aaFade(p.xy, 0.62)).mul(smoothstep(0.35, 0.1, dot(base, vec3(0.3, 0.6, 0.1)))).mul(0.5);
+  const inked = mix(base, vec3(0.88, 0.85, 0.77), smoothstep(0.62, 0.7, rim)), drawn = mix(vec3(0.74, 0.62, 0.42), vec3(0.035, 0.045, 0.09), max(pen, hatch).mul(0.95));
+  real = mix(real, mix(drawn, inked, PAPER.ink).mul(fine.mul(0.05).mul(fadeFine).add(1)), isCard);
+  const TRIPPED = TRIP.mul(isCard.oneMinus());
+  m.colorNode = mix(real, tripCol, TRIPPED).mul(instanceTint);
 
   m.roughnessNode = float(0.9)
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
@@ -316,11 +327,11 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
   // Every room has its own lamp: amber or cooler, bright or barely on, and it falls off towards the ceiling.
   const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
-  const tripGlow = tripCol.mul(TRIP).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
+  const tripGlow = tripCol.mul(TRIPPED).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
   const selfGlow = base.mul(is(SURF.glow)).mul(float(0.7).add(U.night.mul(1.5)));
-  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow);
+  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp));
   return m;
 }
 
@@ -377,7 +388,13 @@ export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMa
   const field = mix(mix(lawn, crop, out.mul(0.85)), mix(soil, sown, smoothstep(0.35, 0.75, ridge.add(clump.sub(0.5).mul(0.5)))), fine).mul(texel);
   // One ground runs under both windows: on a two-window ride only the far side takes the paint.
   const trip = max(U.trip, U.tripFar.mul(smoothstep(0.0, 4.0, wp.z.sub(cameraPosition.z))));
-  m.colorNode = vec4(mix(field.mul(detail), tripCol, trip.mul(0.85)), 1);
+  const paint = vec4(mix(field.mul(detail), tripCol, trip.mul(0.85)), 1);
+  // Out among the planets there is no ground at all beyond the ballast.
+  m.colorNode = Fn(() => {
+    const a = farAngle();
+    Discard(wp.z.sub(cameraPosition.z).greaterThan(3.3).and(a.greaterThan(FAR.open.from)).and(a.lessThan(FAR.open.to)));
+    return paint;
+  })();
   m.normalNode = bumpMap(ridge.mul(fine).mul(2.2).add(clump.mul(0.8).add(stalk.mul(0.4)).mul(clamp(float(1).sub(far.mul(1.5)), 0, 1))), 0.35);
   m.emissiveNode = tripCol.mul(trip).mul(U.kick.mul(0.5));
   return m;
@@ -402,49 +419,25 @@ export function makeDanceFloorMaterial(): THREE.MeshStandardNodeMaterial {
 }
 
 /** The sky beyond the other window when the train crosses into space: stars of several sizes,
- * slow nebula clouds in the palette, and a dissolve edge that eats the real sky away. */
-/**
- * `floor`: the plane under it. It mirrors the sky (so the nebula and stars go on below the
- * horizon, like a dark glassy lake), with a grid of light lines fixed to the world, so they stream
- * past as the train moves and keep the ride feeling fast.
- */
-export function makeSpaceMaterial(reveal: any, floor_ = false): THREE.MeshBasicNodeMaterial {
-  const m = new THREE.MeshBasicNodeMaterial({ side: floor_ ? THREE.DoubleSide : THREE.BackSide, fog: false, depthWrite: true });
-  const look = positionWorld.sub(cameraPosition).normalize();
-  const d = floor_ ? vec3(look.x, look.y.negate(), look.z) : positionLocal.normalize();
-  const stars = (k: number, th: number) => {
-    const c = floor(d.mul(k));
-    const h = hash(c.dot(vec3(1.0, 57.0, 113.0)));
-    const f = fract(d.mul(k)).sub(0.5);
-    return step(th, h).mul(smoothstep(0.35, 0.0, length(f)));
-  };
-  const twinkle = sin(U.showTime.mul(3.0).add(hash(floor(d.mul(400.0)).dot(vec3(3, 7, 11))).mul(40.0))).mul(0.3).add(0.7);
-  const field = stars(400, 0.985).mul(twinkle).add(stars(160, 0.992).mul(1.6)).add(stars(60, 0.996).mul(3.0));
-  const neb = mx_noise_float(d.mul(2.2).add(vec3(0, U.showTime.mul(0.01), 0))).mul(0.5).add(0.5);
-  const neb2 = mx_noise_float(d.mul(5.0).add(7.0)).mul(0.5).add(0.5);
-  const cloud = pow(max(neb.mul(neb2), 0.0), 2.2).mul(1.6);
-  const tint = pow(palette(neb.mul(0.6).add(U.hue).add(0.55)), vec3(2.0));
-  const col = vec3(0.004, 0.006, 0.015).add(tint.mul(cloud).mul(float(0.5).add(U.kick.mul(0.4)))).add(vec3(field));
-  // Dissolve: noise threshold sweeps with `reveal`, with a hot glowing edge.
-  const n = mx_noise_float(d.mul(6.0)).mul(0.5).add(0.5);
-  const edge = smoothstep(0.06, 0.0, abs(n.sub(reveal)));
-  let out = col;
-  if (floor_) {
-    // The mirror matches the sky exactly at the horizon (so there is no seam), then darkens
-    // towards your feet.
-    const near = smoothstep(0.0, 0.45, look.y.negate());
-    const p = positionWorld;
-    // Lines across the track every 24 m (they rush past), and along it every 30 m (lanes).
-    const across = smoothstep(0.06, 0.0, abs(fract(p.x.div(24.0)).sub(0.5)).sub(0.47));
-    const along = smoothstep(0.05, 0.0, abs(fract(p.z.div(30.0)).sub(0.5)).sub(0.48));
-    const grid = max(across, along.mul(0.6));
-    const fade = smoothstep(900.0, 60.0, length(p.sub(cameraPosition)));
-    const glow = pow(palette(U.hue.add(p.x.mul(0.002))), vec3(1.6)).mul(grid).mul(fade).mul(float(0.55).add(U.kick.mul(0.9)));
-    out = col.mul(float(1).sub(near.mul(0.75))).add(glow);
-  }
-  m.colorNode = out.add(vec3(1.0, 0.55, 0.9).mul(edge).mul(3.0));
-  m.opacityNode = step(n, reveal);
-  m.alphaTest = 0.5;
+ * slow nebula clouds in the palette. The ball goes all the way under: there is no floor out there. */
+export function makeSpaceMaterial(): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
+  m.colorNode = Fn(() => {
+    const d = positionWorld.sub(cameraPosition).normalize(), a = farAngle();
+    Discard(a.lessThan(FAR.open.from).or(a.greaterThan(FAR.open.to)));
+    // Stars in three sizes, thicker along a band that runs up and across the sky.
+    const band = exp(pow(dot(d, vec3(0.42, 0.8, -0.43)), 2.0).mul(-9)), dust = mx_noise_float(d.mul(4.3).add(11)).mul(0.5).add(0.5);
+    const stars = (k: number, th: number, size: number) => {
+      const q = d.mul(k), h = hash(floor(q).dot(vec3(1, 57, 113))), f = fract(q).sub(0.5).add(vec3(hash(h.mul(91)), hash(h.mul(57)), hash(h.mul(33))).sub(0.5).mul(0.5));
+      return step(th, h.add(band.mul(dust).mul(0.02))).mul(smoothstep(size, 0.0, length(f))).mul(pow(fract(h.mul(711)), 3.0).mul(1.6).add(0.15));
+    };
+    const twinkle = sin(U.showTime.mul(3).add(hash(floor(d.mul(300)).dot(vec3(3, 7, 11))).mul(40))).mul(0.25).add(0.75);
+    const field = stars(300, 0.985, 0.3).mul(twinkle).add(stars(120, 0.993, 0.22).mul(2.2)).add(stars(45, 0.997, 0.12).mul(5));
+    const neb = mx_noise_float(d.mul(1.7).add(vec3(0, U.showTime.mul(0.01), 3))).mul(0.5).add(0.5);
+    const cloud = pow(max(neb.mul(dust).mul(1.5), 0.0), 2.4).add(band.mul(dust).mul(0.35));
+    const tint = pow(palette(neb.mul(0.4).add(U.hue).add(0.55)), vec3(1.8));
+    return vec4(vec3(0.004, 0.006, 0.015).add(tint.mul(cloud).mul(float(0.42).add(U.kick.mul(0.25)))).add(vec3(0.9, 0.95, 1).mul(field)), 1);
+  })();
   return m;
 }
 
@@ -545,7 +538,10 @@ export const SHELL_RISE = 1.3;
 export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: boolean }): THREE.MeshBasicNodeMaterial {
   // (The floor writes depth, so the ground under it stays hidden.)
   const m = new THREE.MeshBasicNodeMaterial({ side: far?.floor ? THREE.DoubleSide : THREE.BackSide, fog: false, depthWrite: !!far?.floor });
-  const d = far ? positionWorld.sub(cameraPosition).normalize() : positionLocal.normalize();
+  // (The floor is polished: it shows the picture above it, upside down and rippled, never the empty half below.)
+  const look = positionWorld.sub(cameraPosition).normalize();
+  const shake = far?.floor ? mx_noise_float(positionWorld.xz.mul(vec2(0.35, 1.1))).mul(0.035) : float(0);
+  const d = !far ? positionLocal.normalize() : far.floor ? vec3(look.x.add(shake), abs(look.y).add(shake.abs()), look.z).normalize() : look;
   if (far) { m.transparent = true; m.opacityNode = far.reveal; }
   // In the show all round you there is no ground, so the horizon need not stay level: tilt.x leans
   // it (radians) about a level axis that turns slowly (tilt.y), so the horizon-hugging elements
@@ -835,12 +831,19 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
   // The lift lands (V.releaseT seconds ago): a shockwave out of your gaze.
   const shockX = angS.sub(V.releaseT.mul(2.6)).div(0.09);
   const shock = exp(shockX.mul(shockX).negate()).mul(exp(V.releaseT.mul(-1.2)));
-  const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9)).add(vec3(shock.mul(1.4)));
+  const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9)).add(paletteAt(angS.mul(0.3).add(V.mixes.w).add(0.5)).mul(0.5).add(0.08).mul(shock));
   arcCol = arcCol.mul(float(1.0).sub(strobe.mul(0.25))).add(windUp);
   // The crash: a flash in the new scene's own colours, bursting from your gaze, that hides the old one going.
   // (It was the picture inverted: on a dark stage, a white screen going grey for half a second.)
   const burst = paletteAt(angS.mul(0.35).add(V.mixes.w)).add(0.03).mul(exp(angT0.mul(-1.5)).mul(1.5).add(0.12));
-  m.colorNode = arcCol.mul(V.crash.add(1.0)).add(burst.mul(V.crash.mul(V.crash)));
+  const shown = arcCol.mul(V.crash.add(1.0)).add(burst.mul(V.crash.mul(V.crash)));
+  if (far?.floor) {
+    // A dance floor of 3 m tiles, faintly lit always and brighter in a few places on each kick, streaming by.
+    const q = positionWorld.xz.div(3), cell = floor(q), f = abs(fract(q).sub(0.5)), w = length(fwidth(q));
+    const r = hash(cell.x.add(cell.y.mul(91))), on = step(0.8, fract(r.mul(13.7).add(floor(U.hue.mul(8)).mul(0.37))));
+    const joint = smoothstep(0.47, float(0.45).sub(w.min(0.4)), max(f.x, f.y)), near = smoothstep(260, 20, length(positionWorld.sub(cameraPosition)));
+    m.colorNode = shown.mul(0.55).add(palette(r.mul(0.3).add(U.hue)).mul(joint).mul(near.mul(0.8).add(0.2)).mul(on.mul(U.kick.mul(0.5).add(0.12)).add(0.05)));
+  } else m.colorNode = shown;
   return m;
 }
 

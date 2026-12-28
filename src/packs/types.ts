@@ -48,6 +48,8 @@ export interface PackLayer {
   stretch?: string[];
   /** Colour tints per theme (multiplied with the model's own colours). */
   tints?: Record<ThemeName, string[]>;
+  /** Worlds without a floor: how high its things float there, m (between the two, seeded by the note), and how much higher each semitone. */
+  float?: Partial<Record<ThemeName, { y: [number, number]; perSemitone?: number; scale?: number }>>;
   /** Ground offset, metres (e.g. sink hills). */
   y?: number;
   /** Which side of the track. 1 = in front of the window (default), -1 = behind (wraparound packs). */
@@ -66,6 +68,8 @@ export interface MappingRule {
 }
 
 export interface AmbientLayer {
+  /** Worlds without a floor: how high its things float there, m. */
+  float?: Partial<Record<ThemeName, [number, number]>>;
   depthMin: number;
   depthMax: number;
   /** Objects per 100 m of travel, per theme. */
@@ -217,6 +221,13 @@ export interface Pack {
    * up to the ghost-train sign again, with the end card on it). Default 'terminus'.
    */
   end?: { template: 'terminus' | 'arrival-screen' | 'ghost-gate' };
+  /**
+   * The page turn: in the beat before a new world everything standing folds flat, and stands up again as
+   * the new world on the section's first beat, so nothing of the old one lingers in view.
+   */
+  pageTurn?: boolean;
+  /** Worlds that keep their own breakdowns and drops (elsewhere the disco takes over the far window). */
+  ownMoments?: ThemeName[];
   /** Things that happen on structure: overpass at new sections, passing train in breakdowns. */
   sectionEvents?: { onNewSection?: string; onBreakdown?: string; /** How far out the breakdown convoy passes, m (default 4.3: the next track). */ breakdownDepth?: number };
   /**

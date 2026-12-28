@@ -43,6 +43,8 @@ interface Live {
   measured: boolean;
   /** Entry timing: how far the model's middle sits past its front edge (so the front enters on the beat). */
   xOff?: number;
+  /** What it stands for, so that a page turn can give it another costume. */
+  theme?: string; redress?: (theme: string) => PooledObject | null;
   /** Where on screen it lands on its sound (1 entry edge, 0 middle, -1 leaving edge), for the hit metric. */
   place?: number;
 }
@@ -244,6 +246,7 @@ export class Spawner {
       while (lo < hi) { const m = (lo + hi) >> 1; if (ls.events[m].e.t + ls.lead < s) lo = m + 1; else hi = m; }
       ls.ptr = lo;
     }
+    this.turn.at = -1e9;
     this.sectionPtr = 0;
     while (this.sectionPtr < this.score.sections.length && this.score.sections[this.sectionPtr].t + 12 < s) this.sectionPtr++;
     this.lastS = s;
@@ -251,6 +254,7 @@ export class Spawner {
 
   update(s: number, dt: number, gaze: GazeSource, frontier: number, running: boolean) {
     this.ingest();
+    if (this.pack.pageTurn) this.findTurn(s, frontier);
     const yawMax = THREE.MathUtils.degToRad(this.rig.spec.maxYaw);
 
     if (running) {
@@ -315,11 +319,78 @@ export class Spawner {
           if (this.metric.recent.length > 64) this.metric.recent.shift();
         }
       }
-      this.pools.write(o);
+      if (this.pack.pageTurn) this.turnPage(l, s);
+      this.pools.write(l.obj);
     }
     this.updateAmbient(s);
+    if (this.pack.pageTurn && running) this.turnAmbient(s);
     this.pools.flush();
     this.lastS = s;
+  }
+
+  /** The page turn in hand (pack `pageTurn`): its beat, the length of one beat, and the world it brings. */
+  private turn = { T: -1e9, beat: 0.5, theme: '', at: -1e9 };
+  private findTurn(s: number, frontier: number) {
+    const u = this.turn;
+    if (Math.abs(s - u.at) < 0.05) return;
+    u.at = s; u.T = -1e9;
+    const secs = this.score.sections;
+    for (let i = 1; i < secs.length; i++) {
+      const t = secs[i].t;
+      if (t - 1.4 > s || t > frontier) break;
+      // (A drop is a turn too, even where the world stays: everything goes flat, then stands up on it.)
+      if (this.themeAt(t) !== this.themeAt(secs[i - 1].t) || (secs[i].label === 'drop' && this.pack.ownMoments?.includes(this.themeAt(t)))) u.T = t;
+    }
+    u.theme = this.themeAt(Math.max(s, u.T));
+    let bpm = 120;
+    for (const q of this.score.tempo) if (q.t <= Math.max(s, u.T)) bpm = q.bpm;
+    u.beat = THREE.MathUtils.clamp(60 / bpm, 0.35, 0.7);
+  }
+  /** The page turn under way at s, if there is one: the world it brings, and how far across it is (0..1). */
+  pageAt(s: number, frontier: number) {
+    if (!this.pack.pageTurn) return null;
+    this.findTurn(s, frontier);
+    const u = this.turn, left = (u.T - s) / u.beat;
+    if (left <= 0 || left > 1.3 || u.theme === this.themeAt(s)) return null;
+    return { theme: u.theme, k: 1 - left / 1.3 };
+  }
+  /** How far an object at x, `depth` out, is standing: down and up again in the beat before the turn, those ahead first. */
+  private foldAt(x: number, depth: number, s: number) {
+    const u = this.turn, left = (u.T - s) / u.beat;
+    if (left > 1.6 || left < -0.6) return 1;
+    const rank = THREE.MathUtils.clamp((x - this.rig.travel(s)) / (depth * 1.3 + 4), -1, 1);
+    const k = 1.55 - left - (1 - rank) * 0.3; // 0 starts to fall, 0.4 flat, 0.55 begins to rise, 0.95 up
+    if (k < 0) return 1;
+    if (k < 0.4) return 1 - (k / 0.4) ** 2;
+    if (k < 0.55) return 0;
+    const r = (k - 0.55) / 0.4;
+    return r < 1 ? r * r * (3 - 2 * r) : 1 + 0.09 * Math.sin((r - 1) * 5) * Math.exp(-(r - 1) * 2.5);
+  }
+  private turnPage(l: Live, s: number) {
+    const u = this.turn;
+    if (l.t < u.T) {
+      const f = this.foldAt(l.obj.x, l.depth, s), flat = f < 0.02 || s >= u.T;
+      if (flat && l.redress && l.theme !== u.theme) { l.obj = l.redress(u.theme) ?? l.obj; l.theme = u.theme; }
+      l.obj.fold = f;
+    } else {
+      l.obj.fold = 1;
+      // A pop-up stands up as it comes into view, and is full height on its note.
+      if (this.pack.ownMoments?.includes(l.theme ?? '')) {
+        const r = (s - l.t) / 0.16 + 1;
+        l.obj.fold = r < 0 ? 0 : r < 1 ? r * r * (3 - 2 * r) : 1 + 0.12 * Math.sin((r - 1) * 2.6) * Math.exp(-(r - 1) * 0.9);
+      }
+    }
+    // Trackside things bob on the later kicks.
+    if (l.tier === 1 && l.layer?.layer.id === 'trackside' && s > l.t + 0.3 && this.pack.ownMoments?.includes(l.theme ?? '')) l.obj.fold *= 1 - 0.1 * U.kick.value;
+  }
+  private turnAmbient(s: number) {
+    const left = (this.turn.T - s) / this.turn.beat;
+    if (left > 1.6 || left < -3) return;
+    for (const items of this.ambientCells.values()) for (const l of items) {
+      if (l.t >= this.turn.T) continue;
+      this.turnPage(l, s);
+      this.pools.write(l.obj);
+    }
   }
 
   /** Per ridge layer: which envelope samples belong to a held line long enough to show. */
@@ -387,7 +458,9 @@ export class Spawner {
         const tints = R.tints?.[theme];
         if (tints) o.color.set(tints[Math.floor(rnd() * tints.length)]); else o.color.setRGB(1, 1, 1);
         this.pools.write(o);
-        items.push({ obj: o, t, tier: 3, depth: R.depth, despawnAt: Infinity, layer: null, baseX: x, focusY: 0, measured: true });
+        const l: Live = { obj: o, t, tier: 3, depth: R.depth, despawnAt: Infinity, layer: null, baseX: x, focusY: 0, measured: true, theme };
+        l.redress = th => this.pools.swap(l.obj, (R.models[th] ?? models)[0]);
+        items.push(l);
       }
       this.ambientCells.set(key, items);
     }
@@ -484,8 +557,28 @@ export class Spawner {
     const place = this.rig.hitPlaceAt?.(yaw) ?? 1;
     const xOff = place > 0 ? Math.max(0, -bb.min.x) * o.sx * place : place < 0 ? -Math.max(0, bb.max.x) * o.sx * -place : 0;
     o.x += xOff;
-    this.live.push({ obj: o, t: e.t, tier, depth, despawnAt: e.t + (place !== 0 ? 2 * ls.lead + (2 * Math.abs(xOff)) / Math.max(1, this.rig.speedAt(e.t)) : ls.lead) + 0.5, layer: ls, baseX: o.x, focusY, measured: false, xOff, place });
-    this.pools.write(o);
+    const float = L.float?.[theme], bob = (hash32(Math.round(e.t * 1000), 41) % 1000) / 1000;
+    if (float && !over) o.y = float.y[0] + bob * (float.y[1] - float.y[0]) + semis * (float.perSemitone ?? 0);
+    if (float?.scale && !over) { o.sx *= float.scale; o.sy *= float.scale; o.sz *= float.scale; }
+    const small = crowdScale !== 1 || (!!crowd?.length && ls.lastX !== at);
+    const live: Live = { obj: o, t: e.t, tier, depth, theme, despawnAt: e.t + (place !== 0 ? 2 * ls.lead + (2 * Math.abs(xOff)) / Math.max(1, this.rig.speedAt(e.t)) : ls.lead) + 0.5, layer: ls, baseX: o.x, focusY: focusY + Math.max(0, o.y), measured: false, xOff, place };
+    if (this.pack.pageTurn) live.redress = th => {
+      const ms = (small ? L.crowd?.models[th] : undefined) ?? L.models[th];
+      const m = ms?.[h % ms.length], n = m && this.pools.swap(live.obj, m), fl = L.float?.[th], tt = L.tints?.[th];
+      if (!n) return null;
+      const k = (fl?.scale ?? 1) / (L.float?.[live.theme ?? '']?.scale ?? 1);
+      n.sy *= k; n.sx = n.sz *= k; // (a stretched row goes back to its own length, then takes the note's)
+      if (L.lengthByDur && (!L.stretch || L.stretch.includes(m))) {
+        const b = getModel(m).boundingBox!;
+        n.sx = THREE.MathUtils.clamp(THREE.MathUtils.clamp(e.dur * this.rig.speedAt(e.t) * L.lengthByDur, 3, 40) / (b.max.x - b.min.x), 0.75 * sc, 1.5 * sc);
+      }
+      n.y = fl ? fl.y[0] + bob * (fl.y[1] - fl.y[0]) + semis * (fl.perSemitone ?? 0) : 0;
+      if (tt) n.color.set(tt[(h >>> 8) % tt.length]); else n.color.setRGB(1, 1, 1);
+      return n;
+    };
+    this.live.push(live);
+    if (this.pack.pageTurn) this.turnPage(live, s);
+    this.pools.write(live.obj);
   }
 
   private sectionEvents(s: number, frontier: number) {
@@ -556,7 +649,15 @@ export class Spawner {
           tmpC.setHSL(0.18 + rnd() * 0.08, 0.15, 0.85 + rnd() * 0.15);
           o.color.copy(tmpC);
           this.pools.write(o);
-          items.push({ obj: o, t: 0, tier: 3, depth: -o.z, despawnAt: Infinity, layer: null, baseX: o.x, focusY: 0, measured: true });
+          const l: Live = { obj: o, t, tier: 3, depth: -o.z, despawnAt: Infinity, layer: null, baseX: o.x, focusY: 0, measured: true, theme };
+          const pick = rnd();
+          if (a.float?.[theme]) { o.y = a.float[theme]![0] + pick * (a.float[theme]![1] - a.float[theme]![0]); this.pools.write(o); }
+          l.redress = th => {
+            const ms = a.models[th], n = ms && this.pools.swap(l.obj, ms[Math.floor(pick * ms.length)]), fl = a.float?.[th];
+            if (n) n.y = fl ? fl[0] + pick * (fl[1] - fl[0]) : 0;
+            return n || null;
+          };
+          items.push(l);
         }
         this.ambientCells.set(key, items);
       }

@@ -204,7 +204,8 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const skyMask = smoothstep(1500.0, 2500.0, viewZ.negate()).mul(W.trip);
     const sc = uv0.sub(vec2(0.5, 0.35)).mul(vec2(W.aspect, 1));
     const rays = sin(atan(sc.y, sc.x).mul(14.0).add(W.kalRot.mul(3.0))).mul(0.5).add(0.5);
-    const skyCol = pow(palette(length(sc).mul(1.4).sub(U.showTime.mul(0.15)).add(U.hue).add(rays.mul(0.12))), vec3(1.8)).mul(float(1.4).add(rays.mul(0.8)).add(U.kick.mul(1.5)));
+    const skyRaw = pow(palette(length(sc).mul(1.4).sub(U.showTime.mul(0.15)).add(U.hue).add(rays.mul(0.12))), vec3(1.8)).mul(float(1.4).add(rays.mul(0.8)).add(U.kick.mul(0.6)));
+    const skyCol = skyRaw.div(luminance(skyRaw).mul(1.1).add(1)); // (a soft shoulder: it stays a colour, never a white-out)
     // Star streaks pouring out of the centre: fast and long in a warp jump.
     const sc2 = uv0.sub(0.5).mul(vec2(W.aspect, 1));
     const rr = length(sc2);
@@ -216,7 +217,7 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const thin = smoothstep(0.5, 0.15, abs(fract(lanes).sub(0.5)));
     const streak = smoothstep(head.sub(len), head, rr).mul(float(1).sub(smoothstep(head, head.add(0.003), rr))).mul(smoothstep(0.55, 0.56, hash(lane.add(7.0)))).mul(smoothstep(0.02, 0.12, rr)).mul(thin);
     const streakCol = mix(vec3(0.75, 0.9, 1.0), palette(lh.add(U.hue)), 0.45).mul(streak).mul(W.warp.mul(wAll).mul(1.6).add(W.hyper.mul(S).mul(0.6)));
-    const flash = pow(W.warp.mul(wAll), 4.0).mul(0.45);
+    const flash = pow(W.warp.mul(wAll), 4.0).mul(0.12);
     return vec4(mix(clean, mix(acc.div(6.0), skyCol, skyMask), S).add(streakCol).add(flash), 1);
   })();
 
@@ -312,6 +313,8 @@ export class FxDirector {
    */
   split = false;
   view = { yaw: 0, tanH: 1 };
+  /** 0..1: the far window has a world of its own out there, whose colours the looks leave alone. */
+  calm = 0;
   /** No rain on the glass in this breakdown (the train is crossing the water at sunset). */
   dry = false;
   /** Everything bright glows (a show made of light). */
@@ -459,15 +462,15 @@ export class FxDirector {
     U.kick.value = this.kick; U.snare.value = this.snare; U.hat.value = this.hat;
     // With a split, the weights stay whole and the shaders mask them to the far window per pixel.
     const split = this.split && !this.locked;
-    const a = 1;
+    const a = 1 - this.calm;
     W.split.value = split ? 1 : 0; W.yaw.value = this.view.yaw; W.tanH.value = this.view.tanH;
     W.warpAll.value = this.warpAll ? 1 : 0; W.glowAll.value = this.glowAll ? 1 : 0;
     // The trip look's sunburst repaints the sky. The visualiser (which sets override) is all sky,
     // so there it would cover the whole show with one rainbow star: it keeps its own colours.
-    W.trip.value = this.override ? 0 : this.cur.trip;
+    W.trip.value = this.override ? 0 : this.cur.trip * a;
     U.energy.value = energy; U.night.value = night;
     // Surfaces in the world: the main side's scenery stays real, the far side takes the paint.
-    U.trip.value = split ? 0 : this.cur.trip; U.tripFar.value = split ? this.cur.trip : 0;
+    U.trip.value = split ? 0 : this.cur.trip; U.tripFar.value = split ? this.cur.trip * a : 0;
     U.hue.value = this.hue; U.beatPhase.value = phase; U.showTime.value = s;
     // The palette eases to the section's over a second or so.
     const kp = 1 - Math.exp(-dt / 0.7);
@@ -477,7 +480,7 @@ export class FxDirector {
       x.set(x.x + (v[0] - x.x) * kp, x.y + (v[1] - x.y) * kp, x.z + (v[2] - x.z) * kp);
     }
     // Rain on the glass: a breakdown's weather shows on every window, the liquid look's only far side.
-    W.crt.value = this.cur.crt ?? 0; W.film.value = this.cur.film ?? 0; W.dmosh.value = this.cur.dmosh ?? 0;
+    W.crt.value = (this.cur.crt ?? 0) * a; W.film.value = (this.cur.film ?? 0) * a; W.dmosh.value = (this.cur.dmosh ?? 0) * a;
     // The tube eases on and off rather than cutting, and its rolling band runs faster on the kick.
     W.crtOn.value += (this.crtOn - W.crtOn.value) * (1 - Math.exp(-dt / 0.08));
     W.crtRoll.value = (W.crtRoll.value + dt * (0.15 + this.kick * 0.9)) % 1;
@@ -489,7 +492,7 @@ export class FxDirector {
     // A build-up charges the warp: the smear and the field of view swell as it climbs, then the
     // section change fires the full jump.
     const rise = sc && running ? sampleEnvelope(sc.envelopes.rise, s) : 0;
-    W.warp.value = Math.max(this.warp, rise * 0.22);
+    W.warp.value = Math.max(this.warp, rise * 0.22) * (1 - 0.85 * this.calm);
     W.kal.value = this.cur.kal * a; W.liquid.value = this.cur.liquid * a; W.rgb.value = this.cur.rgb * a; W.thermal.value = this.cur.thermal * a;
     W.echo.value = this.cur.echo * a; W.bloom.value = LOOKS.clean.bloom + (this.cur.bloom - LOOKS.clean.bloom) * a;
     // Monochrome phosphor glows on: the trails lengthen while it shows. (?crtmode=1 pins green, 2 amber.)
