@@ -73,7 +73,11 @@ src/
               groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song), the stylus, the listening room
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
               models.ts    every model, built from boxes, cylinders and lathes; `T(SURF.x, ...)` picks the surface
-                           (helpers in model-kit.ts; the ghost train's in models-spooky.ts and models-fair.ts: a new ride can keep its own file)
+                           (helpers in model-kit.ts; the ghost train's in models-spooky.ts, models-fair.ts and models-house.ts, the starship's in models-ship.ts: a new ride can keep its own file)
+              space.ts     the starship's sky: nebulae, stars, the vortex, and the black hole it falls towards in a breakdown
+              shipyard.ts, cockpit.ts  what the starship's scenery is made of, and the ship you sit in
+              nightsky.ts, fires.ts, cart.ts  the ghost train's night, its flames and ghosts, its fairground car
+              house.ts     the haunted house the ghost train rides through where the song drops out
               storm.ts     rain, lightning and a pulse on the kick, for any ride with `storm`
               cues.ts      hits worth winding up for (fireworkCues): rockets launch early and burst exactly on them
               rig.ts       how the ride moves: speed, the angled start, and `coaster` (a track that rises and falls with the song)
