@@ -7,10 +7,14 @@ import * as THREE from 'three/webgpu';
 import { SURF, merge, colorize, type Part } from './model-kit';
 
 const CREAM = 0xf4ead2, INK = 0x35466b, TOMATO = 0xe2543e, MOSS = 0x5f8f4e, FERN = 0x86ad58, MUSTARD = 0xe9b23c, SKY = 0x7fb9cc, PLUM = 0x8a5a86, BARK = 0x9a6b48;
-type Pt = [number, number];
+export type Pt = [number, number];
+/** What the cards are cut from just now: SURF.card, or another craft (models-craft.ts). Corrugated board is thick, and shows its flutes. */
+let stock: number = SURF.card, thicker = 1;
+export function inStock<A>(id: number, thick: number, f: () => A): A { const was = [stock, thicker]; stock = id; thicker = thick; try { return f(); } finally { [stock, thicker] = was; } }
 
 /** A piece of card: an outline (anticlockwise, x across, y up), `rim` m of edge, stood at z and turned by `turn` about its own upright. */
-function card(pts: Pt[], color: number, z = 0, turn = 0, at: [number, number] = [0, 0], rim = 0.12, thick = 0.05): Part {
+export function card(pts: Pt[], color: number, z = 0, turn = 0, at: [number, number] = [0, 0], rim = 0.12, thick = 0.05): Part {
+  thick *= thicker;
   const n = pts.length, v = pts.map(p => new THREE.Vector2(...p));
   // Step in from the edge by the rim, along the mitre of each corner.
   const inn = v.map((p, i) => {
@@ -19,7 +23,7 @@ function card(pts: Pt[], color: number, z = 0, turn = 0, at: [number, number] = 
     return p.clone().addScaledVector(m, rim * Math.min(k, 1.6));
   });
   const P: number[] = [], M: number[] = [];
-  const put = (p: THREE.Vector2, zz: number, m: number) => { P.push(p.x, p.y, zz); M.push(SURF.card + m); };
+  const put = (p: THREE.Vector2, zz: number, m: number) => { P.push(p.x, p.y, zz); M.push(stock + m); };
   const tris = THREE.ShapeUtils.triangulateShape(inn, []);
   for (const s of [1, -1]) {
     const zz = s * thick / 2;
@@ -31,7 +35,7 @@ function card(pts: Pt[], color: number, z = 0, turn = 0, at: [number, number] = 
   }
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, h = thick / 2;
-    for (const [p, zz] of [[v[i], h], [v[i], -h], [v[j], -h], [v[i], h], [v[j], -h], [v[j], h]] as [THREE.Vector2, number][]) put(p, zz, 0.4);
+    for (const [p, zz] of [[v[i], h], [v[i], -h], [v[j], -h], [v[i], h], [v[j], -h], [v[j], h]] as [THREE.Vector2, number][]) put(p, zz, thicker > 1 ? (zz > 0 ? 0.49 : 0.41) : 0.4);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
@@ -41,25 +45,25 @@ function card(pts: Pt[], color: number, z = 0, turn = 0, at: [number, number] = 
   g.setAttribute('mat', new THREE.Float32BufferAttribute(M, 1));
   return g;
 }
-const rect = (w: number, h: number, x = 0, y = 0): Pt[] => [[x - w / 2, y], [x + w / 2, y], [x + w / 2, y + h], [x - w / 2, y + h]];
+export const rect = (w: number, h: number, x = 0, y = 0): Pt[] => [[x - w / 2, y], [x + w / 2, y], [x + w / 2, y + h], [x - w / 2, y + h]];
 /** A wobbly round, as if cut freehand. */
-const blob = (rx: number, ry: number, x: number, y: number, seed: number, n = 14, bump = 0.09): Pt[] => Array.from({ length: n }, (_, i) => {
+export const blob = (rx: number, ry: number, x: number, y: number, seed: number, n = 14, bump = 0.09): Pt[] => Array.from({ length: n }, (_, i) => {
   const a = i / n * 6.283, r = 1 + bump * Math.sin(i * 2.4 + seed) + bump * 0.6 * Math.sin(i * 4.1 + seed * 3);
   return [x + Math.cos(a) * rx * r, y + Math.sin(a) * ry * r];
 });
 /** A scalloped top on straight sides: hedges, awnings, clouds. */
-const scallop = (w: number, h: number, bumps: number, r: number): Pt[] => {
+export const scallop = (w: number, h: number, bumps: number, r: number): Pt[] => {
   const p: Pt[] = [[-w / 2, 0], [w / 2, 0]];
   for (let i = bumps - 1; i >= 0; i--) for (let k = 0; k < 5; k++) { const a = k / 4 * Math.PI, c = -w / 2 + (i + 0.5) * w / bumps; p.push([c + Math.cos(a) * w / bumps / 2 * 0.98, h + Math.sin(a) * r]); }
   return p;
 };
 const tab = (w: number, z = 0.5): Part => card(rect(w, 0.9, 0, -0.45), CREAM, z, 0, [0, 0], 0.06, 0.03).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
 
-const tree = (h: number, w: number, a: number, b: number, seed: number, pointed = false): Part[] => {
+export const tree = (h: number, w: number, a: number, b: number, seed: number, pointed = false): Part[] => {
   const crown: Pt[] = pointed ? [[-w / 2, h * 0.24], [w / 2, h * 0.24], [w * 0.2, h * 0.5], [w * 0.36, h * 0.5], [w * 0.13, h * 0.76], [w * 0.22, h * 0.76], [0, h], [-w * 0.22, h * 0.76], [-w * 0.13, h * 0.76], [-w * 0.36, h * 0.5], [-w * 0.2, h * 0.5]] : blob(w / 2, h * 0.34, 0, h * 0.64, seed);
   return [0, 1, 2].flatMap(k => [card(crown, k % 2 ? b : a, 0, k * Math.PI / 3), card(rect(0.3, h * (pointed ? 0.24 : 0.34)), BARK, 0, k * Math.PI / 3, [0, 0], 0.05)]).concat(tab(w * 0.75));
 };
-const house = (w: number, h: number, wall: number, roof: number, door: number): Part[] => {
+export const house = (w: number, h: number, wall: number, roof: number, door: number): Part[] => {
   const gable: Pt[] = [[-w / 2, 0], [w / 2, 0], [w / 2, h], [0, h + w * 0.36], [-w / 2, h]];
   const win = (x: number, y: number) => [card(rect(0.95, 1.1), CREAM, 0.08, 0, [x, y], 0.1, 0.03), card(rect(0.66, 0.82), INK, 0.11, 0, [x, y + 0.14], 0.04, 0.02), card(rect(0.06, 0.82), CREAM, 0.135, 0, [x, y + 0.14], 0.01, 0.01)];
   const side = (s: number) => card(rect(3, h), wall, -1.2, s * -1.05, [s * (w / 2 + 0.72), 0]);
@@ -70,16 +74,16 @@ const house = (w: number, h: number, wall: number, roof: number, door: number): 
     card(rect(1.05, 1.9), door, 0.08, 0, [0, 0], 0.08, 0.03), card(blob(0.07, 0.07, 0.3, 0.95, 1, 8, 0), MUSTARD, 0.11, 0, [0, 0], 0.01, 0.02),
     ...win(-w * 0.31, 0.9), ...win(w * 0.31, 0.9), ...win(0, h * 0.72), card(rect(0.7, 1.5), TOMATO, -0.8, 0, [w * 0.27, h + w * 0.12], 0.07), tab(w * 0.8, 1)];
 };
-const storeys = (n: number, body: number, trim: number): Part[] => Array.from({ length: n }, (_, i) => {
+export const storeys = (n: number, body: number, trim: number): Part[] => Array.from({ length: n }, (_, i) => {
   const w = 4 - i * 0.32, y = i * 2.35, z = -i * 0.25;
   return [card(rect(w, 2.5), i % 2 ? trim : body, z, 0, [0, y], 0.1), ...Array.from({ length: 3 }, (_, k) => card([[-0.26, 0], [0.26, 0], [0.26, 0.85], [0, 1.2], [-0.26, 0.85]], INK, z + 0.06, 0, [(k - 1) * w * 0.29, y + 0.6], 0.05, 0.03))];
 }).flat();
-const range = (seed: number, w: number, h: number): Pt[] => {
+export const range = (seed: number, w: number, h: number): Pt[] => {
   const p: Pt[] = [[-w / 2, 0], [w / 2, 0]], n = 12;
   for (let i = n - 1; i > 0; i--) p.push([(i / n - 0.5) * w, h * Math.sin(i / n * Math.PI) ** 0.8 * (0.55 + 0.45 * Math.abs(Math.sin(i * 2.7 + seed)))]);
   return p;
 };
-const flower = (petal: number, eye: number, y: number): Part[] => [
+export const flower = (petal: number, eye: number, y: number): Part[] => [
   card(Array.from({ length: 24 }, (_, i) => { const a = i / 24 * 6.283, r = 0.26 + 0.1 * Math.cos(a * 6); return [Math.cos(a) * r, y + Math.sin(a) * r] as Pt; }), petal, 0.03, 0, [0, 0], 0.03, 0.03), card(blob(0.1, 0.1, 0, y, 2, 10, 0), eye, 0.06, 0, [0, 0], 0.015, 0.02)];
 
 export const PAPER_MODELS: Record<string, () => THREE.BufferGeometry> = {

@@ -63,7 +63,8 @@ src/
               halloween.ts    the ghost train: an open fairground cart on a track that rises and falls, hell on one side, every Halloween cliché on the other
               minterator.ts   the Minterator (in honour of Jeff Minter): no vehicle, a 360° visualiser around you (/minterator)
               needle.ts       the Needle: riding a stylus down a groove made of the song (render/groove.ts)
-              other-side.ts   the train's other window: Provence and Cosmos (the disco takes over on breaks and drops)
+              other-side.ts   the train's other window: Provence, Cosmos and four hand-made worlds, a pop-up book, a colouring
+                              book, a comic and a cardboard town (`?side=crayon` holds one, `?side=made` goes through all four)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
               views.ts        viewing profiles: out of a side window, or facing forward
               around-the-world.ts  hidden until it gets its twist (?pack=around-the-world)
@@ -72,6 +73,9 @@ src/
               visualiser.ts  the Minterator: a seeded sphere of plasma, flowers, waves and lightning
               groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song), the stylus, the listening room
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
+              farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
+              craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,
+                           their models models-craft.ts. A new art style is one entry in each, and a theme in packs/other-side.ts
               models.ts    every model, built from boxes, cylinders and lathes; `T(SURF.x, ...)` picks the surface
                            (helpers in model-kit.ts; the ghost train's in models-spooky.ts, models-fair.ts and models-house.ts, the starship's in models-ship.ts: a new ride can keep its own file)
               space.ts     the starship's sky: nebulae, stars, the vortex, and the black hole it falls towards in a breakdown

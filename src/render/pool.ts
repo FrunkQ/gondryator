@@ -41,7 +41,8 @@ export class Pools {
   private capacity: number;
   private free: PooledObject[] = [];
 
-  constructor(capacity = 160, material?: THREE.Material, private leaf: THREE.Material | undefined = FLAGS.procedural ? (sharedLeaf ??= makeLeafMaterial()) : undefined) {
+  /** `other`: a material of its own for some models (the drawn worlds, render/craft.ts). */
+  constructor(capacity = 160, material?: THREE.Material, private leaf: THREE.Material | undefined = FLAGS.procedural ? (sharedLeaf ??= makeLeafMaterial()) : undefined, private other?: (model: string) => THREE.Material | null) {
     this.capacity = capacity;
     this.material = material ?? (sharedScenery ??= FLAGS.procedural ? makeSceneryMaterial() : makePlainMaterial());
   }
@@ -50,7 +51,7 @@ export class Pools {
     let m = this.meshes.get(model);
     if (!m) {
       const cap = model === 'fence-post' || model === 'marker-post' || model === 'vine-stake' || model === 'catenary-pole' ? this.capacity * 2 : this.capacity;
-      m = new Instances(getModel(model), this.material, cap, this.leaf);
+      m = new Instances(getModel(model), this.other?.(model) ?? this.material, cap, this.leaf);
       m.mesh.name = model;
       m.mesh.castShadow = true;
       m.mesh.receiveShadow = true;

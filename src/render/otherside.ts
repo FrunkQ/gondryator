@@ -14,7 +14,9 @@ import { Spawner, type GazeSource } from './spawner';
 import { Pools } from './pool';
 import { makeShipyardMaterial } from './shipyard';
 import { makeSceneryMaterial, makeLeafMaterial, makeSpaceMaterial, U } from './shaders';
-import { FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, type Region } from './farworld';
+import { FAR, PAPER, SWEEP, makePaperSky, makePaperFloor, Region } from './farworld';
+import { BURST, makeCraftSky, makeCraftFloor, makeFlatCraft, makeKraft } from './craft';
+import { craftOf } from './models-craft';
 import { AIR } from './sky';
 import type { Pack } from '../packs/types';
 import type { CameraRig } from './rig';
@@ -44,7 +46,9 @@ export class OtherSide {
   readonly group = new THREE.Group();
   spawner: Spawner;
   private space: THREE.Mesh;
-  private paper: THREE.Mesh[] = [];
+  /** The hand-made worlds this ride has, each with its share of the view, its sky and its floor. */
+  private crafts: { name: string; region: Region; meshes: THREE.Mesh[] }[] = [];
+  private crafted = new Map<string, THREE.Material>();
   /** 0..1: this world's colours are its own (no looks, no paint). */
   calm = 0;
   private trip = uniform(0);
@@ -60,25 +64,45 @@ export class OtherSide {
     // ?side=provence (or cosmos) pins the far window's world; ?side=disco keeps the disco on.
     const side = new URLSearchParams(location.search).get('side');
     if (side && pack.themes.some(t => t.name === side)) this.pack = pack = { ...pack, themeCycle: [side as any], themeBySection: {} };
+    // ?side=made goes through the hand-made worlds only.
+    if (side === 'made' && pack.ownMoments) this.pack = pack = { ...pack, themeCycle: [...pack.ownMoments], themeBySection: {} };
     this.discoAlways = side === 'disco';
     // Its own copy of the scenery material: in space the paint is always a little psychedelic.
     this.material = pack.vehicle === 'ship' ? makeShipyardMaterial(this.trip) : makeSceneryMaterial({ trip: this.trip });
     (this.material as any).side = THREE.DoubleSide; // the mirror flips triangle winding
-    this.spawner = new Spawner(pack, rig, score, camera, this.material, new Pools(200, this.material, makeLeafMaterial({ trip: this.trip })));
+    const wears = (model: string) => {
+      const kind = craftOf(model);
+      if (kind && !this.crafted.has(kind)) this.crafted.set(kind, kind === 'kraft' ? makeKraft() : makeFlatCraft());
+      return kind ? this.crafted.get(kind)! : null;
+    };
+    this.spawner = new Spawner(this.forSong(score), rig, score, camera, this.material, new Pools(200, this.material, makeLeafMaterial({ trip: this.trip }), wears));
     this.spawner.group.scale.z = -1;
     this.group.add(this.spawner.group);
     // Space: half a sphere of stars, right down to below the rails (the ground opens to show it).
     const half = new THREE.SphereGeometry(2400, 48, 24, 0, Math.PI); // (phi 0..π is the +z half)
     this.space = new THREE.Mesh(half, makeSpaceMaterial());
     this.group.add(this.space);
-    if (pack.themes.some(t => t.name === 'paper')) {
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), makePaperFloor());
+    for (const name of ['paper', 'crayon', 'comic', 'kraft']) {
+      if (!pack.themes.some(t => t.name === name) || !this.pack.themeCycle.includes(name)) continue;
+      const region = name === 'paper' ? FAR.book : new Region();
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2400).rotateX(-Math.PI / 2).translate(0, 0.12, 1200 + 3.3), name === 'paper' ? makePaperFloor() : makeCraftFloor(name, region));
       floor.receiveShadow = true;
-      this.paper = [new THREE.Mesh(half, makePaperSky()), floor];
-      this.group.add(...this.paper);
+      const meshes = [new THREE.Mesh(half, name === 'paper' ? makePaperSky() : makeCraftSky(name, region)), floor];
+      this.crafts.push({ name, region, meshes });
+      this.group.add(...meshes);
     }
-    for (const m of [this.space, ...this.paper]) { m.frustumCulled = false; m.renderOrder = -6; }
+    for (const m of [this.space, ...this.crafts.flatMap(c => c.meshes)]) { m.frustumCulled = false; m.renderOrder = -6; }
     this.disco = this.makeDisco(score, camera);
+  }
+
+  /** The order of the worlds for this song: its own shuffle of the hand-made ones, taking turns with the others. */
+  private forSong(score: Score): Pack {
+    const own = this.pack.ownMoments ?? [], made = this.pack.themeCycle.filter(t => own.includes(t)), rest = this.pack.themeCycle.filter(t => !own.includes(t));
+    if (made.length < 2 || !rest.length) return this.pack;
+    let h = 7;
+    for (const c of score.track.hash) h = (h * 31 + c.charCodeAt(0)) % 2147483647;
+    for (let i = made.length - 1; i > 0; i--) { h = (h * 48271) % 2147483647; const j = h % (i + 1); [made[i], made[j]] = [made[j], made[i]]; }
+    return { ...this.pack, themeCycle: made.flatMap((m, i) => [m, rest[i % rest.length]]) };
   }
 
   /** The disco: a Minterator show on the far half of the sky (and a floor wearing it, on the train). */
@@ -122,7 +146,7 @@ export class OtherSide {
     this.score = score;
     this.group.remove(this.spawner.group);
     this.spawner.reset(-1e9);
-    this.spawner = new Spawner(this.pack, this.rig, score, camera, this.material, this.spawner.pools);
+    this.spawner = new Spawner(this.forSong(score), this.rig, score, camera, this.material, this.spawner.pools);
     this.spawner.group.scale.z = -1;
     this.group.add(this.spawner.group);
     this.spawner.refreshLeads();
@@ -131,7 +155,7 @@ export class OtherSide {
   }
 
   /** Objects hidden until the train leaves for space (for shader warm-up). */
-  get hidden(): THREE.Object3D[] { return [this.space, ...this.paper, ...(this.pack.farTakeover === false ? [] : [...this.disco.meshes, ...(this.discoFloor ? [this.discoFloor] : [])])]; }
+  get hidden(): THREE.Object3D[] { return [this.space, ...this.crafts.flatMap(c => c.meshes), ...(this.pack.farTakeover === false ? [] : [...this.disco.meshes, ...(this.discoFloor ? [this.discoFloor] : [])])]; }
 
   reset(s: number) { this.spawner.reset(s); this.disco.reset(s); }
 
@@ -147,9 +171,15 @@ export class OtherSide {
       r.to.value = now && turn && !next ? edge : now || next ? SWEEP : -SWEEP;
       return THREE.MathUtils.clamp(r.share, 0, 1);
     };
-    const open = share(FAR.open, 'cosmos'), book = share(FAR.book, 'paper');
+    const open = share(FAR.open, 'cosmos');
+    let book = 0;
+    for (const c of this.crafts) {
+      const part = share(c.region, c.name);
+      book += part;
+      for (const m of c.meshes) { m.visible = part > 0.001; m.position.x = trainX; }
+    }
+    book = Math.min(1, book);
     this.space.visible = open > 0.001;
-    for (const m of this.paper) { m.visible = book > 0.001; m.position.x = trainX; }
     this.space.position.x = trainX;
     // The disco paints the passing scenery too: the trippy surfaces, in the show's colours.
     this.trip.value = Math.max(U.trip.value, U.tripFar.value, open * 0.3, this.discoReveal.value * 0.6, this.minTrip);
@@ -178,6 +208,7 @@ export class OtherSide {
       const through = next ? THREE.MathUtils.clamp((s - sec.t) / Math.max(1, next.t - sec.t), 0, 1) : 0.5;
       ink = Math.max(1 - (s - sec.t) / 1.6, 0.45 * through ** 3, 0.03); sun = 0;
     } else if (sec?.label === 'drop') { const r = THREE.MathUtils.clamp((s - sec.t) / 4, 0, 1); sun = r * (2 - r); }
+    BURST.value = sec?.label === 'drop' ? THREE.MathUtils.clamp((s - sec.t) / 0.5, 0, 1) * (1 - THREE.MathUtils.smoothstep(s, sec.t + 8, sec.t + 10)) : 0;
     PAPER.ink.value = Math.min(1, ink);
     PAPER.sun.value = sun;
     PAPER.lamp.value = 0.05 + 0.3 * U.night.value;
