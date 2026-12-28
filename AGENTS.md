@@ -87,6 +87,8 @@ src/
               shipyard.ts, cockpit.ts  what the starship's scenery is made of, and the ship you sit in
               nightsky.ts, fires.ts, cart.ts  the ghost train's night, its flames and ghosts, its fairground car
               house.ts     the haunted house the ghost train rides through where the song drops out
+              crossing.ts, harbour.ts, river.ts  the water beside the train: a lake with a harbour where the drums drop out, and a river through one
+                           part that keeps them, with a bridge on every second bar line (`?noriver` leaves it out); models in models-harbour.ts
               weather.ts   weather that listens, for a ride with `weather`: a quiet part of the song may bring rain, whose first drops land
                            on the glass with the hi-hats, and the sun comes out on the wet ground as the next part starts
               performer.ts, troupe.ts  the stage show: its stage and lights, and its jointed dancers and crowd

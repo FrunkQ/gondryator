@@ -16,8 +16,9 @@ import { Horizon } from './horizon';
 import { buildCarriage, LAMPS, type Carriage } from './carriage';
 import { Sky, AIR, U_TIME, hazeNode, sunlightNode } from './sky';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Crossing, type Daylight, type Lamp } from './crossing';
+import { Crossing, type Daylight, type Hull, type Lamp } from './crossing';
 import { Harbour } from './harbour';
+import { River } from './river';
 import { House } from './house';
 import { DeepSky } from './space';
 import { STAR } from './shipyard';
@@ -220,8 +221,11 @@ export class World {
   /** The water the line crosses where the song drops out (packs with `crossing`). */
   crossing: Crossing | null = null;
   private harbour: Harbour | null = null;
+  private river: River | null = null;
   /** The lamps on it, from whoever placed them (main.ts). */
   lamps: ((camX: number) => Lamp[]) | null = null;
+  /** And whatever floats on it. */
+  afloat: ((camX: number) => Hull[]) | null = null;
 
   /** u = position through the track, 0..1: morning to evening. s = show time: a crossing has its own evening and dawn. */
   setTimeOfDay(u: number, s = -1) {
@@ -1024,7 +1028,9 @@ export class World {
     if (this.crossing) {
       this.crossing.update(s, trainX);
       this.harbour?.update(s, trainX);
+      this.river?.update(trainX);
       if (this.crossing.water.visible) {
+        this.crossing.setHulls(this.afloat?.(trainX) ?? []);
         const lit = this.lamps?.(trainX) ?? [];
         this.harbour?.lamps(lit);
         // (The water mirrors the nearest two dozen.)
@@ -1154,16 +1160,17 @@ export class World {
   /** Re-theme ground tiles (after a seek or when sections arrive). */
   invalidateGround() { for (const t of this.tiles) t.index = -999; }
   /** The song the branch lines follow (null at the station before any song). */
-  setScore(score: Score | null) { this.weather?.setScore(score); if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; this.house?.setScore(score); this.deep?.setScore(score); }
+  setScore(score: Score | null) { this.weather?.setScore(score); if (this.branches) this.branches.score = score; this.crossing?.setScore(score); if (this.harbour) this.harbour.score = score; if (this.river) this.river.score = score; this.house?.setScore(score); this.deep?.setScore(score); }
   /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
   addCrossing(rig: CameraRig) {
     if (this.pack.house && this.cart) { this.house = new House(this.pack, rig); this.scene.add(this.house.group); }
     if (this.pack.weather && this.phys && !new URLSearchParams(location.search).has('dry')) { this.weather = new Weather(this.pack, () => this.crossing?.list ?? []); this.train.add(this.weather.group); }
     if (!this.pack.crossing || !this.phys) return;
-    this.crossing = new Crossing(rig, this.phys.mirrored);
+    this.crossing = new Crossing(rig, this.phys.mirrored, !!this.pack.river && !new URLSearchParams(location.search).has('noriver'));
     this.scene.add(this.crossing.water);
     this.harbour = new Harbour(this.crossing, rig);
     this.scene.add(this.harbour.pools.group);
+    if (this.pack.river) { this.river = new River(this.crossing, rig); this.scene.add(this.river.pools.group); }
   }
   weather: Weather | null = null;
   private wasWeather = false;

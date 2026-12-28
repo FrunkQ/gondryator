@@ -12,7 +12,7 @@ import { shipyard } from './shipyard';
 import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
-import type { Crossing, Lamp } from './crossing';
+import type { Crossing, Hull, Lamp } from './crossing';
 import type { House } from './house';
 import { standing } from './harbour';
 import { U } from './shaders';
@@ -22,6 +22,17 @@ const LAMP_OF: Record<string, [number, number, number, number, number]> = {
   'float-lantern': [0, 0.55, 2.6, 1.1, 0.3], 'sky-lantern': [0, 1, 3.6, 1.3, 0.35], 'channel-buoy': [0, 2.2, 1.6, 0.22, 0.12],
   'rowing-boat': [1.7, 1.75, 1.7, 0.85, 0.3], 'moored-yacht': [-0.3, 1.2, 1.9, 1, 0.38],
   'yacht': [0.2, 1.25, 1.7, 0.9, 0.35], 'trawler-blue': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-red': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-green': [2.2, 3.05, 1.9, 1, 0.38],
+};
+
+/** What the water mirrors of a thing afloat, as blocks: [middle, half its length, height, red, green, blue]. */
+const BARGE = (r: number, g: number, b: number, load: number[]): number[][] => [[0, 11.8, 1.15, r, g, b], [1.4, 8, load[0], load[1], load[2], load[3]], [-9.2, 1.7, 3.1, 0.7, 0.66, 0.56]];
+const SHIP = (r: number, g: number, b: number): number[][] => [[0, 6.8, 1.7, r, g, b], [1.9, 1.5, 3.8, 0.7, 0.66, 0.56]];
+const HULL_OF: Record<string, number[][]> = {
+  'barge': BARGE(0.02, 0.025, 0.03, [1.55, 0.1, 0.09, 0.05]), 'barge-blue': BARGE(0.015, 0.04, 0.09, [1.55, 0.5, 0.42, 0.26]),
+  'barge-green': BARGE(0.02, 0.05, 0.03, [1.55, 0.04, 0.05, 0.06]), 'barge-boxes': BARGE(0.07, 0.02, 0.014, [2.5, 0.2, 0.11, 0.09]),
+  'mooring-dolphin': [[0, 0.5, 3.3, 0.06, 0.045, 0.03]], 'channel-buoy': [[0, 0.55, 1.1, 0.5, 0.04, 0.02], [0, 0.25, 2.2, 0.5, 0.04, 0.02]],
+  'workboat': [[0, 3.1, 0.9, 0.7, 0.66, 0.56], [0.9, 0.65, 1.9, 0.7, 0.66, 0.56]], 'swans': [[0, 0.6, 0.55, 0.85, 0.83, 0.75], [1.9, 0.55, 0.5, 0.85, 0.83, 0.75], [3.6, 0.4, 0.4, 0.85, 0.83, 0.75]],
+  'trawler-blue': SHIP(0.014, 0.07, 0.13), 'trawler-red': SHIP(0.19, 0.024, 0.018), 'trawler-green': SHIP(0.027, 0.11, 0.06), 'yacht': [[0, 4.1, 1.1, 0.8, 0.76, 0.68], [0.9, 0.1, 11, 0.55, 0.55, 0.53]],
 };
 
 interface LayerState {
@@ -113,7 +124,7 @@ export class Spawner {
     for (const il of pack.idle ?? []) models.add(il.model);
     if (pack.contour) for (const ms of Object.values(pack.contour.models)) ms.forEach(m => models.add(m));
     for (const R of pack.ridges ?? []) for (const ms of Object.values(R.models)) ms.forEach(m => models.add(m));
-    for (const c of Object.values(pack.crossing?.layers ?? {})) c.models.forEach(m => models.add(m));
+    for (const c of [...Object.values(pack.crossing?.layers ?? {}), ...Object.values(pack.river ?? {})]) c.models.forEach(m => models.add(m));
     for (const c of Object.values(pack.house ?? {})) c.models.forEach(m => models.add(m));
     this.pools.warm([...models]);
   }
@@ -189,6 +200,16 @@ export class Spawner {
     return out.sort((a, b) => a.d - b.d);
   }
 
+  /** What is floating near the line, for the water to mirror, nearest first. */
+  afloat(camX: number): Hull[] {
+    const out: Hull[] = [];
+    for (const { obj: o } of this.live) for (const h of HULL_OF[o.model] ?? []) {
+      if (o.x < camX - 30 || o.x > camX + 110) continue;
+      out.push({ x: o.x + h[0] * o.sx, z: o.z, half: h[1] * o.sx, top: h[2] * o.sy * o.grow, r: h[3], g: h[4], b: h[5] });
+    }
+    return out.sort((a, b) => Math.abs(a.x - camX - 15) - a.z - Math.abs(b.x - camX - 15) + b.z);
+  }
+
   /** The poles that carry wires, as they stand now (render/wires.ts). */
   poles() {
     this.wired.length = 0;
@@ -226,6 +247,7 @@ export class Spawner {
 
   themeAt(t: number): string {
     if (this.pack.crossing && this.crossing?.at(t)) return this.pack.crossing.theme;
+    if (this.pack.river && this.crossing?.riverAt(t)) return 'town';
     const secs = this.score.sections;
     const cycle = this.pack.themeCycle;
     if (secs.length === 0 || t < secs[0].t) return cycle[0];
@@ -501,7 +523,7 @@ export class Spawner {
     if (tier === 3 && !keep(hash32(Math.round(e.t * 1000), 17))) return;
     if (tier === 2 && QUALITY.density < 0.6 && !keep(hash32(Math.round(e.t * 1000), 29) + 500)) return;
     const L = ls.layer;
-    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : this.house?.layerFor(L.id, e.t);
+    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : this.pack.river && this.crossing?.riverAt(e.t) ? this.pack.river[L.id] : this.house?.layerFor(L.id, e.t);
     const theme = this.themeAt(e.t);
     let models = L.models[theme] ?? Object.values(L.models)[0];
     // Same musical content -> same object: hash pitch, kind and position in the bar.
@@ -549,6 +571,7 @@ export class Spawner {
     const sc = (over ? over.scale ?? 1 : L.scale ?? 1) * (1 + (L.scaleByVel ?? 0) * (vel - 0.5)) * crowdScale;
     o.sx = sc; o.sy = sc; o.sz = sc;
     if (!over && L.pitchCenter !== undefined && e.pitch !== null) o.sy *= THREE.MathUtils.clamp(1 + (e.pitch - L.pitchCenter) * (L.heightPerSemitone ?? 0.05), 0.35, 2.6);
+    if (over?.length) o.sx = THREE.MathUtils.clamp((e.dur * this.rig.speedAt(e.t) * 0.85) / over.length, 0.5, 1.5) * sc;
     if (!over && L.lengthByDur && (!L.stretch || L.stretch.includes(model))) {
       // Duration -> length: a note lasting d seconds is about as long as the stretch of line
       // the train covers in d seconds, so consecutive notes make a continuous row.
@@ -606,7 +629,7 @@ export class Spawner {
       this.sectionPtr++;
       if (sec.t + 9 < s) continue;
       // (A crossing is event enough: no train or bridge gets between you and the water.)
-      if (this.crossing?.list.some(c => sec.t > c.a - 3 && sec.t < c.b + 3)) continue;
+      if (this.crossing?.list.some(c => sec.t > c.a - 3 && sec.t < c.b + 3) || this.crossing?.rivers.some(c => sec.t > c.a - 3 && sec.t < c.b + 1)) continue;
       if (sec.label === 'breakdown' && se.onBreakdown) {
         // A train passes on the next track, its middle crossing the window a beat after the section starts.
         const tm = sec.t + 1.5;

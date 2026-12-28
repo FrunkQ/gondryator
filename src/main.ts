@@ -620,6 +620,7 @@ class App {
     const ride = this.driver;
     this.world.poles = ride instanceof Spawner ? () => ride.poles() : null;
     this.world.lamps = ride instanceof Spawner ? x => ride.lamps(x) : null;
+    this.world.afloat = ride instanceof Spawner ? x => ride.afloat(x) : null;
     if (ride instanceof Spawner) { ride.setCrossing(this.world.crossing); ride.setHouse(this.world.house); }
     // Star Guitar has a second window: invented worlds across the aisle, on the same beat.
     if (this.other && this.pack.rig.lookYaw && !params.has('noother')) {

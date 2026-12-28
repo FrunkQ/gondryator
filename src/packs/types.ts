@@ -182,7 +182,7 @@ export interface RigSpec {
 }
 
 /** What a layer's notes become for the length of a break. `from`: never nearer than this, m (default 13.5). */
-export interface CrossingLayer { models: string[]; depth: number; from?: number; jitter?: number; scale?: number; y?: number; pitchDepth?: number; pitchY?: number; tints?: string[] }
+export interface CrossingLayer { models: string[]; depth: number; from?: number; jitter?: number; scale?: number; y?: number; pitchDepth?: number; pitchY?: number; tints?: string[]; /** The model's length, m, for one that is as long as its note. */ length?: number }
 
 export interface Pack {
   id: string;
@@ -242,6 +242,8 @@ export interface Pack {
   /** Rain in some of the song's quiet stretches, and the sun coming out on what follows (render/weather.ts). */
   weather?: boolean;
   crossing?: { theme: ThemeName; layers: Record<string, CrossingLayer> };
+  /** A river beside the line (render/river.ts) through a part of the song that keeps its drums, a bridge over it on every second bar line: what each layer's notes are there (a layer left out is as ever). */
+  river?: Record<string, CrossingLayer>;
   /** The haunted house (render/house.ts) a cart ride crashes through in the song's breaks: what each layer's notes are in there. */
   house?: Record<string, CrossingLayer>;
   /** perform mode: the cast. Mapping rules send events to a troupe by its id (as `layer`). */

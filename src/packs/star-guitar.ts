@@ -115,5 +115,11 @@ export const STAR_GUITAR: Pack = {
     row: { models: ['float-lantern'], depth: 24, jitter: 3, pitchDepth: 1.1, tints: ['#ffffff', '#ffe2c4', '#ffd0b0', '#fff0c8'] },
     far: { models: ['sky-lantern'], depth: 82, jitter: 18, scale: 1.5, y: 24, pitchY: 1.1 },
   } },
+  // And through one part with the drums in, a river runs beside the line under a bridge every two bars.
+  river: {
+    trackside: { models: ['river-lamp'], depth: 7.6 },
+    near: { models: ['channel-buoy', 'swans', 'mooring-dolphin', 'workboat'], depth: 19, jitter: 2, scale: 0.8 },
+    mid: { models: ['barge', 'barge-blue', 'barge-boxes', 'barge-green'], depth: 38, jitter: 6, length: 32 },
+  },
   window: { width: 2.1, height: 1.1, bottom: -0.47, pillar: 0.26, distance: 1.0, frame: '#7d8483', wall: '#c4bdac' },
 };

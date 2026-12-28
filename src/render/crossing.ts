@@ -11,9 +11,10 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, uniform, uniformArray, vec2, vec3, vec4, float, int, mix, max, abs, exp, pow, dot, sin, cos, length, normalize, reflect,
-  smoothstep, step, clamp, positionWorld, cameraPosition, mx_noise_float, Discard, fract, floor,
+  smoothstep, step, clamp, select, positionWorld, cameraPosition, mx_noise_float, Discard, fract, floor,
 } from 'three/tsl';
 import { findBreaks, type Break } from '../score/breaks';
+import { QUALITY } from './quality';
 import type { Score } from '../score/types';
 import type { CameraRig } from './rig';
 import { hazeRun, AIR, airColour } from './sky';
@@ -26,15 +27,17 @@ export const BANK = 8.6, FAR_BANK = 312;
 const LEVEL = 0.14;
 /** The shores of the water now in sight: (near end x, far end x, metres further on per metre of depth). */
 export const SHORE = uniform(new THREE.Vector3(1e9, 1e9, 0));
-/** 1 where a spot on the ground lies under the water. */
-export const underWater = Fn(([p]) => {
-  const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
-  return step(BANK, d).mul(step(d, FAR_BANK)).mul(step(SHORE.x, x)).mul(step(x, SHORE.y));
-});
+/** A river (river.ts): how far out its far bank is, and how wide the two arms are that join it to the hills. */
+export const FAR_SIDE = 54, MOUTH = 34;
+/** 1 while the water in sight is a river, not a lake. */
+const RIVER = uniform(0);
+/** Metres inside the water's edge at `along` (x less the shore's slant), `d` metres out: under 0 on land. */
+const inside = (along: any, d: any) => along.sub(SHORE.x).min(SHORE.y.sub(along)).min(max(float(FAR_SIDE).sub(d), float(MOUTH).sub(along.sub(SHORE.x).min(SHORE.y.sub(along)))).add(RIVER.oneMinus().mul(1e4)));
 /** 1 where nothing grows: under water, on the quays and their ramps, and in the footings of the sea wall. */
 export const paved = Fn(([p]) => {
   const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
-  return step(5.6, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
+  const quay = step(5.6, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
+  return mix(quay, step(5.6, d).mul(step(-1.5, inside(x, d))), RIVER);
 });
 
 /** A lamp the water mirrors. */
@@ -58,11 +61,37 @@ function pick(all: Break[], sc: Score): Break[] {
   return all.filter(b => b.a > 0.12 * sc.track.durationSec).sort((p, q) => (q.b - q.a) - (p.b - p.a)).slice(0, 2);
 }
 
+/** Something afloat: its middle, half its length, how high it stands, and its colour. */
+export interface Hull { x: number; z: number; half: number; top: number; r: number; g: number; b: number }
+const HULLS = 16;
+
+/** Where a river may run: a part of the song with its drums in, eight bars or longer, clear of any lake. At most two. */
+function banks(sc: Score, lakes: Break[]): Break[] {
+  const S = sc.sections, downs = sc.beats.filter(b => b.downbeat).map(b => b.t), out: (Break & { rank: number })[] = [];
+  S.forEach((sec, i) => {
+    const end = S[i + 1]?.t ?? (sc.final ? sc.track.durationSec : Infinity);
+    if (sec.label === 'breakdown' || sec.label === 'intro' || sec.label === 'outro' || end > sc.frontierSec) return;
+    const D = downs.filter(t => t > sec.t - 0.1 && t < end + 0.1), n = Math.min(24, D.length - 1);
+    if (n < 7) return;
+    const a = D[0], b = D[n], bar = (b - a) / n;
+    if (lakes.some(l => a < l.b + 14 && b > l.a - 9)) return;
+    // (A quieter part suits it best, and its return: the loudest parts have the town to themselves.)
+    out.push({ a, b, bar, rank: (sec.label === 'verse' ? 0 : 1) + sec.energy * 0.5 });
+  });
+  const got: Break[] = [];
+  for (const r of out.sort((p, q) => p.rank - q.rank || p.a - q.a)) if (got.length < 2 && !got.some(g => r.a < g.b + 40 && r.b > g.a - 40)) got.push({ a: r.a, b: r.b, bar: r.bar });
+  return got;
+}
+
 export interface Crossed extends Break { xa: number; xb: number }
 
 export class Crossing {
   readonly water: THREE.Mesh;
   list: Crossed[] = [];
+  /** The rivers beside the line, on a ride that has them, and the one now in sight. */
+  rivers: Crossed[] = [];
+  river: Crossed | null = null;
+  private bridges = uniformArray(Array.from({ length: 3 }, () => new THREE.Vector4(1e9, 0, 0, 0)));
   /** Metres further on per metre of depth: the leading edge of the resting view. */
   slope = 1;
   /** Told when the list has changed, to clear what stood where there is now water. */
@@ -70,11 +99,14 @@ export class Crossing {
   private lamps = uniformArray(Array.from({ length: LAMPS }, () => new THREE.Vector4(0, -1, 0, 0)));
   private lampCol = uniformArray(Array.from({ length: LAMPS }, () => new THREE.Vector4()));
   private lit = uniform(0, 'int');
+  private hulls = uniformArray(Array.from({ length: HULLS }, () => new THREE.Vector4()));
+  private hullCol = uniformArray(Array.from({ length: HULLS }, () => new THREE.Vector4()));
+  private afloat = uniform(0, 'int');
   private score: Score | null = null;
   private seen = '';
   private lastS = -1e9;
 
-  constructor(private rig: CameraRig, skyIn: (d: any) => any) {
+  constructor(private rig: CameraRig, skyIn: (d: any) => any, private hasRiver = false) {
     const g = new THREE.PlaneGeometry(1500, FAR_BANK - BANK, 1, 1).rotateX(-Math.PI / 2).translate(0, LEVEL, -(BANK + FAR_BANK) / 2);
     this.water = new THREE.Mesh(g, this.material(skyIn));
     this.water.frustumCulled = false;
@@ -82,15 +114,20 @@ export class Crossing {
     this.water.renderOrder = -4;
   }
 
-  setScore(score: Score | null) { this.score = score; this.seen = ''; this.list = []; this.lastS = -1e9; }
+  setScore(score: Score | null) { this.score = score; this.seen = ''; this.list = []; this.rivers = []; this.river = null; this.lastS = -1e9; }
 
   /** The crossing being made at time t, if any. */
   at(t: number): Crossed | null { for (const c of this.list) if (t >= c.a - 0.03 && t < c.b - 0.03) return c; return null; }
+  /** The river beside the line at time t, if any. */
+  riverAt(t: number): Crossed | null { for (const c of this.rivers) if (t >= c.a - 0.03 && t < c.b - 0.03) return c; return null; }
+  /** The nearest bridges, for the water to mirror: where, and which kind. */
+  setBridges(list: { x: number; kind: number }[]) { for (let i = 0; i < 3; i++) this.bridges.array[i].set(list[i]?.x ?? 1e9, list[i]?.kind ?? 0, 0, 0); }
   /** Is this spot (x along the line, d metres out) in the water? `pad` metres of beach either side. */
   wet(x: number, d: number, pad = 0) {
     if (d < BANK || d > FAR_BANK) return false;
     const u = x - d * this.slope;
     for (const c of this.list) if (u > c.xa - pad && u < c.xb + pad) return true;
+    for (const c of this.rivers) if (u > c.xa - pad && u < c.xb + pad && (d < FAR_SIDE + pad || u < c.xa + MOUTH + pad || u > c.xb - MOUTH - pad)) return true;
     return false;
   }
 
@@ -107,17 +144,34 @@ export class Crossing {
         this.slope = Math.tan(THREE.MathUtils.clamp(yaw + (this.rig.hitAngle?.(yaw) ?? 0), -1.35, 1.35));
         const found = pick(findBreaks(sc), sc).filter(b => (fresh || b.a >= near) && !kept.some(c => b.a < c.b + 12 && b.b > c.a - 12))
           .map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }));
-        const was = JSON.stringify(this.list);
+        const was = JSON.stringify([this.list, this.rivers]);
         this.list = [...kept, ...found].sort((p, q) => p.a - q.a);
-        if (JSON.stringify(this.list) !== was) this.onChange?.();
+        if (this.hasRiver) {
+          const stay = fresh ? [] : this.rivers.filter(c => c.a < near && c.b > s - 12);
+          this.rivers = [...stay, ...banks(sc, this.list).filter(b => (fresh || b.a >= near) && !stay.some(c => b.a < c.b + 40 && b.b > c.a - 40)).map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }))].sort((p, q) => p.a - q.a);
+        }
+        if (JSON.stringify([this.list, this.rivers]) !== was) this.onChange?.();
       }
     }
     this.lastS = s;
     // (One at a time in sight: the next to end.)
-    const c = this.list.find(q => q.xb + 420 * Math.max(0, this.slope) > trainX - 400 && q.xa < trainX + 900);
+    const lake = this.list.find(q => q.xb + 420 * Math.max(0, this.slope) > trainX - 400 && q.xa < trainX + 900);
+    // (A river goes as soon as it is out of the window behind, and a lake that is already in the window comes first.)
+    const river = this.rivers.find(q => q.xb + 200 * Math.max(0, this.slope) > trainX - 60 && q.xa < trainX + 500);
+    this.river = river && !(lake && lake.xa < trainX + 160 && lake.xb > trainX - 160) ? river : null;
+    const c = this.river ?? lake;
+    RIVER.value = this.river ? 1 : 0;
     this.water.visible = !!c;
     this.water.position.x = trainX;
     if (c) SHORE.value.set(c.xa, c.xb, this.slope); else SHORE.value.set(1e9, 1e9, 0);
+  }
+
+  /** What floats, for the water to mirror as plain blocks of its colour. */
+  setHulls(list: Hull[]) {
+    // (The nearest few, drawn from the far side in so that the nearer cover them.)
+    const n = Math.min(QUALITY.level < 1 ? 6 : HULLS, list.length), at = list.slice(0, n).sort((a, b) => a.z - b.z);
+    at.forEach((h, i) => { this.hulls.array[i].set(h.x, -h.z, h.half, h.top); this.hullCol.array[i].set(h.r, h.g, h.b, 0); });
+    this.afloat.value = n;
   }
 
   setLamps(list: Lamp[]) {
@@ -149,7 +203,8 @@ export class Crossing {
     const lamps = this.lamps, cols = this.lampCol, lit = this.lit;
     m.colorNode = Fn(() => {
       const p = positionWorld, d = p.z.negate(), along = p.x.sub(d.mul(SHORE.z)).toVar();
-      const inland = along.sub(SHORE.x).min(SHORE.y.sub(along)).add(0.3).toVar();
+      const rough = mx_noise_float(p.xz.mul(0.35)).mul(0.9).add(mx_noise_float(p.xz.mul(1.7)).mul(0.25)).mul(RIVER).mul(step(d, FAR_SIDE - 1).oneMinus().max(smoothstep(6, 3, along.sub(SHORE.x).min(SHORE.y.sub(along)))));
+      const inland = inside(along, d).add(0.3).add(rough).toVar();
       Discard(inland.lessThan(0)); // (the edge is tucked under the stone of the quay)
       const V = p.sub(cameraPosition).toVar(), D = length(V).toVar();
       V.divAssign(D);
@@ -157,7 +212,7 @@ export class Crossing {
       const t = U.showTime, q = p.xz;
       const a = mx_noise_float(vec3(q.mul(vec2(0.16, 0.34)), t.mul(0.35))), b = mx_noise_float(vec3(q.mul(vec2(0.16, 0.34)).add(9), t.mul(0.35)));
       const e = mx_noise_float(vec3(q.mul(vec2(0.9, 2.1)), t.mul(0.9))), f = mx_noise_float(vec3(q.mul(vec2(0.9, 2.1)).add(5), t.mul(0.9)));
-      const fine = exp(D.mul(-0.022)), calm = mx_noise_float(q.mul(vec2(0.012, 0.035))).mul(0.5).add(0.6).clamp(0.12, 1);
+      const fine = exp(D.mul(-0.022)), calm = mx_noise_float(q.mul(vec2(0.012, 0.035))).mul(0.5).add(0.6).clamp(0.12, 1).mul(RIVER.mul(0.62).oneMinus());
       const N = normalize(vec3(a.mul(0.022).add(e.mul(0.03).mul(fine)), 1, b.mul(0.034).add(f.mul(0.05).mul(fine))).mul(vec3(calm, 1, calm)));
       const R = reflect(V, N).toVar();
       R.y.assign(abs(R.y).max(0.004));
@@ -172,13 +227,36 @@ export class Crossing {
       });
       // The quay behind, upside down: a wall along a line of constant `along`, met by the mirrored ray.
       const rate = R.x.add(R.z.mul(SHORE.z)), run = along.sub(SHORE.x).div(rate.negate().max(1e-4)), y0 = R.y.mul(run).add(LEVEL), d0 = d.sub(R.z.mul(run));
-      const onWall = step(rate, -1e-4).mul(smoothstep(0.08, -0.08, y0.sub(1.5))).mul(step(BANK - 1, d0)).mul(step(d0, 240));
+      const onWall = step(rate, -1e-4).mul(smoothstep(0.08, -0.08, y0.sub(1.5))).mul(step(BANK - 1, d0)).mul(step(d0, 240)).mul(RIVER.oneMinus());
       const course = smoothstep(0.02, 0.05, abs(fract(y0.div(0.35)).sub(0.5))).mul(0.25).add(0.75);
       const wall = mix(vec3(0.02, 0.026, 0.015), vec3(0.27, 0.24, 0.19), smoothstep(0.35, 0.8, y0)).mul(course).mul(AIR.above.mul(0.8).add(AIR.sun.mul(0.1)));
       c.assign(mix(c, mix(airColour(R), wall, exp(run.mul(AIR.haze).negate())), onWall));
+      // Beside a river: the embankment on the far side, and the bridges with their arches, which close into circles.
+      If(RIVER.greaterThan(0.5), () => {
+        const stone = AIR.above.mul(0.8).add(AIR.sun.mul(0.12)), out1 = float(FAR_SIDE).sub(d).div(R.z.negate().max(1e-3)), y1 = R.y.mul(out1).add(LEVEL), u1 = p.x.add(R.x.mul(out1)).sub(SHORE.z.mul(FAR_SIDE));
+        const bank = step(d, FAR_SIDE).mul(smoothstep(0.1, -0.1, y1.sub(1.25))).mul(step(SHORE.x.add(MOUTH), u1)).mul(step(u1, SHORE.y.sub(MOUTH))).mul(step(0, R.z.negate()));
+        c.assign(mix(c, mix(vec3(0.03, 0.035, 0.02), vec3(0.24, 0.21, 0.17), smoothstep(0.3, 0.7, y1)).mul(stone), bank));
+        const hyp = SHORE.z.mul(SHORE.z).add(1).sqrt();
+        Loop({ start: int(0), end: int(3), type: 'int' }, ({ i }) => {
+          const B = this.bridges.element(i), go = B.x.sub(along).div(rate), y2 = R.y.mul(go).add(LEVEL), s2 = d.sub(R.z.mul(go)).mul(hyp), k = B.y;
+          const soft = (x: any) => smoothstep(0.12, -0.12, x), q = fract(s2.sub(9.8).div(11.9)).sub(0.5).mul(11.9), over = step(9.8, s2).mul(step(s2, 57.4));
+          const arch = soft(length(vec2(q, y2.sub(0.7).max(0))).sub(5.35)).mul(over), deck = soft(abs(y2.sub(8)).sub(0.55));
+          const rise = float(1).sub(s2.sub(33.6).div(23.6).pow2()), ribs = soft(abs(y2.sub(8.6).sub(rise.mul(10))).sub(0.4)).mul(over);
+          const cross = soft(abs(abs(fract(s2.div(5.94)).sub(0.5)).mul(2).sub(y2.sub(7.6).div(3.6))).sub(0.09)).max(soft(abs(y2.sub(11.2)).sub(0.25))).mul(soft(abs(y2.sub(9.4)).sub(1.95))).mul(over);
+          const pier = soft(abs(s2.sub(33.6)).sub(1.1)).mul(soft(y2.sub(8)));
+          const shape = select(k.lessThan(0.5), soft(y2.sub(9.4)).mul(arch.oneMinus()), select(k.lessThan(1.5), deck.max(ribs), select(k.lessThan(2.5), deck.max(cross).max(pier), soft(abs(y2.sub(8)).sub(0.3)))));
+          const paint = select(k.lessThan(0.5), vec3(0.36, 0.31, 0.24), select(k.lessThan(1.5), vec3(0.6, 0.6, 0.56), select(k.lessThan(2.5), vec3(0.25, 0.09, 0.05), vec3(0.1, 0.18, 0.13))));
+          const T = exp(go.max(0).mul(AIR.haze).negate());
+          c.assign(mix(c, mix(airColour(R), paint.mul(AIR.above.mul(0.42).add(AIR.sun.mul(0.012))), T), shape.mul(step(0.01, go)).mul(step(go, 260)).mul(step(7.5, s2)).mul(step(s2, 62))));
+        });
+      });
+      Loop({ start: int(0), end: this.afloat, type: 'int' }, ({ i }) => {
+        const H = this.hulls.element(i), go = H.y.sub(d).div(R.z.negate().max(1e-3)), off = abs(p.x.add(R.x.mul(go)).sub(H.x)).sub(H.z), up = R.y.mul(go).add(LEVEL).sub(H.w);
+        c.assign(mix(c, this.hullCol.element(i).xyz.mul(AIR.above.mul(0.6).add(AIR.sun.mul(0.05))), smoothstep(0.12, -0.12, off).mul(smoothstep(0.1, -0.1, up)).mul(step(0, H.y.sub(d))).mul(step(0, R.z.negate()))));
+      });
       const mu = dot(R, AIR.sunDir);
       c.addAssign(AIR.sun.mul(exp(mu.sub(1).mul(2600)).mul(5).add(exp(mu.sub(1).mul(160)).mul(0.25))).mul(smoothstep(-0.03, 0.02, AIR.sunDir.y)));
-      const deep = vec3(0.012, 0.03, 0.034).mul(AIR.above.add(AIR.sun.mul(0.12)).mul(1.6));
+      const deep = mix(vec3(0.012, 0.03, 0.034), vec3(0.028, 0.04, 0.026), RIVER).mul(AIR.above.add(AIR.sun.mul(0.12)).mul(1.6));
       const out = mix(deep, c, F).toVar();
       // Each lantern draws its own streak: no wider than its flame, long towards you, broken up by the ripples.
       const glim = vec3(0).toVar(), flat = length(R.xz).max(0.01), tall = R.y.div(flat);
