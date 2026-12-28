@@ -7,9 +7,9 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, mix, max, abs, exp, pow, dot, sin, normalize, length, fract, floor, hash, smoothstep, step, clamp, cross, atan,
-  positionWorld, cameraPosition, positionLocal, output, bumpMap, mx_worley_noise_float,
+  positionWorld, cameraPosition, positionLocal, output, If, mx_worley_noise_float,
 } from 'three/tsl';
-import { soft, softSharp } from './noise';
+import { soft, softSharp, relief } from './noise';
 import { U } from './shaders';
 
 const at = (yaw: number, el: number) => { const a = THREE.MathUtils.degToRad(yaw), e = THREE.MathUtils.degToRad(el); return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
@@ -68,25 +68,29 @@ const nightSky = Fn(([d]) => {
   const hot = max(dot(d, NIGHT.flashDir), 0);
   cloud.addAssign(vec3(0.75, 0.8, 1.15).mul(NIGHT.flash).mul(pow(hot, 14).mul(2.2).add(pow(hot, 3).mul(0.25)).add(0.05)).mul(n.mul(1.5).sub(0.35).max(0.1)));
   // --- stars, where there are gaps
-  const S = (k: number, keep: number, size: number) => { const p = d.mul(k), h = hash(floor(p).dot(vec3(1, 57, 113))), f = fract(p).sub(0.5).add(vec3(hash(h.mul(91)), hash(h.mul(57)), hash(h.mul(33))).sub(0.5).mul(0.5)); return step(keep, h).mul(smoothstep(size, 0, length(f))).mul(fract(h.mul(711)).pow(3).mul(1.5).add(0.12)).mul(sin(t.mul(fract(h.mul(97)).mul(2).add(0.7)).add(h.mul(300))).mul(0.2).add(0.8)); };
+  const S = (k: number, keep: number, size: number) => { const p = d.mul(k), h = hash(floor(p).dot(vec3(1, 57, 113)).add(50000)), f = fract(p).sub(0.5).add(vec3(hash(h.mul(91)), hash(h.mul(57)), hash(h.mul(33))).sub(0.5).mul(0.5)); return step(keep, h).mul(smoothstep(size, 0, length(f))).mul(fract(h.mul(711)).pow(3).mul(1.5).add(0.12)).mul(sin(t.mul(fract(h.mul(97)).mul(2).add(0.7)).add(h.mul(300))).mul(0.2).add(0.8)); };
   c.addAssign(vec3(0.75, 0.83, 1).mul(S(190, 0.985, 0.32).add(S(80, 0.993, 0.2).mul(2))).mul(smoothstep(0.02, 0.3, up)).mul(far.mul(0.6).add(0.4)));
   // --- the moon: seas, bright rays, a dark limb, and a wide soft halo
   const M = vec3(MOON.x, MOON.y, MOON.z), X = normalize(cross(vec3(0, 1, 0), M)), Y = cross(M, X);
-  const size = float(0.094), m = vec2(dot(d, X), dot(d, Y)).div(size).toVar(), r = length(m).toVar(), front = step(0, dot(d, M));
+  const m = vec2(dot(d, X), dot(d, Y)).div(0.094).toVar(), r = length(m).toVar(), front = step(0, dot(d, M));
+  If(r.mul(front).add(front.oneMinus().mul(9)).lessThan(1.01), () => {
   const ball = vec3(m, float(1).sub(r.mul(r)).max(0).sqrt()).toVar();
   const muv = ball.xy.div(ball.z.mul(0.6).add(1)).toVar();
-  const seas = smoothstep(0.4, 0.66, softSharp(muv.mul(0.16).add(vec2(0.13, 0.41))).r.mul(0.75).add(softSharp(muv.mul(0.6)).g.mul(0.25)));
-  const pits = softSharp(muv.mul(0.95).add(0.3)).b, ray = softSharp(vec2(atan(muv.y.add(0.55), muv.x.add(0.18)).mul(0.9), length(muv.add(vec2(0.18, 0.55))).mul(0.05))).g;
-  const face = mix(vec3(1.0, 0.95, 0.83), vec3(0.42, 0.44, 0.47), seas.mul(0.85)).mul(pits.mul(0.32).add(0.76)).add(smoothstep(0.58, 0.8, ray).mul(exp(length(muv.add(vec2(0.18, 0.55))).mul(-1.7))).mul(0.4)).mul(ball.z.mul(0.55).add(0.5));
-  c.assign(mix(c, face.mul(1.25), smoothstep(1.0, 0.975, r).mul(front)));
-  c.addAssign(vec3(0.42, 0.52, 0.7).mul(front).mul(exp(r.sub(1).max(0).mul(-1.3)).mul(0.3).mul(smoothstep(0.97, 1.05, r)).add(exp(r.mul(-0.28)).mul(0.09))));
+  const seas = smoothstep(0.42, 0.62, softSharp(muv.mul(0.21).add(vec2(0.13, 0.41))).r.mul(0.75).add(softSharp(muv.mul(0.6)).g.mul(0.25)));
+  const pits = softSharp(muv.mul(0.42).add(0.3)).b.mul(0.6).add(softSharp(muv.mul(1.1).add(0.1)).r.mul(0.4)), tycho = length(muv.add(vec2(0.16, 0.52)));
+  const face = mix(vec3(0.95, 0.88, 0.74), vec3(0.3, 0.32, 0.36), seas.mul(0.8)).mul(pits.mul(0.75).add(0.5)).add(exp(tycho.mul(-9)).mul(0.35)).mul(smoothstep(0.05, 0.09, tycho).mul(0.4).add(0.6)).mul(ball.z.mul(0.35).add(0.65));
+  c.assign(mix(c, face.mul(0.95), smoothstep(1.0, 0.985, r).mul(front)));
+  });
+  c.addAssign(vec3(0.42, 0.52, 0.7).mul(front).mul(exp(r.sub(1).max(0).mul(-1.3)).mul(0.3).mul(smoothstep(0.97, 1.0, r)).add(exp(r.mul(-0.28)).mul(0.09))));
   // --- the black sun: a hole in the sky with fire streaming off its rim
   const B = vec3(BLACK_SUN.x, BLACK_SUN.y, BLACK_SUN.z), BX = normalize(cross(vec3(0, 1, 0), B)), BY = cross(B, BX);
   const b = vec2(dot(d, BX), dot(d, BY)).div(0.07).toVar(), br = length(b).toVar(), bf = step(0, dot(d, B)), ba = atan(b.y, b.x).div(6.28318);
+  If(bf.mul(step(br, 9)).greaterThan(0.5), () => {
   const lick = softSharp(vec2(ba.mul(2), br.mul(0.13).sub(t.mul(0.018)))).r.mul(0.6).add(softSharp(vec2(ba.mul(5), br.mul(0.2).sub(t.mul(0.03)))).g.mul(0.4));
   const crown = exp(br.sub(1).max(0).div(lick.mul(lick).mul(1.5).add(0.05)).negate()).toVar();
   c.addAssign(mix(vec3(0.9, 0.12, 0.03), vec3(1.7, 0.75, 0.3), crown.mul(crown).mul(crown)).mul(crown).mul(smoothstep(0.96, 1.01, br)).mul(bf).mul(U.kick.mul(0.25).add(1)));
   c.mulAssign(smoothstep(1.0, 0.965, br).mul(bf).mul(0.97).oneMinus());
+  });
   // The clouds go in front, and sink into the air at the horizon.
   const deep = cover.mul(smoothstep(0.015, 0.11, d.y)).mul(0.93);
   // (Only wisps cross the black sun: it stays a hole.)
@@ -101,7 +105,7 @@ export class NightSky {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
     m.colorNode = Fn(() => nightSky(normalize(positionWorld.sub(cameraPosition))))();
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(3000, 48, 24), m);
-    this.dome.renderOrder = -10;
+    this.dome.renderOrder = 50; // (after everything solid, so only the sky that shows is worked out)
     this.dome.frustumCulled = false;
     // What polished things reflect: the night, two moons' worth of light, and a string of fairground bulbs.
     const e = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false });
@@ -146,7 +150,7 @@ export function makeNightGround(burning: boolean): THREE.MeshStandardNodeMateria
   let main: any = heath, emissive: any = vec3(0), height: any = lumps;
   if (burning) {
     const q = p.add(b.rg.sub(0.5).mul(3.2));
-    const w = mx_worley_noise_float(vec3(q.x.mul(0.21), 0.5, q.y.mul(0.21))), plate = smoothstep(0.32, 0.72, w);
+    const w = mx_worley_noise_float(q.mul(0.21)), plate = smoothstep(0.32, 0.72, w);
     const seam = smoothstep(0.62, 0.95, w.add(g.b.sub(0.5).mul(0.16))), veins = smoothstep(0.86, 0.97, b.b).mul(0.35);
     const heat = seam.add(veins).mul(smoothstep(0.35, 0.6, a.g.add(NIGHT.hell.mul(0.14)))).mul(far.oneMinus());
     main = mix(vec3(0.045, 0.034, 0.032), vec3(0.018, 0.012, 0.012), plate).mul(lumps.add(0.45));
@@ -155,7 +159,7 @@ export function makeNightGround(burning: boolean): THREE.MeshStandardNodeMateria
   }
   m.colorNode = mix(main, lawn, far).mul(wet.mul(0.55).oneMinus());
   m.roughnessNode = mix(float(0.92), float(0.13), wet);
-  m.normalNode = bumpMap(height.mul(wet.oneMinus()).mul(clamp(float(1).sub(D.mul(0.012)), 0.1, 1)), 0.55);
+  m.normalNode = relief(height.mul(wet.oneMinus()).mul(exp(D.mul(-0.03))).mul(0.22));
   m.emissiveNode = emissive;
   return m;
 }

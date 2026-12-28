@@ -42,7 +42,8 @@ export const HOUSE_MODELS: Record<string, () => THREE.BufferGeometry> = {
   'house-front': () => {
     const P: Part[] = [], D = DOOR, W = 21;
     // The wall, in three pieces round the doorway.
-    for (const s of [-1, 1]) P.push(T1(SURF.stone, box(1.6, 19, W - D.half, 0.8, 9.5, s * (W + D.half) / 2, STONE)));
+    // (Finely divided, so the braziers' light can fall off across it.)
+    for (const s of [-1, 1]) P.push(T1(SURF.stone, colorize(new THREE.BoxGeometry(1.6, 19, W - D.half, 1, 26, 24).translate(0.8, 9.5, s * (W + D.half) / 2), STONE)));
     P.push(T1(SURF.stone, box(1.6, 19 - D.high, D.half * 2, 0.8, (19 + D.high) / 2, 0, STONE)));
     // Roof between the towers, with a gable over the door.
     for (const [z, w, h, y] of [[0, 17, 9, 19], [-13.5, 8, 6, 19], [13.5, 8, 6, 19]]) {
@@ -82,7 +83,15 @@ export const HOUSE_MODELS: Record<string, () => THREE.BufferGeometry> = {
     for (const g of face) P.push(g.scale(1, 1, 0.75).rotateY(-Math.PI / 2).translate(-0.35, 0, 0) as Part);
     // Braziers either side of the way in.
     for (const s of [-1, 1]) P.push(rod(V(-3.5, 0, s * 5.6), V(-3.5, 4, s * 5.6), 0.14, 0.12, IRON, SURF.metal), T1(SURF.metal, lathe([[0.1, 3.9], [0.7, 4.3], [0.9, 4.9]], IRON, 12).translate(-3.5, 0, s * 5.6)));
-    FIRES.set('house-front', [-1, 1].map(s => ({ x: -3.5, y: 4.5, z: s * 5.6, r: 0.9, h: 3 })));
+    for (const g of P) {
+      const p = g.getAttribute('position'), c = g.getAttribute('color'), m = g.getAttribute('mat');
+      if (m.getX(0) === SURF.glow) continue;
+      for (let i = 0; i < p.count; i++) {
+        const lit = [-5.6, 5.6, -14.5, 14.5].reduce((a, z) => a + 5.5 / (1 + ((p.getY(i) - 6) ** 2 * 0.09) + (p.getZ(i) - z) ** 2 * 0.16), 0) * (p.getX(i) < 0.6 ? 1 : 0.1);
+        c.setXYZ(i, c.getX(i) * (1 + lit), c.getY(i) * (1 + lit * 0.62), c.getZ(i) * (1 + lit * 0.34));
+      }
+    }
+    FIRES.set('house-front', [...[-1, 1].map(s => ({ x: -3.5, y: 4.5, z: s * 5.6, r: 0.9, h: 3 })), ...[-1, 1].map(s => ({ x: -1.2, y: 5.6, z: s * 14.5, r: 0.4, h: 1.5 }))]);
     return merge(P);
   },
   // One leaf of the doors, hinged at the origin, closed along +z.

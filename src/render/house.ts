@@ -8,7 +8,7 @@
 // Found ahead of time like the train's lake (crossing.ts), and never changed once it is near.
 
 import * as THREE from 'three/webgpu';
-import { Fn, vec2, vec3, float, mix, abs, exp, fract, floor, length, smoothstep, step, sin, mod, positionWorld, cameraPosition, normalWorldGeometry, bumpMap } from 'three/tsl';
+import { Fn, vec2, vec3, float, mix, abs, exp, fract, floor, length, smoothstep, step, sin, mod, positionWorld, cameraPosition, normalWorldGeometry } from 'three/tsl';
 import { findBreaks, type Break } from '../score/breaks';
 import type { Score } from '../score/types';
 import type { Pack, CrossingLayer } from '../packs/types';
@@ -16,7 +16,7 @@ import type { CameraRig } from './rig';
 import { Pools, type PooledObject } from './pool';
 import { DOOR, HALL } from './models-house';
 import { NIGHT, nightAir } from './nightsky';
-import { soft } from './noise';
+import { soft, relief } from './noise';
 import { SHORE } from './crossing';
 import { U } from './shaders';
 
@@ -39,7 +39,7 @@ export class House {
   private lastS = -1e9;
   private fronts: PooledObject[] = [];
   private doors: PooledObject[] = [];
-  /** The furniture, and the coffins that fly open on the first beat of every bar. */
+  /** The furniture, and the coffins that spring up on every other beat. */
   private fittings: { o: PooledObject; t: number }[] = [];
   private dressed: Stay | null = null;
 
@@ -117,7 +117,7 @@ export class House {
     for (const f of this.fittings) if (f.t > -1e8) {
       // Sprung up out of the floor: a dash that ends, with a wobble, on the beat.
       const k = THREE.MathUtils.smoothstep(s, f.t - 0.22, f.t), w = s > f.t ? Math.exp(-(s - f.t) * 5) * Math.sin((s - f.t) * 16) : 0;
-      f.o.y = FLOOR - (1 - k) * 4.4; f.o.sy = 1.35 * (1 + w * 0.09);
+      f.o.y = FLOOR - (1 - k) * 5; f.o.sy = 1.6 * (1 + w * 0.09);
       this.pools.write(f.o);
     }
     this.pools.flush();
@@ -142,8 +142,8 @@ export class House {
       if (b % 2 === (side > 0 ? 1 : 0)) put('candelabra', b * 10 + 2.4, FLOOR, side * 12.6, 1.5);
       else if (side < 0) put('chandelier', b * 10 + 5, HALL.high + 1.2, side * 6.5, 1.3);
     }
-    for (const b of this.score?.beats ?? []) if (b.downbeat && b.t > c.a + 0.3 && b.t < c.b - 0.3)
-      for (const side of [-1, 1]) put('coffin', this.rig.travel(b.t) + 6.4 * this.slope, FLOOR, side * 6.4, 1.35, b.t);
+    for (const b of this.score?.beats ?? []) if ((b.downbeat || b.beat === 3) && b.t > c.a + 0.3 && b.t < c.b - 0.3)
+      for (const side of [-1, 1]) put('coffin', this.rig.travel(b.t) + 9.6 * this.slope, FLOOR, side * 9.6, 1.6, b.t);
   }
 }
 
@@ -194,7 +194,7 @@ function hallMaterial() {
   const roof = mix(vec3(0.018, 0.012, 0.012), vec3(0.075, 0.042, 0.026), beam).mul(fine.r.mul(0.6).add(0.6));
   m.colorNode = mix(mix(wall, roof, isRoof), mix(marble, rug, carpet), isFloor);
   m.roughnessNode = mix(mix(float(0.75), float(0.5), low.mul(isWall)), mix(grime.g.mul(0.3).add(0.12), float(0.95), carpet), isFloor);
-  m.normalNode = bumpMap(isWall.mul(panel.mul(low).mul(0.5).add(pil).add(rimW).add(figure.mul(0.05))).add(beam.mul(isRoof)).mul(exp(D.mul(-0.03))), 0.5);
+  m.normalNode = relief(isWall.mul(panel.mul(low).mul(0.5).add(pil).add(rimW).add(figure.mul(0.05))).add(beam.mul(isRoof)).mul(exp(D.mul(-0.03))).mul(0.06));
   // Moonlight and lightning in the windows; it falls across the floor below them. Candle glow lies along the walls,
   // and the pattern in the paper wakes on the beat, as fairground paint does under black light.
   const sky = nightAir(vec3(0.2, 0.25, 0).add(vec3(0, 0, n.z.negate()))).mul(1.8).add(vec3(0.5, 0.56, 0.8).mul(NIGHT.flash));

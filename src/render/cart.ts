@@ -5,9 +5,9 @@
 
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, vec2, vec3, float, mix, smoothstep, sin, fract, floor, abs, uv, positionLocal, bumpMap, texture, length, exp, step } from 'three/tsl';
+import { attribute, vec2, vec3, float, mix, smoothstep, sin, fract, floor, abs, uv, positionLocal, texture, length, exp, step } from 'three/tsl';
 import type { Pack } from '../packs/types';
-import { soft } from './noise';
+import { soft, relief } from './noise';
 import { U } from './shaders';
 
 /** The painted side: midnight lacquer, a gilt frame, scrolls, and an eye in the middle. */
@@ -66,7 +66,7 @@ export class Cart {
     const grainy = soft(q.mul(0.35)).a;
     leather.colorNode = mix(vec3(0.2, 0.018, 0.02), vec3(0.34, 0.05, 0.04), puff.sqrt().mul(0.7).add(grainy.mul(0.3))).mul(smoothstep(0, 0.3, puff).mul(0.8).add(0.2)).mul(button.oneMinus()).add(vec3(0.5, 0.32, 0.1).mul(button));
     leather.roughnessNode = grainy.mul(0.25).add(0.34);
-    leather.normalNode = bumpMap(puff.sqrt().mul(1.2).add(grainy.mul(0.12)).add(button.mul(0.4)), 0.35);
+    leather.normalNode = relief(puff.sqrt().mul(1.2).add(grainy.mul(0.05)).add(button.mul(0.3)).mul(0.011));
     const wood = new THREE.MeshStandardNodeMaterial({ roughness: 0.55 });
     const g = soft(vec2(positionLocal.x.mul(0.35), positionLocal.z.mul(3.1).add(positionLocal.y)));
     wood.colorNode = mix(vec3(0.05, 0.026, 0.016), vec3(0.15, 0.075, 0.035), g.r.mul(0.6).add(g.a.mul(0.4))).mul(smoothstep(0.0, 0.05, abs(fract(positionLocal.z.mul(6)).sub(0.5))).mul(0.6).add(0.4));
@@ -178,7 +178,7 @@ export class Cart {
     for (const [m, gs] of lp) this.lantern.add(new THREE.Mesh(mergeGeometries(gs, false)!, m));
     this.lantern.position.set(nose[0] - 0.09, 1.325, nose[2]);
     this.lantern.scale.setScalar(1.05);
-    this.light = new THREE.PointLight(0xffa050, 2.2, 16, 1.7);
+    this.light = new THREE.PointLight(0xffa050, 1.3, 16, 1.7);
     this.light.position.set(0, -0.2, 0);
     this.lantern.add(this.light);
     this.group.add(this.lantern);
@@ -191,7 +191,7 @@ export class Cart {
     this.speed += (-(this.swing + tilt * 1.6) * 34 - this.speed * 1.5) * k + kick * 0.12 * k * 60 * 0.12;
     this.swing = THREE.MathUtils.clamp(this.swing + this.speed * k, -0.7, 0.7);
     this.lantern.rotation.set(this.swing * 0.35, 0, this.swing);
-    this.light.intensity = 2 + kick * 1.4;
+    this.light.intensity = 1.1 + kick * 0.9;
   }
 }
 void texture; void sin; void exp;

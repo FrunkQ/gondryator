@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import { SURF, T, T1, box, cyl, cone, sphere, roof, lathe, rockBlob, colorize, merge, tmpM, tmpQ, tmpE, type Part } from './model-kit';
 import { FIRES, type Fire } from './fires';
+import { rock } from './models-ship';
 
 // --- palette -----------------------------------------------------------------------------------
 const CHAR = 0x1c1816;      // charcoal
@@ -241,11 +242,11 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
   // A great boulder that happens to look like a skull, a faint fire in its eyes.
   'skull-rock': () => {
     const parts: Part[] = [
-      T1(SURF.rock, rockBlob(2, 11, 0x5a524a, 0, 2.3, 0, [1.25, 1.0, 0.95])),
-      T1(SURF.rock, rockBlob(1.4, 12, 0x4e4740, 0, 0.8, 0.6, [1.5, 0.6, 1.0])),
+      rock(2.05, 11, 0x5a524a, 0, 2.3, 0, [1.2, 1.0, 0.95], 8, 8),
+      rock(1.4, 12, 0x4e4740, 0, 0.8, 0.6, [1.5, 0.6, 1.0], 6, 6),
     ];
     for (const sx of [-1, 1]) {
-      parts.push(T1(SURF.rock, sphere(0.62, sx * 0.85, 2.55, 1.9, SOCKET, 1, 1.05, 0.55, 8)));
+      parts.push(T1(SURF.rock, sphere(0.62, sx * 0.85, 2.55, 1.9, SOCKET, 1, 1.05, 0.55, 18)));
       parts.push(T1(SURF.glow, sphere(0.16, sx * 0.85, 2.5, 2.2, EMBER, 1, 1, 1, 6)));
     }
     // Nose: a dark upturned triangle.
@@ -320,7 +321,7 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
     const parts: Part[] = [
       T1(SURF.paint, lathe(prof, 0x8e1f24, 14)),
       T1(SURF.foliage, limb(V(0, 0, 0), V(0.1, 1.2, 0.05), 0.35, 0.22, 0x4a5a26, 6)),
-      T1(SURF.rock, rockBlob(0.9, 8, ROCK, 0, 0, 0, [1.4, 0.4, 1.2])),
+      rock(0.9, 8, ROCK, 0, 0, 0, [1.4, 0.4, 1.2], 5, 5),
     ];
     // Roots clawing into the ground.
     for (let i = 0; i < 4; i++) {
@@ -434,7 +435,7 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
     const zs = [-3, -1.5, 0, 1.5, 3];
     zs.forEach((z, i) => {
       const R = 5 - Math.abs(z) * 0.18;
-      const g = new THREE.TorusGeometry(R, 0.32, 5, 22, Math.PI).scale(1, 1.4, 1).translate(0, 0, z);
+      const g = new THREE.TorusGeometry(R, 0.3, 10, 36, Math.PI).scale(1, 1.4, 1).translate(0, 0, z);
       parts.push(T1(SURF.paint, colorize(g, i % 2 ? BONE_DK : BONE, 0.75)));
       for (const sx of [-1, 1]) parts.push(T1(SURF.paint, sphere(0.55, sx * R, 0.3, z, BONE_DK, 1, 0.8, 1, 7)));
     });
@@ -465,8 +466,8 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
       parts.push(T1(SURF.stone, box(1.1, 1.0, 0.7, cx, 8.4, 2, S)));
     }
     // Fire inside, seen through the windows, and licking out of the top.
-    parts.push(T1(SURF.glow, box(3.2, 8, 3, tx, 4.0, 0, 0xc0300a)));
-    parts.push(T1(SURF.glow, box(1.6, 3.4, 0.3, tx, 5, 1.4, FIRE_O)));
+    parts.push(T1(SURF.glow, box(3.4, 9, 0.2, tx, 4.6, -1.55, 0x6a1604)), T1(SURF.stone, box(3.4, 0.4, 3.2, tx, 5.9, 0, 0x1c1512)));
+    parts.push(...flame(tx - 0.9, 3, 0.6, 0.55, 3.4), ...flame(tx + 0.9, 3, 0.5, 0.55, 3));
     parts.push(...flame(tx, 9, 0, 1.2, 4.2), ...flame(tx + 1.1, 8.6, 0.4, 0.8, 3), ...flame(tx - 1.2, 9.5, -0.5, 0.7, 2.8));
     // The nave: a long low broken wall with arches, fire inside too.
     parts.push(T1(SURF.stone, box(6.5, 5.5, 0.6, 2.4, 2.75, -1.6, S2)));
@@ -474,7 +475,7 @@ const MODELS: Record<string, () => THREE.BufferGeometry> = {
     parts.push(T1(SURF.stone, box(2.6, 0.7, 0.6, 1.3, 4.6, 1.6, S2)));
     parts.push(T1(SURF.stone, box(1.4, 1.2, 0.6, 1.3, 0.6, 1.6, S)));
     parts.push(T1(SURF.stone, box(1.4, 1.2, 0.6, 3.5, 0.6, 1.6, S)));
-    parts.push(T1(SURF.glow, box(5, 2.4, 2.4, 2.6, 1.2, 0, 0xa82808)));
+    parts.push(T1(SURF.glow, box(5.4, 3.6, 0.2, 2.6, 1.9, -1.2, 0x5a1204)));
     parts.push(...flame(1.3, 2, 0.4, 0.6, 2.4), ...flame(3.6, 1.2, 0.2, 0.7, 2.6));
     parts.push(T1(SURF.stone, rockBlob(0.8, 4, S2, 6.4, 0.3, 1.0, [1.4, 0.5, 1])));
     return merge(parts).translate(-1, 0, 0);
