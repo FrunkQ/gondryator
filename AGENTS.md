@@ -68,7 +68,7 @@ src/
                               book, a comic and a cardboard town (`?side=crayon` holds one, `?side=made` goes through all four)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
               views.ts        viewing profiles: out of a side window, or facing forward
-              around-the-world.ts  hidden until it gets its twist (?pack=around-the-world)
+              around-the-world.ts  the stage show: a costumed troupe per instrument (render/performer.ts, troupe.ts)
   render/     world.ts     sky, ground, carriage, stations, render loop, shader warm-up
               spawner.ts   the scheduler: score events → models placed to enter your view on the beat
               visualiser.ts  the Minterator: a seeded sphere of plasma, flowers, waves and lightning

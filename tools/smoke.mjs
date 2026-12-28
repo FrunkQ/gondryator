@@ -45,7 +45,7 @@ if (build.status !== 0) fail('the build failed (see the TypeScript or Vite error
 
 // 3. Play the generated demo song, on each ride at once (they don't depend on each other). --all adds the other rides.
 const rides = quick ? [['train', '']] : [['train', ''], ['Minterator', 'pack=minterator']];
-if (argv.includes('--all')) rides.push(['ghost train', 'pack=halloween'], ['starship', 'pack=starship'], ['needle', 'pack=needle'], ['sleigh', 'pack=sleigh']);
+if (argv.includes('--all')) rides.push(['ghost train', 'pack=halloween'], ['starship', 'pack=starship'], ['needle', 'pack=needle'], ['sleigh', 'pack=sleigh'], ['stage', 'pack=around-the-world']);
 step(`Playing the generated demo on the ${rides.map(r => r[0]).join(' and the ')} (software rendering: this can take a few minutes; giving up after ${perRide} s)`);
 const results = await Promise.all(rides.map(([name, q]) => new Promise(done => {
   const p = spawn(process.execPath, ['tools/e2e.mjs', '--webgl', '--virtual', '--nodebug', '--strict', '--w', '320', '--h', '180',
