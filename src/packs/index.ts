@@ -5,10 +5,11 @@ import { MINTERATOR } from './minterator';
 import { AROUND_THE_WORLD } from './around-the-world';
 import { HALLOWEEN } from './halloween';
 import { NEEDLE } from './needle';
+import { KITCHEN } from './kitchen';
 import { SLEIGH } from './sleigh';
 
-/** The rides: the train, the starship and the ghost train (a window true to life, something else across the aisle), the Christmas sleigh, the record player's needle, the stage show, and the Minterator. */
-export const PACKS: Pack[] = [STAR_GUITAR, AROUND_THE_WORLD, STARSHIP, HALLOWEEN, SLEIGH, NEEDLE, MINTERATOR];
+/** The rides: the train, the starship and the ghost train (a window true to life, something else across the aisle), the Christmas sleigh, the record player's needle, the stage show, the breakfast table, and the Minterator. */
+export const PACKS: Pack[] = [STAR_GUITAR, AROUND_THE_WORLD, KITCHEN, STARSHIP, HALLOWEEN, SLEIGH, NEEDLE, MINTERATOR];
 /** Kept off the menu, but reachable with ?pack=<id>. */
 export const HIDDEN_PACKS: Pack[] = [];
 /** Old ids that still open a pack (old links and bookmarks keep working). */
