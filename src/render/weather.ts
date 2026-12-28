@@ -9,6 +9,7 @@ import { Fn, uniform, uniformArray, positionLocal, vec2, vec3, vec4, float, floo
 import type { Pack } from '../packs/types';
 import { gridAt, type Score } from '../score/types';
 import type { Crossed } from './crossing';
+import type { Break } from '../score/breaks';
 import { QUALITY } from './quality';
 import { airColour } from './sky';
 import { U as SU } from './shaders';
@@ -18,7 +19,7 @@ const DROPS = 24;
 export const HATS = uniformArray(Array.from({ length: DROPS }, () => new THREE.Vector4(0, 0, -99, 0)));
 export const HAT_COUNT = DROPS;
 
-interface Spell { a: number; b: number; bar: number }
+interface Spell { a: number; b: number; bar: number; /** When the sun comes out. */ out: number }
 const smooth = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 
 export class Weather {
@@ -31,7 +32,7 @@ export class Weather {
   private pour = uniform(0);
   private sheets: THREE.Mesh[];
 
-  constructor(private pack: Pack, private water: () => Crossed[]) {
+  constructor(private pack: Pack, private water: () => Crossed[], private bore: () => Break | null = () => null) {
     this.sheets = [[3.4, 0.6], [8.5, 1.3]].map(([z, k], i) => this.sheet(z, k, i));
     this.group.add(...this.sheets);
     this.group.visible = false;
@@ -43,10 +44,11 @@ export class Weather {
   private plan(s: number) {
     const sc = this.score;
     if (!sc) return;
-    const S = sc.sections, W = this.water(), key = `${S.length}/${sc.final}/${W.length}`;
+    const S = sc.sections, W = this.water(), key = `${S.length}/${sc.final}/${W.length}/${this.bore()?.b}`;
     if (key === this.key) return;
     this.key = key;
-    const kept = this.spells.filter(p => p.a - 4 * p.bar < s + 2), out: Spell[] = [...kept];
+    // (Until the train pulls away nothing is settled.)
+    const kept = s < 0.5 ? [] : this.spells.filter(p => p.a - 4 * p.bar < s + 2), out: Spell[] = [...kept];
     let since = 9;
     for (let i = 0; i < S.length; i++, since++) {
       if (kept.some(p => Math.abs(p.a - S[i].t) < 0.1)) { since = 0; continue; }
@@ -55,7 +57,9 @@ export class Weather {
       const bar = (gridAt(sc, S[i].t)?.beatSec ?? 0.5) * 4, len = n.t - S[i].t;
       if (len < 5 * bar || S[i].t - 4 * bar < s || n.label === 'outro' || n.energy <= S[i].energy) continue;
       if (W.some(c => c.a < n.t + 4 && c.b > S[i].t - 6)) continue;
-      out.push({ a: S[i].t, b: n.t, bar }); since = 0;
+      // (A tunnel at the end of it: the rain stops while you are in the dark, and you come out into the sun.)
+      const T = this.bore(), under = T && Math.abs(T.b - n.t) < 0.3;
+      out.push({ a: S[i].t, b: under ? T!.a + 0.6 : n.t, bar: under ? Math.min(bar, (T!.b - T!.a - 0.8) / 1.5) : bar, out: n.t }); since = 0;
     }
     this.spells = out.sort((p, q) => p.a - q.a);
   }
@@ -63,13 +67,13 @@ export class Weather {
   /** The weather at song time s: cloud, falling rain, wet ground, drops on the glass, and the burst of sun afterwards. */
   at(s: number) {
     const w = { cloud: 0, rain: 0, wet: 0, glass: 0, burst: 0, sky: false };
-    for (const { a, b, bar } of this.spells) {
+    for (const { a, b, bar, out } of this.spells) {
       if (s < a - 14 && s < a - 4 * bar || s > b + 60) continue;
       w.cloud = Math.max(w.cloud, smooth((s - a + 4 * bar) / (4.5 * bar)) * (1 - smooth((s - b + 0.3) / (1.5 * bar))));
       w.rain = Math.max(w.rain, s < a - 0.03 ? 0 : (0.35 + 0.65 * smooth((s - a) / (2 * bar))) * (1 - smooth((s - b + 0.25) / 0.3)));
       w.wet = Math.max(w.wet, smooth((s - a) / (3 * bar)) * Math.exp(-Math.max(0, s - b) / 14));
       w.glass = Math.max(w.glass, s < a - bar ? 0 : 0.012 + 0.6 * smooth((s - a) / (3 * bar)) * (1 - smooth((s - b) / 6)));
-      if (s > b - 0.1) w.burst = Math.max(w.burst, smooth((s - b + 0.1) / 0.3) * Math.exp(-(s - b) / (3 * bar)));
+      if (s > out - 0.1) w.burst = Math.max(w.burst, smooth((s - out + 0.1) / 0.3) * Math.exp(-(s - out) / (3 * bar)));
       if (s > a - 14 && s < b - 6) w.sky = true;
     }
     return w;

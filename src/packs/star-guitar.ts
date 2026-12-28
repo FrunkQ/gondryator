@@ -121,5 +121,12 @@ export const STAR_GUITAR: Pack = {
     near: { models: ['channel-buoy', 'swans', 'mooring-dolphin', 'workboat'], depth: 19, jitter: 2, scale: 0.8 },
     mid: { models: ['barge', 'barge-blue', 'barge-boxes', 'barge-green'], depth: 38, jitter: 6, length: 32 },
   },
+  // Two bars before a big moment the line goes into a hill, and out into the light on it.
+  tunnel: {
+    trackside: { models: ['tunnel-lamp'], depth: 5.95, y: 3.1 },
+    near: { models: ['tunnel-tube'], depth: 6.05, y: 2.75 },
+    fence: { models: ['tunnel-tag'], depth: 6.1, y: 1.2 },
+    row: { models: ['tunnel-signal'], depth: 6.05, y: 2.3, pitchY: 0.09, tints: ['#ffb040', '#3a9cff', '#ff4a30', '#48e078'] },
+  },
   window: { width: 2.1, height: 1.1, bottom: -0.47, pillar: 0.26, distance: 1.0, frame: '#7d8483', wall: '#c4bdac' },
 };

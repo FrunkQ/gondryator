@@ -15,6 +15,7 @@ import { isWired } from './wires';
 import type { Crossing, Hull, Lamp } from './crossing';
 import type { House } from './house';
 import { standing } from './harbour';
+import { underHill } from './tunnel';
 import { U } from './shaders';
 
 /** The lamp on a model, for the water to mirror: where it is, and its light. */
@@ -24,6 +25,7 @@ const LAMP_OF: Record<string, [number, number, number, number, number]> = {
   'yacht': [0.2, 1.25, 1.7, 0.9, 0.35], 'trawler-blue': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-red': [2.2, 3.05, 1.9, 1, 0.38], 'trawler-green': [2.2, 3.05, 1.9, 1, 0.38],
 };
 
+const WALL_LAMP: Record<string, [number, number, number]> = { 'tunnel-lamp': [2.5, 1.5, 0.68], 'tunnel-tube': [1.7, 2.2, 2.7], 'tunnel-signal': [1, 1, 1], 'tunnel-tag': [0.1, 0.16, 0.22] };
 /** What the water mirrors of a thing afloat, as blocks: [middle, half its length, height, red, green, blue]. */
 const BARGE = (r: number, g: number, b: number, load: number[]): number[][] => [[0, 11.8, 1.15, r, g, b], [1.4, 8, load[0], load[1], load[2], load[3]], [-9.2, 1.7, 3.1, 0.7, 0.66, 0.56]];
 const SHIP = (r: number, g: number, b: number): number[][] => [[0, 6.8, 1.7, r, g, b], [1.9, 1.5, 3.8, 0.7, 0.66, 0.56]];
@@ -124,7 +126,7 @@ export class Spawner {
     for (const il of pack.idle ?? []) models.add(il.model);
     if (pack.contour) for (const ms of Object.values(pack.contour.models)) ms.forEach(m => models.add(m));
     for (const R of pack.ridges ?? []) for (const ms of Object.values(R.models)) ms.forEach(m => models.add(m));
-    for (const c of [...Object.values(pack.crossing?.layers ?? {}), ...Object.values(pack.river ?? {})]) c.models.forEach(m => models.add(m));
+    for (const c of [...Object.values(pack.crossing?.layers ?? {}), ...Object.values(pack.river ?? {}), ...Object.values(pack.tunnel ?? {})]) c.models.forEach(m => models.add(m));
     for (const c of Object.values(pack.house ?? {})) c.models.forEach(m => models.add(m));
     this.pools.warm([...models]);
   }
@@ -207,6 +209,18 @@ export class Spawner {
       out.push({ x: o.x + m[0] * o.sx, y: o.y + m[1] * o.sy, z: o.z, r: m[2] * o.color.r * night, g: m[3] * o.color.g * night, b: m[4] * o.color.b * night, d: Math.abs(o.x - camX) - o.z });
     }
     return out.sort((a, b) => a.d - b.d);
+  }
+
+  /** The lamps on a tunnel's wall, for it to be lit by: each flares as it sounds, and burns on. */
+  wallLamps(s: number): Lamp[] {
+    const out: Lamp[] = [];
+    for (const { obj: o, t } of this.live) {
+      const c = WALL_LAMP[o.model];
+      if (!c || s < t - 0.03) continue;
+      const k = (0.65 + 1.6 * Math.exp(-(s - t) / 0.12)) * o.grow;
+      out.push({ x: o.x, y: o.y, z: o.z + 0.25, r: c[0] * o.color.r * k, g: c[1] * o.color.g * k, b: c[2] * o.color.b * k });
+    }
+    return out.sort((a, b) => b.x - a.x);
   }
 
   /** What is floating near the line, for the water to mirror, nearest first. */
@@ -532,7 +546,9 @@ export class Spawner {
     if (tier === 3 && !keep(hash32(Math.round(e.t * 1000), 17))) return;
     if (tier === 2 && QUALITY.density < 0.6 && !keep(hash32(Math.round(e.t * 1000), 29) + 500)) return;
     const L = ls.layer;
-    const over = this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : this.pack.river && this.crossing?.riverAt(e.t) ? this.pack.river[L.id] : this.house?.layerFor(L.id, e.t);
+    const bore = this.pack.tunnel ? this.crossing?.bore : null, within = !!bore && e.t > bore.a - 0.05 && e.t < bore.b - 0.05;
+    if (within && !this.pack.tunnel![L.id]) return;
+    const over = within ? this.pack.tunnel![L.id] : this.pack.crossing && this.crossing?.at(e.t) ? this.pack.crossing.layers[L.id] : this.pack.river && this.crossing?.riverAt(e.t) ? this.pack.river[L.id] : this.house?.layerFor(L.id, e.t);
     const theme = this.themeAt(e.t);
     let models = L.models[theme] ?? Object.values(L.models)[0];
     // Same musical content -> same object: hash pitch, kind and position in the bar.
@@ -575,6 +591,8 @@ export class Spawner {
       else if (tier === 2) yaw = 0.5 * (yaw + clampAbs(gaze.predictYaw(Math.min(lead, 1.5)), yawMax));
     }
     this.rig.placeFor(e.t, depth, this.hitYaw(yaw), tmpV);
+    // (Nothing else stands in the hill a tunnel goes through.)
+    if (bore && (within ? tmpV.x > bore.xb - 0.8 || tmpV.x < bore.xa + 0.8 : underHill(bore, tmpV.x, -tmpV.z, 2))) { this.pools.release(o); return; }
     o.x = tmpV.x; o.y = over ? Math.max(0, (over.y ?? 0) + semis * (over.pitchY ?? 0)) : (L.y ?? 0) + (this.crossing ? standing(this.crossing.list, this.crossing.slope, o.x, -tmpV.z) : 0); o.z = tmpV.z;
     const vel = Math.round(e.vel * 10) / 10;
     const sc = (over ? over.scale ?? 1 : L.scale ?? 1) * (1 + (L.scaleByVel ?? 0) * (vel - 0.5)) * crowdScale;
@@ -639,6 +657,7 @@ export class Spawner {
       if (sec.t + 9 < s) continue;
       // (A crossing is event enough: no train or bridge gets between you and the water.)
       if (this.crossing?.list.some(c => sec.t > c.a - 3 && sec.t < c.b + 3) || this.crossing?.rivers.some(c => sec.t > c.a - 3 && sec.t < c.b + 1)) continue;
+      if (this.crossing?.bore && sec.t > this.crossing.bore.a - 5 && sec.t < this.crossing.bore.b + 5) continue;
       if (sec.label === 'breakdown' && se.onBreakdown) {
         // A train passes on the next track, its middle crossing the window a beat after the section starts.
         const tm = sec.t + 1.5;

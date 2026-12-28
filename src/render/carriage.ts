@@ -12,6 +12,7 @@ import {
   positionGeometry, normalGeometry, vertexColor, cameraPosition, positionWorld, mx_noise_float, mx_worley_noise_float, viewportSharedTexture, screenUV, sin, exp,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CAVE } from './tunnel';
 import { AIR, airColour, sunReaching } from './sky';
 import { U } from './shaders';
 import { HATS, HAT_COUNT } from './weather';
@@ -62,7 +63,8 @@ function makeCarriageMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
     const finish = float(1).add(speck.mul(0.14).mul(is(FIN.laminate))).sub(blot.mul(0.1)).add(weave.sub(0.5).mul(0.35).mul(is(FIN.cloth))).add(brushed.sub(0.5).mul(0.22).mul(is(FIN.metal))).sub(seam.mul(0.55));
     const alb = base.mul(finish);
     const sky = airColour(vec3(0, 0, N.z.sign().add(0.001))).mul(2.6);
-    let c: any = alb.mul(sky.mul(day.mul(0.34).add(0.018)).add(AIR.sun.mul(sunIn).mul(0.32)).add(LAMPS.mul(N.y.mul(-0.25).add(0.75))));
+    const out = CAVE.mul(-0.95).add(1);
+    let c: any = alb.mul(sky.mul(out).mul(day.mul(0.34).add(0.018)).add(AIR.sun.mul(sunIn).mul(out).mul(0.32)).add(LAMPS.mul(N.y.mul(-0.25).add(0.75))));
     // A sheen off the metal and the laminate, from the window opposite.
     const V = normalize(cameraPosition.sub(positionWorld));
     const fres = pow(float(1).sub(max(dot(V, N), 0)), 4.0);

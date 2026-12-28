@@ -19,6 +19,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Crossing, type Daylight, type Hull, type Lamp } from './crossing';
 import { Harbour } from './harbour';
 import { River } from './river';
+import { Tunnel, CAVE } from './tunnel';
 import { House } from './house';
 import { DeepSky } from './space';
 import { STAR } from './shipyard';
@@ -41,6 +42,9 @@ const ZAX = new THREE.Vector3(0, 0, 1);
 const GRASSY = new THREE.Color(0.16, 0.18, 0.07);
 const FLASH = new THREE.Color(0xd8d0ff);
 const CANDLE = new THREE.Color(0xffb070);
+
+/** The carriage's lamps, in a tunnel. */
+const CARRIAGE_LIT = new THREE.Color(0.05, 0.034, 0.019);
 
 export class World {
   renderer!: THREE.WebGPURenderer;
@@ -222,6 +226,11 @@ export class World {
   crossing: Crossing | null = null;
   private harbour: Harbour | null = null;
   private river: River | null = null;
+  private tunnel: Tunnel | null = null;
+  /** The lamps on a tunnel's wall, from whoever placed them. */
+  wallLamps: ((s: number) => Lamp[]) | null = null;
+  private exposure = 1;
+  private facing = 0;
   /** The lamps on it, from whoever placed them (main.ts). */
   lamps: ((camX: number) => Lamp[]) | null = null;
   /** And whatever floats on it. */
@@ -280,7 +289,8 @@ export class World {
     AIR.sunDir.value.copy(dir);
     AIR.stars.value = day.stars;
     this.night = THREE.MathUtils.clamp((12 - day.elev) / 12, 0, 1);
-    LAMPS.value.setRGB(1, 0.7, 0.4).multiplyScalar(0.05 * THREE.MathUtils.clamp((1 - day.elev) / 5, 0, 1));
+    this.lampsNow.setRGB(1, 0.7, 0.4).multiplyScalar(0.05 * THREE.MathUtils.clamp((1 - day.elev) / 5, 0, 1));
+    LAMPS.value.copy(this.lampsNow);
     if (this.phys) {
       // Physical sky: the sun's height sets the colour; haze thickens towards evening.
       this.phys.setSun(dir);
@@ -321,6 +331,7 @@ export class World {
     this.baseHemi = this.hemi.intensity;
     // (Other rides light their leaves with the hemisphere above, plus a little of what surrounds them.)
     if (!this.phys) { AIR.above.value.copy(sky).multiplyScalar(0.25); AIR.below.value.copy(sky).multiplyScalar(0.08); }
+    this.exposure = this.renderer.toneMappingExposure; this.underground();
     (this.sunDisc.material as THREE.MeshBasicMaterial).color.copy(sunC).lerp(new THREE.Color(0xffffff), 0.5);
     this.sunDisc.userData.dir = dir;
 
@@ -408,6 +419,7 @@ export class World {
   }
 
   private nightRun = false;
+  private lampsNow = new THREE.Color(0, 0, 0);
   private carT = 0;
   private lastEnvLight = 1;
   private buildTrack() {
@@ -493,6 +505,18 @@ export class World {
   private baseHemi = 1;
   private baseSun = 1;
   private stormCol = new THREE.Color();
+  /** What a tunnel does to the daylight just worked out: the sun and sky go, the carriage's lamps show, and the eye opens (and takes a moment to close again). */
+  private underground() {
+    if (!this.tunnel || !this.phys) return;
+    // (Only this side of the train is in the hill: the other window's worlds keep their daylight.)
+    const here = THREE.MathUtils.smoothstep(Math.cos(this.facing), -0.35, 0.3), dark = this.tunnel.dark * here, glare = this.tunnel.glare * here;
+    CAVE.value = dark;
+    this.sun.intensity = this.baseSun * (1 - dark);
+    this.scene.environmentIntensity = 0.78 * (1 - 0.94 * dark) * (1 + 0.5 * glare);
+    LAMPS.value.copy(this.lampsNow).lerp(CARRIAGE_LIT, dark);
+    this.renderer.toneMappingExposure = this.exposure * (1 + 0.3 * dark + 0.9 * glare);
+  }
+
   /**
    * Lightning and the pulse: `flash` 0..1 lights the sky, the fog and every surface for a moment;
    * `pulse` 0..1 throbs the sky and the fog towards `colour` (the beat, the blood).
@@ -1029,6 +1053,13 @@ export class World {
       this.crossing.update(s, trainX);
       this.harbour?.update(s, trainX);
       this.river?.update(trainX);
+      if (this.tunnel) {
+        // In the hill the day goes, the carriage's lamps show, and the eye opens; coming out it takes a moment to close.
+        this.facing = yaw;
+        this.tunnel.update(s, trainX, this.crossing.bore, this.wallLamps?.(s) ?? []);
+        this.underground();
+        if (this.weather && this.tunnel.dark > 0.5) this.weather.group.visible = false;
+      }
       if (this.crossing.water.visible) {
         this.crossing.setHulls(this.afloat?.(trainX) ?? []);
         const lit = this.lamps?.(trainX) ?? [];
@@ -1112,7 +1143,7 @@ export class World {
       tile.material = was;
     });
     if (this.carriage) extra = [...extra, this.carriage.rain];
-    if (this.crossing) extra = [...extra, this.crossing.water];
+    if (this.crossing) extra = [...extra, this.crossing.water, ...(this.tunnel ? [this.tunnel.lining] : [])];
     if (this.house) extra = [...extra, this.house.hall];
     for (const o of extra) jobs.push(async () => {
       if (o.userData.warm) return;
@@ -1164,12 +1195,13 @@ export class World {
   /** Water for the song's breaks, on a ride that has it and a sky to mirror. */
   addCrossing(rig: CameraRig) {
     if (this.pack.house && this.cart) { this.house = new House(this.pack, rig); this.scene.add(this.house.group); }
-    if (this.pack.weather && this.phys && !new URLSearchParams(location.search).has('dry')) { this.weather = new Weather(this.pack, () => this.crossing?.list ?? []); this.train.add(this.weather.group); }
+    if (this.pack.weather && this.phys && !new URLSearchParams(location.search).has('dry')) { this.weather = new Weather(this.pack, () => this.crossing?.list ?? [], () => this.crossing?.bore ?? null); this.train.add(this.weather.group); }
     if (!this.pack.crossing || !this.phys) return;
     this.crossing = new Crossing(rig, this.phys.mirrored, !!this.pack.river && !new URLSearchParams(location.search).has('noriver'));
     this.scene.add(this.crossing.water);
     this.harbour = new Harbour(this.crossing, rig);
     this.scene.add(this.harbour.pools.group);
+    if (this.pack.tunnel && !new URLSearchParams(location.search).has('notunnel')) { this.tunnel = this.crossing.tunnel = new Tunnel(rig); this.scene.add(this.tunnel.group); }
     if (this.pack.river) { this.river = new River(this.crossing, rig); this.scene.add(this.river.pools.group); }
   }
   weather: Weather | null = null;

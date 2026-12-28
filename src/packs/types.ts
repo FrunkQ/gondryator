@@ -244,6 +244,8 @@ export interface Pack {
   crossing?: { theme: ThemeName; layers: Record<string, CrossingLayer> };
   /** A river beside the line (render/river.ts) through a part of the song that keeps its drums, a bridge over it on every second bar line: what each layer's notes are there (a layer left out is as ever). */
   river?: Record<string, CrossingLayer>;
+  /** A tunnel (render/tunnel.ts) into the song's biggest moment that is clear of the water: what each layer's notes are on its wall (a layer left out is not seen in there). */
+  tunnel?: Record<string, CrossingLayer>;
   /** The haunted house (render/house.ts) a cart ride crashes through in the song's breaks: what each layer's notes are in there. */
   house?: Record<string, CrossingLayer>;
   /** perform mode: the cast. Mapping rules send events to a troupe by its id (as `layer`). */

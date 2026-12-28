@@ -14,6 +14,7 @@ import {
   smoothstep, step, clamp, select, positionWorld, cameraPosition, mx_noise_float, Discard, fract, floor,
 } from 'three/tsl';
 import { findBreaks, type Break } from '../score/breaks';
+import { BORE, findBore, underHill, type Bore, type Tunnel } from './tunnel';
 import { QUALITY } from './quality';
 import type { Score } from '../score/types';
 import type { CameraRig } from './rig';
@@ -37,7 +38,8 @@ const inside = (along: any, d: any) => along.sub(SHORE.x).min(SHORE.y.sub(along)
 export const paved = Fn(([p]) => {
   const d = p.z.negate(), x = p.x.sub(d.mul(SHORE.z));
   const quay = step(5.6, d).mul(step(d, 240)).mul(step(SHORE.x.sub(26), x)).mul(step(x, SHORE.y.add(26)));
-  return mix(quay, step(5.6, d).mul(step(-1.5, inside(x, d))), RIVER);
+  // (And none under the hill a tunnel goes through.)
+  return mix(quay, step(5.6, d).mul(step(-1.5, inside(x, d))), RIVER).max(step(BORE.x.sub(1), p.x).mul(step(p.x, BORE.y.add(1))).mul(step(1, d)).mul(step(d, 60)));
 });
 
 /** A lamp the water mirrors. */
@@ -66,13 +68,17 @@ export interface Hull { x: number; z: number; half: number; top: number; r: numb
 const HULLS = 12;
 
 /** Where a river may run: a part of the song with its drums in, eight bars or longer, clear of any lake. At most two. */
-function banks(sc: Score, lakes: Break[]): Break[] {
+function banks(sc: Score, lakes: Break[], bore: Break | null): Break[] {
   const S = sc.sections, downs = sc.beats.filter(b => b.downbeat).map(b => b.t), out: (Break & { rank: number })[] = [];
   S.forEach((sec, i) => {
     const end = S[i + 1]?.t ?? (sc.final ? sc.track.durationSec : Infinity);
     if (sec.label === 'breakdown' || sec.label === 'intro' || sec.label === 'outro' || end > sc.frontierSec) return;
-    const D = downs.filter(t => t > sec.t - 0.1 && t < end + 0.1), n = Math.min(24, D.length - 1);
-    if (n < 7) return;
+    // (A tunnel in the way: the river turns off a bar before it, or joins the line two bars after.)
+    const cut = !!bore && bore.a < end + bore.bar && bore.b > sec.t - bore.bar;
+    const D = downs.filter(t => t > sec.t - 0.1 && t < end + 0.1 && !(cut && t > bore!.a - 0.9 * bore!.bar && t < bore!.b + 1.9 * bore!.bar));
+    if (cut && bore!.a > sec.t) while (D.length && D[D.length - 1] > bore!.b) D.pop();
+    const n = Math.min(24, D.length - 1);
+    if (n < (cut ? 5 : 7)) return;
     const a = D[0], b = D[n], bar = (b - a) / n;
     if (lakes.some(l => a < l.b + 14 && b > l.a - 9)) return;
     // (A quieter part suits it best, and its return: the loudest parts have the town to themselves.)
@@ -90,6 +96,9 @@ export class Crossing {
   list: Crossed[] = [];
   /** The rivers beside the line, on a ride that has them, and the one now in sight. */
   rivers: Crossed[] = [];
+  /** The hill the line goes through on the way to the song's big moment (tunnel.ts), if this ride has one. */
+  bore: Bore | null = null;
+  tunnel: Tunnel | null = null;
   river: Crossed | null = null;
   private bridges = uniformArray(Array.from({ length: 2 }, () => new THREE.Vector4(1e9, 0, 0, 0)));
   /** Metres further on per metre of depth: the leading edge of the resting view. */
@@ -114,7 +123,7 @@ export class Crossing {
     this.water.renderOrder = -4;
   }
 
-  setScore(score: Score | null) { this.score = score; this.seen = ''; this.list = []; this.rivers = []; this.river = null; this.lastS = -1e9; }
+  setScore(score: Score | null) { this.score = score; this.seen = ''; this.list = []; this.rivers = []; this.river = null; this.bore = null; this.lastS = -1e9; }
 
   /** The crossing being made at time t, if any. */
   at(t: number): Crossed | null { for (const c of this.list) if (t >= c.a - 0.03 && t < c.b - 0.03) return c; return null; }
@@ -127,6 +136,7 @@ export class Crossing {
     if (d < BANK || d > FAR_BANK) return false;
     const u = x - d * this.slope;
     for (const c of this.list) if (u > c.xa - pad && u < c.xb + pad) return true;
+    if (underHill(this.bore, x, d, pad)) return true;
     for (const c of this.rivers) if (u > c.xa - pad && u < c.xb + pad && (d < FAR_SIDE + pad || u < c.xa + MOUTH + pad || u > c.xb - MOUTH - pad)) return true;
     return false;
   }
@@ -144,14 +154,18 @@ export class Crossing {
         this.slope = Math.tan(THREE.MathUtils.clamp(yaw + (this.rig.hitAngle?.(yaw) ?? 0), -1.35, 1.35));
         const found = pick(findBreaks(sc), sc).filter(b => (fresh || b.a >= near) && !kept.some(c => b.a < c.b + 12 && b.b > c.a - 12))
           .map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }));
-        const was = JSON.stringify([this.list, this.rivers]);
+        const was = JSON.stringify([this.list, this.rivers, this.bore]);
         this.list = [...kept, ...found].sort((p, q) => p.a - q.a);
+        if (this.tunnel && (fresh || s < 1 || !this.bore || this.bore.a > near + 4)) {
+          const b = findBore(sc, this.list);
+          this.bore = b && (fresh || s < 1 || b.a > near + 4) ? this.tunnel.place(b) : null;
+        }
         if (this.hasRiver) {
           // (Until the train pulls away nothing is settled: the spawner sets down again whatever it had placed there.)
           const open = fresh || s < 1, stay = open ? [] : this.rivers.filter(c => c.a < near && c.b > s - 12);
-          this.rivers = [...stay, ...banks(sc, this.list).filter(b => (open || b.a >= near) && !stay.some(c => b.a < c.b + 40 && b.b > c.a - 40)).map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }))].sort((p, q) => p.a - q.a);
+          this.rivers = [...stay, ...banks(sc, this.list, this.bore).filter(b => (open || b.a >= near) && !stay.some(c => b.a < c.b + 40 && b.b > c.a - 40)).map(b => ({ ...b, xa: this.rig.travel(b.a), xb: this.rig.travel(b.b) }))].sort((p, q) => p.a - q.a);
         }
-        if (JSON.stringify([this.list, this.rivers]) !== was) this.onChange?.();
+        if (JSON.stringify([this.list, this.rivers, this.bore]) !== was) this.onChange?.();
       }
     }
     this.lastS = s;
