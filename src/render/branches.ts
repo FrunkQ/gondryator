@@ -8,7 +8,8 @@
 // ghost train's coaster track.
 
 import * as THREE from 'three/webgpu';
-import { positionWorld, normalWorld, vec3, float, mix, step, smoothstep, mx_noise_float, mx_worley_noise_float, hash, floor, fwidth, length, clamp, bumpMap, positionLocal, positionGeometry, normalGeometry, abs } from 'three/tsl';
+import { positionWorld, normalWorld, vec3, float, mix, step, smoothstep, mx_noise_float, hash, floor, fwidth, length, clamp, bumpMap, positionLocal, positionGeometry, normalGeometry, abs } from 'three/tsl';
+import { nearCell } from './noise';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sampleEnvelope, sectionAt, type Score } from '../score/types';
 import type { CameraRig } from './rig';
@@ -166,7 +167,7 @@ export function makeBallastMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
   const p = positionWorld, q = p.mul(vec3(13, 13, 13));
   const near = fades(p.xz, 0.09);
-  const w = mx_worley_noise_float(q), shade = mx_noise_float(floor(q.add(0.5)).mul(1.71)).mul(0.5).add(0.5), big = mx_noise_float(p.mul(0.6)).mul(0.5).add(0.5);
+  const w = nearCell(q), shade = mx_noise_float(floor(q.add(0.5)).mul(1.71)).mul(0.5).add(0.5), big = mx_noise_float(p.mul(0.6)).mul(0.5).add(0.5);
   const stone = mix(float(0.86), smoothstep(0.75, 0.15, w).mul(0.9).add(0.25).mul(shade.mul(0.8).add(0.6)), near);
   const from = abs(positionGeometry.z);
   const rust = smoothstep(0.45, 0.05, abs(from.sub(GAUGE))).mul(0.55), oil = smoothstep(0.5, 0.1, from).mul(0.35), edge = smoothstep(1.7, 2.6, from).mul(big.add(0.2));

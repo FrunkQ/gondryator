@@ -1291,7 +1291,9 @@ export class World {
   /** Holds the first picture until its shaders are built, side by side, for up to 25 s. Asked once a frame. */
   private open() {
     if (this.opened) return true;
-    if (!this.openWith || !(this.renderer.backend as any).isWebGPUBackend) return this.opened = true;
+    // (WebGL can only build out of sight where the browser has the extension for it, as most do.)
+    const back = this.renderer.backend as any;
+    if (!this.openWith || !(back.isWebGPUBackend || back.parallel)) return this.opened = true;
     // (three builds the text of a shader in slices, to keep a moving picture smooth. Slices of many at once get
     // in each other's way and come out in another order, and the shader is then built again when it is drawn.)
     const nodes = (this.renderer as any)._nodes;

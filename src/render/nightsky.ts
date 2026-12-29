@@ -7,9 +7,9 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, mix, max, abs, exp, pow, dot, sin, normalize, length, fract, floor, hash, smoothstep, step, clamp, cross, atan,
-  positionWorld, cameraPosition, positionLocal, output, If, mx_worley_noise_float,
+  positionWorld, cameraPosition, positionLocal, output, If,
 } from 'three/tsl';
-import { soft, softSharp, relief } from './noise';
+import { soft, softSharp, relief, nearCell } from './noise';
 import { U } from './shaders';
 
 const at = (yaw: number, el: number) => { const a = THREE.MathUtils.degToRad(yaw), e = THREE.MathUtils.degToRad(el); return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
@@ -150,7 +150,7 @@ export function makeNightGround(burning: boolean): THREE.MeshStandardNodeMateria
   let main: any = heath, emissive: any = vec3(0), height: any = lumps;
   if (burning) {
     const q = p.add(b.rg.sub(0.5).mul(3.2));
-    const w = mx_worley_noise_float(q.mul(0.21)), plate = smoothstep(0.32, 0.72, w);
+    const w = nearCell(q.mul(0.21)), plate = smoothstep(0.32, 0.72, w);
     const seam = smoothstep(0.62, 0.95, w.add(g.b.sub(0.5).mul(0.16))), veins = smoothstep(0.86, 0.97, b.b).mul(0.35);
     const heat = seam.add(veins).mul(smoothstep(0.35, 0.6, a.g.add(NIGHT.hell.mul(0.14)))).mul(far.oneMinus());
     main = mix(vec3(0.045, 0.034, 0.032), vec3(0.018, 0.012, 0.012), plate).mul(lumps.add(0.45));

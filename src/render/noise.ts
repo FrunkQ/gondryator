@@ -4,7 +4,7 @@
 // (bright thin lines), alpha is fine grain.
 
 import * as THREE from 'three/webgpu';
-import { texture, Fn, cross, dot, normalView, positionView, normalize } from 'three/tsl';
+import { texture, Fn, cross, dot, normalView, positionView, normalize, mx_worley_noise_float, vec3, fract, min, sqrt } from 'three/tsl';
 
 const N = 256;
 let tile: THREE.DataTexture | null = null;
@@ -46,6 +46,23 @@ function make(): THREE.DataTexture {
 export const soft = (at: any) => texture((tile ??= make()), at);
 /** The same without mipmaps, for skies (where directions wrap round, the sharpest level avoids a seam) and vertex shaders. */
 export const softSharp = (at: any) => texture((tile ??= make()), at).level(0);
+
+/**
+ * How far to the nearest of a scatter of points, one to a cell (stones, clumps of leaves, craters). three's own looks in
+ * 27 cells with loops, which the WebGL shader compiler on Windows spends half a minute unrolling. There, only the eight
+ * cells round the point are looked in, written out in full.
+ */
+export const nearCell = Fn(([p], builder) => {
+  if (builder.renderer.backend.isWebGPUBackend) return mx_worley_noise_float(p);
+  const at = p.sub(0.5).floor().toVar();
+  let near = null;
+  for (let i = 0; i < 8; i++) {
+    const c = at.add(vec3(i & 1, (i >> 1) & 1, i >> 2)), k = fract(c.mul(vec3(0.1031, 0.103, 0.0973))), m = k.add(dot(k, k.yxz.add(33.33)));
+    const away = c.add(fract(m.xxy.add(m.yxx).mul(m.zyx))).sub(p), d = dot(away, away);
+    near = near ? min(near, d) : d;
+  }
+  return sqrt(near);
+});
 
 /**
  * A normal for a surface that stands `h` metres proud, wherever `h` comes from. (three's bumpMap works the

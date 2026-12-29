@@ -9,7 +9,7 @@ import * as THREE from 'three/webgpu';
 import { Loop, If, int } from 'three/tsl';
 import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, abs, max, min, step, smoothstep, fract, floor, length, dot, pow, hash, clamp, select, normalize,
-  positionGeometry, normalGeometry, vertexColor, cameraPosition, positionWorld, mx_noise_float, mx_worley_noise_float, viewportSharedTexture, screenUV, sin, exp,
+  positionGeometry, normalGeometry, vertexColor, cameraPosition, positionWorld, mx_noise_float, viewportSharedTexture, screenUV, sin, exp,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAVE } from './tunnel';

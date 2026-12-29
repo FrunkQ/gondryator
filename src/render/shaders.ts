@@ -12,9 +12,10 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, select, abs, floor, fract, sin, cos, clamp, smoothstep, step,
   positionGeometry, normalGeometry, positionWorld, normalWorld, vertexColor, fwidth, length, max, min, dot, bumpMap, time,
-  mx_noise_float, mx_worley_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
+  mx_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
   asin, texture, exp, normalize, cross, If, Discard, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
 import { instancePosition, instanceTint, instanceSeed, instanceSize } from './instancing';
+import { nearCell } from './noise';
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
@@ -156,7 +157,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const brickH = mortar.oneMinus().mul(bFade);
 
   // --- stone: irregular cells
-  const wor = mx_worley_noise_float(p.mul(1.6));
+  const wor = nearCell(p.mul(1.6));
   const stoneEdge = smoothstep(0.08, 0.0, wor).mul(aaFade(p.xy, 0.6));
   const stoneCol = float(0.88).add(hash(floor(p.mul(1.6)).dot(vec3(1, 17, 113))).mul(0.18)).sub(stoneEdge.mul(0.25));
 
@@ -192,7 +193,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const lit = step(float(1).sub(U.night.mul(0.7)), winRnd);
 
   // --- foliage: clumps of leaves
-  const leaf = mx_worley_noise_float(p.mul(2.2));
+  const leaf = nearCell(p.mul(2.2));
   const leafCol = float(0.65).add(leaf.mul(0.7)).add(fine.mul(0.08)).mul(float(0.9).add(big.mul(0.2)));
   // --- wood: grain along the length
   const grain = sin(p.y.mul(30.0).add(mx_noise_float(p.mul(vec3(4, 0.5, 4))).mul(5.0))).mul(0.06).mul(fadeFine);
@@ -204,9 +205,9 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // --- gas giant: latitude bands that swirl; rocky moons: craters; lavender: purple flower spikes
   const lat = p.y.mul(0.08).add(mx_noise_float(p.mul(0.05)).mul(1.4));
   const gasCol = float(0.75).add(sin(lat.mul(9.0)).mul(0.2)).add(sin(lat.mul(23.0).add(1.0)).mul(0.08));
-  const crater = mx_worley_noise_float(p.mul(0.12));
+  const crater = nearCell(p.mul(0.12));
   // Big craters for moons, small pits for asteroids, and a mottled tone so rocks never look banded.
-  const pits = mx_worley_noise_float(p.mul(0.9));
+  const pits = nearCell(p.mul(0.9));
   const mottle = mx_noise_float(p.mul(0.45)).mul(0.5).add(0.5);
   const rockCol = float(0.55).add(smoothstep(0.05, 0.3, crater).mul(0.25)).add(smoothstep(0.02, 0.18, pits).mul(0.2)).add(mottle.mul(0.18)).add(fine.mul(0.06).mul(fadeFine));
   const spikes = mx_noise_float(p.mul(vec3(9.0, 2.0, 9.0))).mul(0.5).add(0.5);
@@ -1000,7 +1001,7 @@ function moreElementsBody(V: any, g: any) {
   // 27 Stained glass: cells on the sky with glowing leading; cells flash on the hats.
   on(27, () => {
     const p = d.mul(5.0).add(vec3(0.0, T.mul(0.05), 0.0));
-    const f1 = mx_worley_noise_float(p);
+    const f1 = nearCell(p);
     const lead = smoothstep(0.5, 0.8, f1);
     const cellId = floor(p.add(0.5));
     const flash = step(0.82, hash(cellId.dot(vec3(1.0, 57.0, 113.0)).add(floor(T.mul(6.0))))).mul(U.hat.add(0.15));
