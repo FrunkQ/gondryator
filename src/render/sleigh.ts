@@ -363,6 +363,7 @@ export class Sleigh implements ShowDriver {
   private text = { name: '', line2: '', status: '', p: null as number | null };
   private makeSign() {
     this.canvas.width = 1024; this.canvas.height = 576;
+    this.canvas.getContext('2d'); // (blank until drawn on: sent without one, the card refuses it)
     const tex = new THREE.CanvasTexture(this.canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 5.4), new THREE.MeshBasicMaterial({ map: tex, transparent: true, fog: false, depthTest: false }));
     mesh.renderOrder = 8;

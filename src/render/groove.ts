@@ -447,6 +447,7 @@ export class Groove implements ShowDriver {
   private shown = 0;
   private sleeve() {
     this.canvas.width = this.canvas.height = 1024;
+    this.canvas.getContext('2d'); // (blank until drawn on: sent without one, the card refuses it)
     const tex = new THREE.CanvasTexture(this.canvas);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mesh = new THREE.Mesh(new THREE.CircleGeometry(12, 96), new THREE.MeshBasicMaterial({ map: tex, transparent: true, fog: false }));

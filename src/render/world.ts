@@ -109,6 +109,7 @@ export class World {
 
   async init(canvas: HTMLCanvasElement, forceWebGL: boolean, renderer?: THREE.WebGPURenderer) {
     this.renderer = renderer ?? new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' } as any);
+    this.onCard(); // (from the first picture on)
     if (!renderer) { await this.renderer.init(); tuneRenderer(this.renderer); }
     this.backend = (this.renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
     this.renderer.setPixelRatio(this.pixelRatio = Math.min(window.devicePixelRatio, this.mode === 'stage' ? 1 : 1.5));
@@ -798,10 +799,23 @@ export class World {
     }
   }
 
+  /**
+   * Every picture on the graphics card, whoever made it: three frees one only when told to, and the effects, shadows,
+   * painted skies and signs each keep their own. The renderer outlives the ride, so the list goes with it.
+   */
+  private onCard(): Set<THREE.Texture> {
+    const info = this.renderer.info as any;
+    if (!info.onCard) {
+      const live: Set<THREE.Texture> = info.onCard = new Set<THREE.Texture>(), made = info.createTexture, gone = info.destroyTexture;
+      info.createTexture = function (t: THREE.Texture) { live.add(t); return made.call(this, t); };
+      info.destroyTexture = function (t: THREE.Texture) { live.delete(t); return gone.call(this, t); };
+    }
+    return info.onCard;
+  }
+
   dispose() {
     this.pipeline?.dispose();
     this.pipeline = null;
-    this.envRT?.dispose();
     this.scene.traverse(o => {
       const m = o as THREE.Mesh;
       if (m.geometry) m.geometry.dispose();
@@ -809,6 +823,8 @@ export class World {
       if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((x: THREE.Material) => x.dispose());
     });
     this.scene.clear();
+    // All of it goes, or a few swaps fill the card (some 350 MB each). What the next ride shares (the noise) is sent again when it is used.
+    for (const t of [...this.onCard()] as THREE.Texture[]) (((t as any).renderTarget as THREE.RenderTarget | null) ?? t).dispose();
   }
 
   private depCanvas: HTMLCanvasElement | null = null;
