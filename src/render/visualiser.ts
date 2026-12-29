@@ -24,7 +24,7 @@
 //                     a complexity bloom (one element and plain mirrors growing to a deep,
 //                     crowded kaleidoscope) or a thaw (icy monochrome warming into the palette).
 //
-// There is a library of sixteen elements (ELEMENTS below), each belonging to one instrument
+// There is a library of 54 elements (ELEMENTS below), each belonging to one instrument
 // group. At every scene change the director looks at which groups are actually playing over the
 // next few seconds and picks two or three elements from them (three when the section is
 // energetic), so the picture is orchestrated by the song's shape rather than showing everything

@@ -21,7 +21,7 @@ npm install
 npm run dev
 ```
 
-The last one keeps running and prints an address, usually http://localhost:5173. Open **http://localhost:5173/?demo** in your browser: a generated demo song plays, no music file needed. That's the first success. After that, drop in any song of your own. Nothing is uploaded: your music stays on your machine.
+The last one keeps running and prints an address, usually http://localhost:5173. Open **http://localhost:5173/?demo** in your browser: a generated demo song plays, no music file needed. That's the first success. After that, open the address without `?demo` for the start page, pick a ride, and drop in any song of your own. Nothing is uploaded: your music stays on your machine.
 
 To stop it, press Ctrl+C in the terminal. To start it again later: `cd gondryator`, then `npm run dev`.
 

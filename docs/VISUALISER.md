@@ -90,7 +90,21 @@ mindmap
       dot sphere
 ```
 
-Over all of that sits a **post-effects look** per scene (clean, echo, liquid, kaleido, fold, tunnel, prism, hyper, trip, thermal, CRT, film, glitch), plus folding mirrors, fractal depth and feedback trails.
+Over all of that sits a **post-effects look** per scene (clean, echo, liquid, kaleido, fold, tunnel, prism, hyper, trip, thermal, CRT, film, glitch), plus folding mirrors, fractal depth and feedback trails. The trails are **the Loom** (`render/loom.ts`): what was on screen is carried along by one of eight flows (flight, ripple, petals, whirlpools, silk, taffy, cells, two poles) before the next frame is laid over it.
+
+## The solos
+
+About two scenes in three belong to a **solo** instead (`render/homage.ts`): one big idea with the stage to itself, each a bow to someone who got there first. The part of the song decides who is asked, and whoever has rested longest goes on.
+
+| Solo | After | What it does with the music |
+|---|---|---|
+| the clock | John Whitney's differential dynamics | patterns that lock into place as the phrase turns over |
+| tomorrow | the demoscene's tunnel, and slit-scan | the wall is the rest of the song; the drop is a bright gate far down it, passed on the beat |
+| phosphor | oscilloscope music | draws the chord that is sounding, and comes to rest in tune on the phrase |
+| veils | Thomas Wilfred's Lumia | slow folds of light, coming into focus as a breakdown ends |
+| the appointment | the iTunes-era particle players | dust that becomes each note as it sounds, and one whole form on the drop |
+| flame | Scott Draves's fractal flames | folded up tight through the build, unfolded by the drop |
+| the hand | Jeff Minter's *Psychedelia* | the melody has the joystick, in a hall of mirrors |
 
 ## Sounds that aren't the music
 
@@ -117,7 +131,7 @@ The debug overlay (D) shows each recognised sound as a labelled bar in the timel
 
 ## Scenes: who is on stage
 
-A *scene* is a handful of numbers: a palette, two or three elements, a look, kaleidoscope folds, trails. They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
+A *scene* is a handful of numbers: a palette, two or three elements (or a solo), a look, kaleidoscope folds, trails. They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
 
 ```mermaid
 flowchart TB
@@ -200,9 +214,23 @@ flowchart LR
 
 The data table in [AGENTS.md](../AGENTS.md#build-a-visualiser-reading-the-score) has the full field names and rules of thumb.
 
+## On the other rides
+
+The same first rule holds everywhere: one instrument, one kind of thing.
+
+| Ride | Kick | Snare | Hats | Bass | Melody | Pads |
+|---|---|---|---|---|---|---|
+| Train | poles | sheds and walls | fence posts | long buildings | houses, as tall as the note | towers |
+| Starship | struts with a light ring | cargo pods, asteroids | nav lights | freighters | spires of light | planets |
+| Ghost train | fire posts, gibbets | skull rocks, webs | spiders | hell-mouths, bone arches | thorn spires, pillars of fire | volcanoes |
+| Around the World | giants stomp | giants clap | a chorus line kicks | climbers on a staircase | robots walking | swimmers |
+| Kitchen Kit | a bass drum | a snare drum | a hi-hat | a speaker | a milk bottle | an accordion |
+| Sleigh | river lamps | firs light up | stars | the glow of the ice | cottages light up | |
+| Needle | a ridge in the groove | cracks and chips of vinyl | static sparks | steers the groove, right wall | left wall | |
+
 ## On the rides, out of the other window
 
-The far window of the train and the starship stays recognisably the ride. On a breakdown or a drop (a section, or a break or drop the parser marked), the show's backdrops take over that whole side, sky and ground, while the scenery keeps passing in trippy paint. They never take over in the intro or the last fifteen seconds, so the ride starts and ends as itself. Only the backdrops come along: sprites such as flowers and confetti would hang still while the vehicle travels. Impacts and whooshes flash the whole sky. The main window never sees any of it. Open `?side=disco&demo` and turn round to see it held on.
+The far window of the train and the starship stays recognisably the ride. The train's hand-made worlds (pop-up book, colouring book, comic, cardboard town) and the Underside keep breaks and drops for themselves; everywhere else, the disco comes in. On a breakdown or a drop (a section, or a break or drop the parser marked), the Minterator's backdrops take over that whole side, sky and ground, while the scenery keeps passing in trippy paint. They never take over in the intro or the last fifteen seconds, so the ride starts and ends as itself. Only the backdrops come along: sprites such as flowers and confetti would hang still while the vehicle travels. Impacts and whooshes flash the whole sky. The ghost train has no takeover. The main window never sees any of it. Open `?side=disco&demo` and turn round to see it held on.
 
 ## When does a note hit?
 
@@ -246,7 +274,12 @@ Ask it to explain first if you are curious; it can read the whole thing faster t
 | `&decade=1980` | pin a decade's closer |
 | `&bass=3` | pin a bass style |
 | `&tilt=0.8,1` | pin the horizon's lean in radians (and, with `,1`, the ceiling) |
+| `&solo=flame` | hold one solo (by name without "the", or 0 to 6) |
+| `&weave=2` | pin how the trails flow (0 to 7) |
 | `&fb=0` | turn the feedback trails off |
-| `?side=disco` | on the train or starship, hold the far-side takeover on (`?side=provence` or `cosmos` pins a world) |
+| `?side=disco` | on the train or starship, hold the far-side takeover on (on the train `?side=provence`, `cosmos`, `paper`, `crayon`, `comic`, `kraft` or `underside` pins a world, `made` goes round the last five) |
+| `?room=club` | on the Needle, hold a room (`lounge`, `club`, `glasshouse`, `orbit`, `nowhere`) |
+| `?noriver` · `?notunnel` · `?dry` | on the train, leave out the river, the tunnel or the rain |
+| `?nostart` | skip the start page |
 | `?rare` | on the train, make every building a rare find, to look at them |
 | keys **R** · **X** · **D** | new seed · force an effects look · debug overlay with the song's lettered structure |

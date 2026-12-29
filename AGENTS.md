@@ -52,11 +52,15 @@ src/
   analysis/   analyzer.ts  progressive onset, pitch, beat, section and moment (drop, break, stop, build) detection (no ML, much faster than real time)
               tuning.ts    every parser knob, shown on the Tuning screen (T)
               autotune.ts  finds the knobs that suit one song by scoring parses for self-consistency
+              dsp.ts       filters, FFT and pitch tracking the analyser is built on
               deep.ts      "deep listen": Basic Pitch (a neural note transcriber) upgrades melody and bass in the background
               sounds.ts    the sound pass: YAMNet recognises speech, singing, crowds, sirens, impacts... (score.sounds)
               worker.ts    runs the analyser off the main thread
   score/      types.ts     THE data format between analysis and rendering (read this first)
+              breaks.ts    finds the long stretches without drums (the lake, the haunted house and the black hole use it)
+              synth.ts     a made-up busy song, for testing the machine
               midi.ts      MIDI in (sharper sync) and out (with a structure track); cache.ts stores parsed scores
+  audio/      player.ts, tags.ts (title, artist, cover), demo.ts (the generated demo song), listen.ts (listen along to a tab)
   packs/      a "pack" is a vehicle or show, written entirely as data:
               star-guitar.ts  the train (homage to the video)
               starship.ts     an open cockpit in space; ship-other-side.ts its far side, a space reef and a crystal canyon
@@ -73,6 +77,10 @@ src/
               around-the-world.ts  the stage show: a costumed troupe per instrument (render/performer.ts, troupe.ts)
   render/     world.ts     sky, ground, carriage, stations, render loop, shader warm-up
               spawner.ts   the scheduler: score events → models placed to enter your view on the beat
+              driver.ts    what a show with its own way of reading the score must do (stage, visualiser, groove, sleigh, table)
+              instancing.ts  lets every model on a material share one shader build
+              quality.ts, flags.ts  the detail levels, and switches from the URL
+              branches.ts  the extra tracks beside the train's
               visualiser.ts  the Minterator: a seeded sphere of plasma, flowers, waves and lightning
               groove.ts    the Needle: the record (one mesh shaped by a rolling strip of the song) and the stylus
               rooms.ts     the rooms the record player stands in: one to each part of the song, curling up and spinning off as the part ends, and
@@ -83,7 +91,7 @@ src/
               otherside.ts the mirrored second window (and the far-side disco takeover; `?side=disco` holds it on)
               farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
               craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,
-                           their models models-craft.ts. A new art style is one entry in each, and a theme in packs/other-side.ts
+                           their models models-craft.ts, and the pop-up book's models-paper.ts. A new art style is one entry in each, and a theme in packs/other-side.ts
               underside.ts, models-under.ts  the Underside: a village hanging from the land overhead, with only air below, that turns the right way
                            up on a downbeat (`?side=underside`; pool.ts hangs any model whose name starts `under-`)
               three-tuning.ts  what makes three.js build its shaders once, early and in parallel (used by the opening in world.ts)
@@ -116,7 +124,8 @@ src/
               pool.ts      instanced-mesh pools, so nothing allocates per frame
               flock.ts     starlings and fireworks
   ui/         start.ts (the start page: every ride as a card, plain HTML in index.html, pictures in src/start/; a ride in PACKS with no
-              card there gets a plain one; `?nostart` skips it, and so do `?demo` and `/minterator`), look.ts (drag/keys/gyro), tuning.ts (piano roll), frames.ts (frame analyser, P), vr.ts
+              card there gets a plain one; `?nostart` skips it, and so do `?demo` and `/minterator`), look.ts (drag/keys/gyro), tuning.ts (piano roll), frames.ts (frame analyser, P), debug.ts (debug overlay, D),
+              dyno.ts (tests the machine), playlist.ts (shuffle a folder), vr.ts
   main.ts     wires it all together: loading, phases, switching rides
 ```
 
@@ -129,9 +138,9 @@ Four analysers build the score in layers, all in the browser, and each swaps its
 | **Fast parser** (`analysis/analyzer.ts`) | always, from the first second, far faster than real time | `events` (kick, snare, hat, bass and melody notes, pads), `beats` / `phrases` (the 4/4 grid), `sections` with `group`, `moments` (drop, lift, break, stop, build) and the `envelopes` (loudness, brightness, build-ups, continuous pitch) |
 | **Auto-tune** (`analysis/autotune.ts`) | first play of a song, after the fast parse | better parser settings for this song, re-parsed and swapped in for the rest of the ride, and saved for next time |
 | **Sound pass** (`analysis/sounds.ts`) | from the first second, alongside the fast parser | `sounds`: cues for what isn't the music (speech, shout, laugh, sing, crowd, animal, nature, siren, engine, impact, whoosh, tick, beep), each with `t`, `dur`, the classifier's `label` and `score`; and `envelopes.voice` (someone singing or talking, 0..1) |
-| **Deep listen** (`analysis/deep.ts`) | after the fast parse, on machines that can take it | sharper melody, bass and pad notes from a neural transcriber |
+| **Deep listen** (`analysis/deep.ts`) | from the first second, on machines that can take it; the train waits at the station for it (or "Depart early") | sharper melody, bass and pad notes from a neural transcriber |
 
-A MIDI file of the same song, dropped alongside it, beats all three for the parts it covers. The friendly tour with diagrams is [docs/TECHNOLOGY.md](docs/TECHNOLOGY.md); the guide to visualising the music (the Minterator, note timing on the rides) is [docs/VISUALISER.md](docs/VISUALISER.md). The full field-by-field table is in [Build a visualiser](#build-a-visualiser-reading-the-score) below.
+A MIDI file of the same song, dropped alongside it, beats them all for the parts it covers. The friendly tour with diagrams is [docs/TECHNOLOGY.md](docs/TECHNOLOGY.md); the guide to visualising the music (the Minterator, note timing on the rides) is [docs/VISUALISER.md](docs/VISUALISER.md). The full field-by-field table is in [Build a visualiser](#build-a-visualiser-reading-the-score) below.
 
 ## Your first remix in ten minutes
 
@@ -165,8 +174,8 @@ The smallest change that teaches the whole edit, preview, ride loop: a recoloure
 2. Pick your `layers`: for each one, a depth from the window, the models per theme, and how it scales with velocity, pitch (`pitchCenter`/`heightPerSemitone`) or note length (`lengthByDur`).
 3. `mapping` decides which sounds go to which layer (kick, snare, hat, bass, melody, pads).
 4. Add new models in `render/models.ts`. They are plain functions that merge primitives. Mark the materials with `T(SURF.glass, ...)`, `T(SURF.glow, ...)` and so on.
-5. Set `vehicle` ('train' gives ground, rails and a carriage; 'ship' gives space all round and an open canopy; 'cart' a little open fairground car on a roller track, with `rig.coaster` for its ups and downs), `window` (size and colours of the carriage), `light` (sun over the length of the song) and `otherSide` ('trippy' for a psychedelic mirror). The start is described, not coded: `rig.startYaw` / `startPitch` set the view the ride turns to as it pulls up, and `title.template` picks the card waiting in that view ('station-board' for the train, 'launch-screen' for the starship's floating T-minus screen, 'ghost-gate' for the ghost train's bulb-lit sign).
-6. Add it to `PACKS` in `src/packs/index.ts` and it appears in the menu.
+5. Set `vehicle` ('train' gives ground, rails and a carriage; 'ship' gives space all round and an open canopy; 'cart' a little open fairground car on a roller track, with `rig.coaster` for its ups and downs; 'void' nothing at all, for a show with a driver of its own, named by `spawnMode`: see `render/driver.ts`), `window` (size and colours of the carriage), `light` (sun over the length of the song) and `otherSide` ('trippy' for a psychedelic mirror). The start is described, not coded: `rig.startYaw` / `startPitch` set the view the ride turns to as it pulls up, and `title.template` picks the card waiting in that view ('station-board' for the train, 'launch-screen' for the starship's floating T-minus screen, 'ghost-gate' for the ghost train's bulb-lit sign).
+6. Add it to `PACKS` in `src/packs/index.ts` and it appears in the menu and, with a plain card, on the start page. For a proper card, copy an `<article>` in `index.html` and add a 640×360 picture to `src/start/`.
 
 ### The ride checklist
 
@@ -187,11 +196,12 @@ A ride is a story with a beginning, a middle and an end. When someone asks for a
 - [ ] `light`: the sun or moon over the length of the song.
 - [ ] `fx`: which looks the far side cycles through, and which belong to the intro or breakdown.
 - [ ] `palettes`: the two- or three-colour palettes the psychedelic paint uses, one per section (names in `PALETTES`, `render/shaders.ts`: 'embers', 'ocean', 'pumpkin', 'blood', 'toxic', 'cyan-magenta'...). Add your own there.
+- [ ] `house` (optional, for a cart): what the notes become in the haunted house, where the drums drop out.
 - [ ] `storm` (optional): coloured rain in front of the main window, lightning on the big hits, the sky throbbing on the kick.
 - [ ] `rig.coaster` (optional): the track's height through the song, for a ride that climbs and plunges.
 
 **The other window**
-- [ ] `otherSide` and its own pack (`packs/other-side.ts`, `packs/ship-other-side.ts`): invented worlds on the same beat. The disco takes it over on breaks and drops for free.
+- [ ] `otherSide` and its own pack (`packs/other-side.ts`, `packs/ship-other-side.ts`): invented worlds on the same beat. The disco takes it over on breaks and drops for free (`farTakeover: false` stops it, and worlds listed in `ownMoments` keep those moments for themselves).
 
 **End (after the last note)**
 - [ ] `end.template`: 'terminus' (pull into a station with the end board), 'arrival-screen' (drift up to a floating end screen) or 'ghost-gate' (back to the fairground sign).
@@ -207,7 +217,7 @@ Keep the golden rule: **everything that moves must land on its beat** (where on 
 
 ## Build a visualiser (reading the score)
 
-Not everything has to be a ride. `src/render/visualiser.ts` is the Minterator (named for Jeff Minter, whose light synths did this first; it was "the non-Gondry view :(" until it earned a better name), a whole show with no vehicle: you sit still and the world reacts. It opens at `/minterator`, `?minterator` or `?pack=minterator`. If you want to make another one, or remix it, this is how the score reads. Every field is in `src/score/types.ts`.
+Not everything has to be a ride. `src/render/visualiser.ts` is the Minterator (named for Jeff Minter, whose light synths did this first; it was "the non-Gondry view :(" until it earned a better name), a whole show with no vehicle: you sit still and the world reacts. It opens at `/minterator`, `?minterator` or `?pack=minterator`. If you want to make another one, or remix it, this is how the score reads. Every field is in `src/score/types.ts`. About two of its scenes in three are a solo, one big idea with the stage to itself (`render/homage.ts`, `?solo=flame` holds one); the rest are mixed from a library of 54 elements.
 
 | Data | Where | What it feels like | How the Minterator uses it |
 |---|---|---|---|
@@ -253,8 +263,8 @@ Rules of thumb:
 - **When something fails,** tell the environment from the project: a sandbox refusing a port or a download, a missing browser, or an old Node is the machine; a TypeScript error or a page error in the smoke test is the project.
 - Debug helpers in the app: D (debug overlay), T (tuning screen), P (frame analyser), X (force an effects look), G (wandering-viewer test).
 - **Few settings, on purpose.** There is no options menu for sizes, palettes or timing: the rider asks you instead ("make the buildings smaller", "a different palette for the chorus"). When they do, explain briefly how it works, then change it. See [Ask for it](docs/VISUALISER.md#ask-for-it-dont-hunt-for-a-setting).
-- **The gatekeeper:** on the landing screen `src/ui/dyno.ts` tests the machine (spec, a CPU burst, the landing's own frames, then a four-second off-screen rehearsal of this very ride on a made-up busy song from `score/synth.ts`) while the sign says so in the ride's words, then warns with a pop-up if there is no 3D acceleration or the frame rate will be poor; a light machine doesn't run deep listen by default but offers it. P, then **Save profile**, downloads it all with the frame log as JSON: ask your human for that file when chasing performance. `?nodyno` skips it; `?dyno` forces it in the `virtual` tests (`?dyno=full` even in a software renderer); `?deep` forces deep listen on a light machine. Anything new that spawns lots of things (particles, background scenery) should respect `QUALITY` in `render/quality.ts`, which the frame-rate governor turns down on a struggling machine.
-- Performance: three builds a shader per InstancedMesh, so a new model costs a shader build the first time it appears. `World.warmup` pre-builds them; keep new models on the shared scenery material.
+- **The gatekeeper:** behind the start page and on the landing screen `src/ui/dyno.ts` tests the machine (spec, a CPU burst, the landing's own frames, then a four-second off-screen rehearsal of this very ride on a made-up busy song from `score/synth.ts`) while the sign says so in the ride's words, then warns with a pop-up if there is no 3D acceleration or the frame rate will be poor; a light machine doesn't run deep listen by default but offers it. P, then **Save profile**, downloads it all with the frame log as JSON: ask your human for that file when chasing performance. `?nodyno` skips it; `?dyno` forces it in the `virtual` tests (`?dyno=full` even in a software renderer); `?deep` forces deep listen on a light machine. Anything new that spawns lots of things (particles, background scenery) should respect `QUALITY` in `render/quality.ts`, which the frame-rate governor turns down on a struggling machine.
+- Performance: three builds a shader per InstancedMesh, so the pools don't use one: `render/instancing.ts` lets all the models on a material share a single build. Keep new models on the shared scenery material and they cost no build at all; a new material costs one, which `World.warmup` does ahead. The governor aims for 60 fps, or a steady 30 on an average machine.
 - Third-party code keeps its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). If you add a dependency, add it there.
 
 ## Come in buzzing
