@@ -70,7 +70,7 @@ export const STAR_GUITAR: Pack = {
       models: { industrial: ['tree-line', 'tree-clump'], town: ['tree-line', 'plane-tree'], country: ['tree-line', 'tree-line', 'tree-clump'] }, scale: [0.8, 1.5] },
     // The town between its tall houses: a street before them, low terraces behind, and more roofs in the haze.
     { depthMin: 56, depthMax: 56, density: { industrial: 0.5, town: 0.85, country: 0 }, run: { step: 12.5, block: 3 },
-      models: { industrial: ['street-walls', 'street-van'], town: ['street-walls', 'street-cars', 'street-walls', 'street-van'], country: ['street-walls'] } },
+      models: { industrial: ['street-walls', 'street-few', 'street-walls', 'street-van'], town: ['street-few', 'street-walls', 'street-cars', 'street-few', 'street-walls', 'street-van'], country: ['street-walls'] } },
     { depthMin: 71, depthMax: 71, density: { industrial: 0.6, town: 0.85, country: 0 }, run: { step: 12.5, block: 3 },
       models: { industrial: ['row-works', 'row-yard', 'row-homes', 'row-works'], town: ['row-homes', 'row-gable', 'row-homes', 'row-yard'], country: ['row-homes'] } },
     { depthMin: 93, depthMax: 93, density: { industrial: 0.4, town: 0.7, country: 0 }, run: { step: 12.5, block: 4 },

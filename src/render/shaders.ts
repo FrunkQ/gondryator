@@ -51,6 +51,8 @@ export const SURF = {
   card: 21,
   // The solid inside of a crown or hedge, under its leaves (foliage.ts): dark and matt, wet or dry.
   core: 23,
+  // A car's paint: each copy of the model gets its own colour.
+  car: 24,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -261,6 +263,10 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
 
   const base = vertexColor().rgb;
   let real: any = base.mul(patternF);
+  const pickCar = fract(seed.mul(61.7).add(floor(id.sub(SURF.car).mul(10).add(0.5)).mul(0.37))), CARS = [[0.42, 0.43, 0.44], [0.62, 0.61, 0.57], [0.03, 0.035, 0.04], [0.07, 0.13, 0.24], [0.26, 0.035, 0.03], [0.17, 0.2, 0.2], [0.1, 0.17, 0.12], [0.5, 0.42, 0.28]];
+  let coat: any = vec3(0.3);
+  CARS.forEach((c, i) => { coat = mix(coat, vec3(c[0], c[1], c[2]), step(i / CARS.length, pickCar)); });
+  real = mix(real, coat, is(SURF.car));
   // Rust streaks on walls, less on roofs (which the rain washes).
   real = mix(real, vec3(0.22, 0.1, 0.04), is(SURF.metal).mul(rust).mul(float(0.5).sub(abs(n.y).mul(0.35))));
   // Dirt and moss on walls and roofs, then the windows let into them.
@@ -307,7 +313,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .sub(isLeaf.mul(0.32))
     .add(is(SURF.core))
     .sub(is(SURF.tile).mul(0.25))
-    .sub(is(SURF.paint).mul(0.55))
+    .sub(is(SURF.paint).add(is(SURF.car)).mul(0.55))
     .add(is(SURF.foliage).mul(0.05))
     .add(TRIP.mul(0.3)).min(1);
   m.metalnessNode = is(SURF.metal).mul(float(0.55).sub(rust.mul(0.45))).add(is(SURF.glass).mul(0.9)).mul(float(1).sub(TRIP));

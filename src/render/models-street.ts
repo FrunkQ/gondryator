@@ -29,8 +29,9 @@ const lathedCar = (x: number, z: number, paint: number, van = false): Part[] => 
   cab.scale(van ? 1.55 : 1.12, 1, 0.72); cab.translate(x + (van ? 0.25 : 0.12), van ? 1.4 : 1.13, z);
   const glass = new THREE.CylinderGeometry(van ? 0.5 : 1.06, van ? 0.55 : 1.44, 0.44, 4, 1).rotateY(Math.PI / 4);
   glass.scale(1.1, 1, van ? 1.9 : 0.77); glass.translate(x + (van ? -1.45 : 0.12), van ? 1.5 : 1.1, z);
+  const which = SURF.car + (van ? 0.1 : x < -3 ? 0.2 : x < 0 ? 0.3 : 0); // (its own colour: shaders.ts)
   return [
-    T1(SURF.paint, box(4, 0.55, 1.65, x, 0.62, z, paint)), T1(SURF.paint, colorize(cab, paint)), T1(SURF.glass, colorize(glass, 0x2b343b)),
+    T1(which, box(4, 0.55, 1.65, x, 0.62, z, paint)), T1(which, colorize(cab, paint)), T1(SURF.glass, colorize(glass, 0x2b343b)),
     ...[-1.25, 1.25].map(q => colorize(new THREE.CylinderGeometry(0.33, 0.33, 1.72, 10).rotateX(Math.PI / 2).translate(x + q, 0.33, z), 0x1b1c1e)),
   ];
 };
@@ -72,6 +73,11 @@ export const STREET_MODELS: Record<string, () => THREE.BufferGeometry> = {
   'street-cars': () => merge([
     ...road(), ...wall(-6.25, 1.2, 0.9, 0xb0785f), ...pier(1.4, 0xb0785f), ...pier(2.8, 0xb0785f), ...hedgeBox(3.3, 1.7, 0.9, 4.6, 0.85, -0.7, 0x587638, 0.36),
     ...lathedCar(-3.6, 2.5, 0x8c2f2a), ...lathedCar(2.3, 2.5, 0xd6d2c4),
+  ]),
+  // One car, left at the far end, and a long run of wall.
+  'street-few': () => merge([
+    ...road(), ...wall(-6.25, 3.4, 1.2, 0xb58468), ...pier(3.5, 0xb58468), ...pier(4.7, 0xb58468), ...wall(4.8, 6.25, 1.2, 0xb58468),
+    ...lathedCar(-0.7, 2.7, 0x7a6a5a),
   ]),
   'street-van': () => merge([
     ...road(), ...hedgeBox(6, 1.3, 0.8, -3.2, 0.65, -0.7, 0x5f7d3e, 0.36), ...wall(0.2, 6.25, 1.3, 0xa86f58), ...pier(0, 0xa86f58),
