@@ -46,8 +46,8 @@ button.ghost { background: transparent; }
 #choose { background: var(--accent); color: #1d1d1b; border-color: transparent; font-weight: 600; }
 select option { background: #2a2e33; }
 
-body.dragging #stage::after {
-  content: 'Drop to depart'; position: absolute; inset: 16px; border: 2px dashed var(--accent); border-radius: 18px;
+body.dragging::after {
+  content: 'Drop to depart'; position: fixed; z-index: 60; inset: 16px; border: 2px dashed var(--accent); border-radius: 18px;
   display: grid; place-items: center; font-size: 26px; background: rgba(0, 0, 0, 0.25); pointer-events: none;
 }
 
@@ -73,7 +73,8 @@ body.paused #drop { bottom: max(84px, env(safe-area-inset-bottom)); }
   letter-spacing: 0.04em; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6); pointer-events: none; white-space: nowrap;
 }
 #toast {
-  position: absolute; left: 50%; top: 18px; transform: translate(-50%, -8px); padding: 8px 14px; border-radius: 999px;
+  z-index: 61;
+  position: fixed; left: 50%; top: 18px; transform: translate(-50%, -8px); padding: 8px 14px; border-radius: 999px;
   background: var(--glass); border: 1px solid var(--line); font-size: 13px; opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none;
   max-width: calc(100% - 32px); text-align: center;
 }
@@ -260,3 +261,99 @@ body.fullscreen #meter { display: none !important; }
 #boot .board b { font-size: clamp(28px, 7vw, 46px); letter-spacing: 0.02em; }
 #boot .board small { font-size: 14px; opacity: 0.9; }
 @keyframes boot-blink { 50% { opacity: 0.4; } }
+
+/* ---------------------------------------------------------------- the start page */
+#start {
+  position: fixed; inset: 0; z-index: 30; overflow: auto; overscroll-behavior: contain; visibility: hidden; opacity: 0;
+  padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: linear-gradient(rgba(22, 22, 29, 0.95), rgba(22, 22, 29, 0.9));
+  transition: opacity 0.5s, visibility 0s 0.5s;
+}
+body.starting #start { visibility: visible; opacity: 1; transition: none; }
+/* Everything of the ride's own waits until the page has closed, the machine test's warning too. */
+body.starting #stage .ui, body.starting #boot > *, body.starting #depart { display: none; }
+#start > * { width: 100%; max-width: 1180px; margin-inline: auto; }
+#start header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 22px; }
+#start h1 {
+  margin: 0; padding: 7px 18px 8px; background: #14284a; border: 3px solid #c9ced6; box-shadow: 0 0 0 2px #26324a;
+  font: 700 clamp(22px, 3.2vw, 32px)/1.1 system-ui, sans-serif; letter-spacing: 0.01em; color: #fff;
+}
+#start header p { margin: 0; font-size: 16px; color: var(--ink); }
+#start h2 { margin: 18px auto 2px; font: 700 18px/1.25 system-ui, sans-serif; color: #fff; }
+#start .note { margin-block: 0 10px; font-size: 14px; color: var(--ink-dim); }
+#start .split .note { white-space: nowrap; }
+#start .split > * { min-width: 0; }
+#start section { display: grid; gap: 18px; }
+#start .gondry { grid-template-columns: repeat(3, 1fr); }
+#start .more { gap: 14px; }
+#start .split { display: grid; grid-template-columns: calc((100% - 56px) / 5) 1fr; gap: 14px; }
+#start .rest { grid-template-columns: repeat(4, 1fr); }
+.ride { display: flex; flex-direction: column; min-width: 0; }
+.ride .go { display: block; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; text-align: left; color: inherit; }
+.ride .go:hover { background: none; }
+.ride .pic {
+  position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: linear-gradient(#34405a, #1d222c);
+  outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 0.2s;
+}
+.ride .pic img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s cubic-bezier(.2, .7, .3, 1); }
+.ride .go:hover img { transform: scale(1.05); }
+.ride .go:hover .pic, .ride .go:focus-visible .pic { outline-color: rgba(244, 241, 234, 0.75); }
+.ride .go:focus-visible { outline: none; }
+.ride.now .pic { outline-color: rgba(255, 176, 46, 0.6); }
+.ride.picked .pic, .ride.now .go:focus-visible .pic { outline-color: #ffb02e; }
+#start:has(.picked) .ride:not(.picked) img { opacity: 0.45; }
+/* The departures strip along the foot of the picture, and the bar that fills under it. */
+.ride .say { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; background: rgba(11, 11, 12, 0.86); color: #ffb02e; font: 700 12px/1.25 ui-monospace, monospace; }
+.ride .say:empty { display: none; }
+.ride.now .say { bottom: 24px; }
+.ride.now .pic { background: #0b0b0c; }
+.ride .load { position: absolute; left: 0; bottom: 0; height: 24px; width: 0; overflow: hidden; background: #0b0b0c; border-bottom: 3px solid #ffb02e; transition: width 0.25s; }
+/* The bar is made of what the ride is made of: a train pulling in, drums lining up, a parade of llamas. Its head leads on the right. */
+.ride .load u { position: absolute; right: 0; bottom: 1px; font: 16px/20px sans-serif; letter-spacing: 1px; white-space: nowrap; text-decoration: none; transform: scaleX(-1); }
+.ride.picked .load u { animation: start-chug 0.5s steps(2) infinite; }
+@keyframes start-chug { 50% { transform: scaleX(-1) translateY(-2px); } }
+.ride b { display: block; margin-top: 9px; font-size: 18px; line-height: 1.25; }
+.ride .what { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--ink-dim); }
+.ride a { align-self: flex-start; margin-top: 7px; font-size: 14px; color: #ffcf7d; text-underline-offset: 3px; }
+.ride a:has(small) { text-decoration: none; }
+.ride a small { display: table; text-decoration: none; font-size: 13px; color: var(--ink-dim); }
+.more .ride b { font-size: 15px; margin-top: 7px; }
+.more .ride .what, .more .ride a { font-size: 13px; }
+/* The name plays itself: each letter has its own part, as every sound does in the videos. Two bars at 120 bpm. */
+#start h1 span { display: inline-block; transform-origin: 50% 100%; }
+#start h1 span:nth-child(-n + 10) { animation: start-hop 2s infinite; }
+#start h1 span:nth-child(1) { animation-duration: 0.5s; }
+#start h1 span:nth-child(2) { animation-delay: 0.5s; }
+#start h1 span:nth-child(3) { animation-delay: 0.75s; }
+#start h1 span:nth-child(4) { animation-duration: 1s; animation-delay: 0.5s; animation-name: start-lean; }
+#start h1 span:nth-child(5) { animation-delay: 1s; }
+#start h1 span:nth-child(6) { animation-delay: 1.25s; animation-name: start-lean; }
+#start h1 span:nth-child(7) { animation-delay: 1.375s; }
+#start h1 span:nth-child(8) { animation-delay: 1.5s; animation-name: start-lean; }
+#start h1 span:nth-child(9) { animation-delay: 1.75s; }
+#start h1 span:nth-child(10) { animation-duration: 1s; animation-delay: 0.75s; }
+@keyframes start-hop { 0% { transform: translateY(-16%) scaleY(1.08); } 9% { transform: scaleY(0.9); } 14%, 100% { transform: none; } }
+@keyframes start-lean { 0% { transform: rotate(-13deg); } 14%, 100% { transform: none; } }
+/* A picked-up card wobbles like cut-out card under a camera. */
+.ride .go:hover .pic, .ride .go:focus-visible .pic { animation: start-cutout 0.6s steps(1) infinite; }
+@keyframes start-cutout { 0%, 100% { transform: rotate(-0.6deg); } 33% { transform: rotate(0.5deg) translateY(-2px); } 66% { transform: rotate(-0.1deg) translateY(-1px); } }
+/* The Minterator's llama looks in when you do. */
+.ride .peek { position: absolute; right: 8%; bottom: 0; width: 30%; transform: translateY(100%) rotate(8deg); transition: transform 0.35s cubic-bezier(.3, 1.5, .5, 1); }
+.ride .go:hover .peek, .ride .go:focus-visible .peek { transform: translateY(12%) rotate(-4deg); }
+#start .remix { display: block; margin-top: 24px; padding: 16px 20px 18px; border: 2px dashed rgba(244, 241, 234, 0.4); border-radius: 10px; }
+#start .remix h2 { margin: 0; }
+#start .remix p { margin: 4px 0 0; font-size: 20px; line-height: 1.35; }
+#start .remix q { color: #ffcf7d; quotes: none; }
+#start .remix .how { font-size: 14px; color: var(--ink-dim); }
+#start .remix .row { margin-top: 12px; align-items: center; gap: 10px 16px; }
+#start .remix a { color: #ffcf7d; font-size: 14px; text-underline-offset: 3px; }
+#whatcopy { background: var(--accent); color: #1d1d1b; border-color: transparent; font-weight: 600; }
+@media (max-width: 860px) {
+  #start .split { grid-template-columns: 1fr; }
+  #start .rest { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  #start { padding-inline: 16px; }
+  #start .gondry { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { #start, .ride .pic img, .ride .load, .ride .peek { transition: none; } #start h1 span, .ride .go .pic, .ride.picked .load u { animation: none !important; } .ride .go:hover img { transform: none; } }

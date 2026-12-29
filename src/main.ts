@@ -17,6 +17,7 @@ import { Table } from './render/table';
 import type { CardInfo, ShowDriver } from './render/driver';
 import { FxDirector, FX_LOOKS, type FxLook } from './render/fx';
 import { VR } from './ui/vr';
+import { StartPage } from './ui/start';
 import { SkyLife } from './render/flock';
 import { U as SU } from './render/shaders';
 import { LookController } from './ui/look';
@@ -86,7 +87,9 @@ function rememberPack(id: string) { try { localStorage.setItem('gondryator.pack'
 const startYaw = (pack: Pack) => params.has('yaw') ? Number(params.get('yaw')) : pack.rig.startYaw ?? 0;
 
 class App {
-  pack: Pack = findPack(packParam()) ?? PACKS[0];
+  /** (A card pressed on the start page before this script arrived comes first: see index.html.) */
+  pack: Pack = findPack((window as any).__ride) ?? findPack(packParam()) ?? PACKS[0];
+  private startPage!: StartPage;
   world!: World;
   rig!: CameraRig;
   /** The pack's spawn mode: pass-by scenery (Spawner) or a cast on a stage (Performer). */
@@ -163,7 +166,9 @@ class App {
     if (params.has('virtual')) this.player.virtual = 0;
     // ?detail=0..3 pins the detail level (render/quality.ts) for testing.
     if (params.has('detail')) setQualityLevel(Number(params.get('detail')));
-    await this.buildWorld(this.pack);
+    this.startPage = new StartPage(PACKS, { load: id => this.switchPack(id), entered: () => { rememberPack(this.pack.id); this.pokeUI(); } });
+    // (Pressed since: the same, and nothing has been built yet to drop.)
+    await (this.switching = this.buildWorld(this.pack));
     this.bindUI();
     this.player.onEnded = () => { this.endedAt = this.p; };
     // Idle scenery around the first station, before any track is loaded.
@@ -175,7 +180,11 @@ class App {
     void this.vr.init();
     if (params.has('demo')) void this.loadDemo();
     // The gatekeeper: test the machine while the rider looks for a song (not in the stepped-clock tests).
-    if (!params.has('nodyno') && (this.player.virtual === null || params.has('dyno'))) void this.runDyno();
+    this.testMachine();
+  }
+
+  private testMachine() {
+    if (!params.has('nodyno') && (this.player.virtual === null || params.has('dyno'))) this.dynoOver = this.runDyno();
   }
 
   /** The black-screen check: when to look next, a nudge waiting for its beat, and when one last fired. */
@@ -226,6 +235,8 @@ class App {
 
   /** The dynamometer while it runs: stopped (with what it has measured) as soon as a song is chosen. */
   private dynoRun: Dyno | null = null;
+  /** Settles when the test has ended, finished or not. */
+  private dynoOver: Promise<void> = Promise.resolve();
   /** The plain board shown before the 3D station is up, and frames drawn so far. */
   private boot = document.querySelector<HTMLElement>('#boot');
   private drawn = 0;
@@ -235,7 +246,10 @@ class App {
    * choosing a song, so deep listen and the sound pass start at once when it arrives. Low priority:
    * nothing waits on it.
    */
+  private prefetched = false;
   private prefetchModels() {
+    if (this.prefetched) return;
+    this.prefetched = true;
     if (import.meta.env.MODE === 'single' || this.player.virtual !== null) return;
     const get = (u: string) => fetch(new URL(u, document.baseURI), { priority: 'low' } as RequestInit).then(r => r.blob()).catch(() => null);
     for (const u of ['models/yamnet/yamnet.tflite', 'models/mediapipe/audio_wasm_module_internal.js', 'models/mediapipe/audio_wasm_module_internal.wasm']) void get(u);
@@ -270,17 +284,21 @@ class App {
     const at = performance.now();
     try {
       // The sign says how long is left (from how fast it has gone so far), never just "wait".
-      this.dyno = await dyno.run(p => {
+      const verdict = await dyno.run(p => {
         const el = (performance.now() - at) / 1000, left = p > 0.08 ? Math.ceil(el * (1 - p) / p) : 0;
-        this.dynoSign = { text: left > 0 ? `${this.dynoWords()} · ${left}s` : this.dynoWords(), p };
+        if (!dyno.aborted) this.dynoSign = { text: left > 0 ? `${this.dynoWords()} · ${left}s` : this.dynoWords(), p };
       });
+      // Another ride was picked half way: what was measured is about the old one, and the new one gets its own test.
+      if (this.swapping) { this.dynoRun = null; this.dynoSign = null; return; }
+      this.dyno = verdict;
     } catch (e) {
       console.warn('Dynamometer failed', e);
+      this.dynoRun = null;
       this.dynoSign = null;
       return;
     }
     this.dynoRun = null;
-    const r = this.dyno;
+    const r = this.dyno!;
     // Then make hay while the rider looks for a song: fetch the listening passes' models now.
     this.prefetchModels();
     console.info(`Dynamometer (${Math.round(performance.now() - at)} ms): ${r.headline}; ride ~${r.estimate.fps} fps`, r);
@@ -482,6 +500,8 @@ class App {
   }
 
   private async loadAudio(buf: ArrayBuffer, name: string) {
+    this.startPage.hide();
+    await this.switching; // (a ride still being swapped in finishes arriving first)
     this.lastFile = { buf: buf.slice(0), name };
     this.pausedMenu(false);
     if (this.phase !== 'landing') this.resetForNewTrack();
@@ -1127,6 +1147,7 @@ class App {
       throw e;
     }
     this.updateHud(s);
+    if (this.startPage.open) this.startPage.update({ id: this.pack.id, swapping: this.swapping || !this.driver, opened: this.world.opened, left: this.world.openLeft + this.world.warmPending });
   };
 
   /**
@@ -1280,9 +1301,32 @@ class App {
     }
   }
 
-  async switchPack(id: string) {
+  /** Settles when no ride is being swapped in. */
+  private switching: Promise<void> = Promise.resolve();
+  private wanted = '';
+  /** Between two rides: the old one is on its way out, or the new one not yet in. */
+  private swapping = false;
+
+  /** Drops this ride and loads another. One swap at a time: picked in a hurry, only the last one is loaded. */
+  switchPack(id: string): Promise<void> {
+    this.wanted = id;
+    const swap = this.switching.catch(() => {}).then(async () => {
+      if (this.wanted !== id) return;
+      this.swapping = true;
+      try { await this.swapPack(id); } finally { this.swapping = false; }
+    });
+    this.switching = swap.catch(() => {});
+    return swap;
+  }
+
+  private async swapPack(id: string) {
     const pack = findPack(id);
     if (!pack || pack === this.pack) return;
+    // Let go of the old ride cleanly: its test and the shader in hand finish before its scene is thrown away.
+    if (this.dynoRun) this.dynoRun.aborted = true;
+    await this.dynoOver;
+    await this.world.stopWarmup();
+    this.dynoSign = null;
     if (PACKS.includes(pack)) rememberPack(pack.id);
     const wasRunning = this.phase === 'run' || this.phase === 'ended';
     const s = this.player.time;
@@ -1291,6 +1335,7 @@ class App {
     if (this.driver) this.driver.reset(-1e9);
     this.driver = null; this.other = null;
     await this.buildWorld(pack);
+    $<HTMLSelectElement>('#pack').value = pack.id;
     if (this.score) {
       if (wasRunning) this.rig.goImmediate();
     }
@@ -1303,6 +1348,8 @@ class App {
     this.endBuilt = false;
     if (this.phase === 'landing' && card) this.showCard('landing', 0, card.info);
     if (this.phase === 'title') this.showCard('title', this.titleBoardX(), { name: this.trackInfo.title || 'Untitled', line2: this.trackInfo.artist || ' ', art: this.art }, { trackside: true });
+    // Still at the station: this ride's own test, while the rider looks for a song.
+    if (this.phase === 'landing') { this.swapping = false; this.testMachine(); }
   }
 
   // ------------------------------------------------------------------ UI
@@ -1392,6 +1439,7 @@ class App {
     $('#listen').addEventListener('click', async () => {
       const l = await ListenAlong.start(this.player.ctx);
       if (typeof l === 'string') { this.toast(l, 4500); return; }
+      this.startPage.hide();
       // From the pause or the end of a ride, back to the station to wait for the tab's first song.
       this.pausedMenu(false);
       if (this.phase !== 'landing') this.resetForNewTrack();
@@ -1402,7 +1450,8 @@ class App {
       l.onStop = () => this.toast('Listen along stopped: the songs already recorded will still play', 4000);
       this.startPlaylist(l);
     });
-    const drop = $('#stage');
+    $('#rides').addEventListener('click', () => this.startPage.show());
+    const drop = document.body; // (the start page lies over the stage, and takes a dropped song too)
     drop.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
     drop.addEventListener('dragleave', () => document.body.classList.remove('dragging'));
     drop.addEventListener('drop', e => {
@@ -1492,6 +1541,8 @@ class App {
     if (params.has('tune')) this.tuner.toggle(true);
     window.addEventListener('keydown', e => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      // On the start page the keys belong to the cards (Escape goes back to the ride behind it).
+      if (this.startPage.open) { if (e.key === 'Escape') this.startPage.hide(); return; }
       if (e.key === 't' || e.key === 'T') this.tuner.toggle();
       if (e.key === 'p' || e.key === 'P') this.frames.toggle();
       if (this.tuner.isOpen) { if (e.key === ' ') { e.preventDefault(); (this.tuner.el.querySelector('.tn-play') as HTMLElement).click(); } return; }

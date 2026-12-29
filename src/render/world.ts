@@ -1210,6 +1210,12 @@ export class World {
   /** Shader builds still queued. */
   get warmPending() { return this.warmJobs.length + this.warmObjects.length + +this.warming[0] + +this.warming[1]; }
   private warming = [false, false];
+  /** This ride is on its way out: drop what is still to build, and wait (ten seconds at most) for what is being built. */
+  async stopWarmup() {
+    const t0 = performance.now();
+    do { this.warmJobs.length = this.warmObjects.length = 0; await new Promise(r => setTimeout(r, 15)); }
+    while ((this.warming[0] || this.warming[1] || this.openLeft > 0) && performance.now() - t0 < 10000);
+  }
   private building = 0;
   private lastStep = 0;
   /** Run the next warm-up job, if the last one has finished. Called once a frame. */

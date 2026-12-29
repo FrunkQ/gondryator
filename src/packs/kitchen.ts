@@ -6,7 +6,7 @@ export const KITCHEN: Pack = {
   id: 'kitchen',
   name: 'The Kitchen Kit',
   credits: "Inspired by the idea at the heart of Michel Gondry's video for The White Stripes' The Hardest Button to Button (2003): another drum for every beat. The table, the drums and the toaster are our own.",
-  inspiration: { title: 'The White Stripes - The Hardest Button to Button', url: 'https://imvdb.com/video/the-white-stripes/the-hardest-button-to-button' },
+  inspiration: { title: 'The White Stripes - The Hardest Button To Button (Official Music Video)', url: 'https://www.youtube.com/watch?v=K4dx42YzQCE' },
   viewpoint: 'wraparound',
   vehicle: 'void',
   rig: { type: 'static', speed: 0, eyeHeight: 0, maxYaw: 180, maxPitch: 80, startPitch: 0, fov: 60 },

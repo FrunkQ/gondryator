@@ -25,11 +25,12 @@
         <button id="refolder" class="ghost" hidden></button>
         <button id="listen" class="ghost" hidden title="Ride along to another tab: a streaming service, a radio station, a mix. Share the tab with its audio; the ride runs one song behind, so it knows each song's shape before it plays. Your own music files are still the best ride: they start at once, with no first-song wait and no gaps to guess at.">Listen along to a tab</button>
         <button id="demo" class="ghost">Play a generated demo</button>
+        <button id="rides" class="ghost" title="Back to the start page to pick another ride">All rides</button>
       </div>
       <input id="dir" type="file" webkitdirectory multiple hidden />
       <button id="door" title="Step into the Minterator: a world of light all round you, in honour of Jeff Minter">
         <span class="sign">Minterator</span>
-        <span class="frame"><span class="glow"></span><!-- The llama in the field, seen from inside the Minterator when the door swings open. --><svg class="llama" viewBox="0 0 40 52" aria-hidden="true"><g fill="#f6ecd8" stroke="#8a6a4a" stroke-width="1.2" stroke-linejoin="round"><path d="M9 30 q-3 10 0 18 h3 l2-8 h8 l2 8 h3 q3-8 0-18 q-2-5 -9-5 t-9 5z"/><path d="M24 27 l2-13 q1-5 6-4 l1 3 h3 q3 0 3 4 l-3 2 q-1 6 -7 6 l-1 2z"/><path d="M30 9 l-2-6 l3 3z M36 10 l3-5 l-1 6z"/></g><circle cx="34" cy="13" r="1" fill="#2a1a10"/><path d="M38 17 q-2 1 -4 0" fill="none" stroke="#2a1a10" stroke-width="1"/><path d="M19 28 q1 2 0 3" fill="none" stroke="#e0b8c8" stroke-width="2" stroke-linecap="round"/><circle cx="13" cy="33" r="1.4" fill="#ff8fd0"/><circle cx="22" cy="31" r="1.2" fill="#8fd0ff"/></svg><span class="leaf"><span class="knob"></span></span></span>
+        <span class="frame"><span class="glow"></span><!-- The llama in the field, seen from inside the Minterator when the door swings open. --><svg class="llama" viewBox="0 0 40 52" aria-hidden="true"><g id="llama-art"><g fill="#f6ecd8" stroke="#8a6a4a" stroke-width="1.2" stroke-linejoin="round"><path d="M9 30 q-3 10 0 18 h3 l2-8 h8 l2 8 h3 q3-8 0-18 q-2-5 -9-5 t-9 5z"/><path d="M24 27 l2-13 q1-5 6-4 l1 3 h3 q3 0 3 4 l-3 2 q-1 6 -7 6 l-1 2z"/><path d="M30 9 l-2-6 l3 3z M36 10 l3-5 l-1 6z"/></g><circle cx="34" cy="13" r="1" fill="#2a1a10"/><path d="M38 17 q-2 1 -4 0" fill="none" stroke="#2a1a10" stroke-width="1"/><path d="M19 28 q1 2 0 3" fill="none" stroke="#e0b8c8" stroke-width="2" stroke-linecap="round"/><circle cx="13" cy="33" r="1.4" fill="#ff8fd0"/><circle cx="22" cy="31" r="1.2" fill="#8fd0ff"/></g></svg><span class="leaf"><span class="knob"></span></span></span>
       </button>
       <input id="file" type="file" accept="audio/*,.mid,.midi,.flac,.m4a" multiple hidden />
     </div>
@@ -70,7 +71,6 @@
     </div>
 
     <div id="status" class="ui"></div>
-    <div id="toast" class="ui"></div>
 
     <div id="endcard" class="ui card hidden">
       <p class="lead">Terminus.</p>
@@ -107,6 +107,79 @@
     <button id="depart" hidden title="Deep listen is reading the whole song before the train leaves, so the ride is smooth. Leave now and it keeps reading just ahead of the music.">Depart early<small>with some frame rate drops</small></button>
     <button id="fsx" class="ui" title="Leave full screen (Esc)">✕</button>
   </div>
+  <!-- The start page: every ride, the Gondry ones first. Plain HTML, so it is up before any script; src/ui/start.ts
+       wakes it (and adds a card for any ride in PACKS that has none here). Pictures: src/start/, stills of the demo song. -->
+  <div id="toast" class="ui"></div>
+  <main id="start">
+    <header><h1 aria-label="Gondryator"><span>G</span><span>o</span><span>n</span><span>d</span><span>r</span><span>y</span><span>a</span><span>t</span><span>o</span><span>r</span></h1><p>Pick a ride, then give it a song. The world outside will do the rest.</p></header>
+    <h2>For Michel Gondry</h2>
+    <p class="note">He made videos where you can see every sound. These three are thank-you notes: his big idea, our own daft worlds.</p>
+    <section class="gondry">
+      <article class="ride" data-ride="star-guitar">
+        <button class="go"><span class="pic"><img src="/src/start/star-guitar.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🚂🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃🚃</u></i></span><b>Star Guitar</b><span class="what">A seat by the window of a train. A pole passes on every kick, a shed on every snare.</span></button>
+        <a href="https://www.youtube.com/watch?v=0S43IwBF0uM" target="_blank" rel="noopener"><small>The Chemical Brothers, Star Guitar</small><u>Watch the real video ↗</u></a>
+      </article>
+      <article class="ride" data-ride="around-the-world">
+        <button class="go"><span class="pic"><img src="/src/start/around-the-world.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃🕺💃</u></i></span><b>Around the World</b><span class="what">A round stage and five troupes, each dancing to one instrument.</span></button>
+        <a href="https://www.youtube.com/watch?v=K0HSD_i2DvA" target="_blank" rel="noopener"><small>Daft Punk, Around the World</small><u>Watch the real video ↗</u></a>
+      </article>
+      <article class="ride" data-ride="kitchen">
+        <button class="go"><span class="pic"><img src="/src/start/kitchen.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁🥁</u></i></span><b>The Kitchen Kit</b><span class="what">Breakfast, with drums. Every hit puts another one on the table.</span></button>
+        <a href="https://www.youtube.com/watch?v=K4dx42YzQCE" target="_blank" rel="noopener"><small>The White Stripes, The Hardest Button to Button</small><u>Watch the real video ↗</u></a>
+      </article>
+    </section>
+    <div class="split">
+      <div>
+        <h2>For Jeff Minter</h2>
+        <p class="note">Light that dances, since 1984.</p>
+        <section class="more solo">
+      <article class="ride" data-ride="minterator">
+        <button class="go"><span class="pic"><img src="/src/start/minterator.webp" alt="" width="640" height="360" /><svg class="peek" viewBox="0 0 40 52" aria-hidden="true"><use href="#llama-art" /></svg><span class="say"></span><i class="load"><u>🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙🦙</u></i></span><b>The Minterator</b><span class="what">No train, no window. Just you and a sky full of light.</span></button>
+        <a href="https://www.llamasoft.co.uk/" target="_blank" rel="noopener">Visit Jeff at Llamasoft ↗</a>
+      </article>
+        </section>
+      </div>
+      <div>
+        <h2>Inspired by them both</h2>
+        <p class="note">Then we got carried away.</p>
+        <section class="more rest">
+      <article class="ride" data-ride="starship">
+        <button class="go"><span class="pic"><img src="/src/start/starship.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🛸✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨✨</u></i></span><b>Starship</b><span class="what">An open cockpit, deep in space.</span></button>
+      </article>
+      <article class="ride" data-ride="halloween">
+        <button class="go"><span class="pic"><img src="/src/start/halloween.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃👻🎃</u></i></span><b>Ghost Train</b><span class="what">A fairground cart, and hell on one side.</span></button>
+      </article>
+      <article class="ride" data-ride="sleigh">
+        <button class="go"><span class="pic"><img src="/src/start/sleigh.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🦌🦌🦌🦌🦌🦌🦌🦌🦌🛷❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️❄️</u></i></span><b>The Sleigh</b><span class="what">Your song puts the village lights on.</span></button>
+      </article>
+      <article class="ride" data-ride="needle">
+        <button class="go"><span class="pic"><img src="/src/start/needle.webp" alt="" width="640" height="360" /><span class="say"></span><i class="load"><u>🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶🎵🎶</u></i></span><b>The Needle</b><span class="what">Ride the groove your song has cut.</span></button>
+      </article>
+        </section>
+      </div>
+    </div>
+    <section class="remix">
+      <h2>Now make one of yours</h2>
+      <p>What if <q id="whatif">the train drove through a cake, with candles on the snares</q>?</p>
+      <p class="how">It is all free and in the public domain. Take the idea to your favourite AI, or swap it for a dafter one of your own.</p>
+      <div class="row"><button id="whatcopy">Copy it as a prompt</button><button id="whatnext" class="ghost">Dafter, please</button>
+        <a href="https://github.com/FrunkQ/gondryator" target="_blank" rel="noopener">Get the code ↗</a>
+        <a href="https://discord.gg/xhHcDVfDwQ" target="_blank" rel="noopener">Show us what you made ↗</a></div>
+    </section>
+  </main>
+  <script>
+    // Before the first paint: is this the way in, or has the URL already chosen? ?demo plays at once, the
+    // Minterator's own addresses go straight in, and ?nostart skips the page. A card pressed before the
+    // main script has arrived is remembered, so only that ride is ever loaded.
+    if (!/[?&](demo|nostart|minterator)(=|&|$)/.test(location.search) && !/\/minterator\/?$/.test(location.pathname) && !/^minterator\./.test(location.hostname)) document.body.classList.add('starting');
+    document.getElementById('start').addEventListener('click', function (e) {
+      var go = e.target.closest('.go'); if (!go || document.body.classList.contains('awake')) return;
+      document.querySelectorAll('#start .ride').forEach(function (r) { r.classList.remove('now', 'picked'); });
+      var ride = go.parentElement; ride.classList.add('now', 'picked');
+      ride.querySelector('.say').textContent = 'Fetching the ride'; ride.querySelector('.load').style.width = '3%';
+      window.__ride = ride.dataset.ride;
+    });
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
