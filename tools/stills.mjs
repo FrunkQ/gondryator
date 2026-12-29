@@ -77,6 +77,8 @@ async function ride(mine, first) {
   if (file) await page.setInputFiles('#file', file);
   await page.waitForFunction(() => window.__gondry?.phase === 'run' && window.app.score?.final, null, { polling: 100 });
   if (first) console.log(`riding after ${secs()} on ${await page.evaluate(() => window.__gondry.backend + ' (' + window.__gondry.sections.map(x => x.label + '@' + x.t.toFixed(1)).join(' ') + ')')}`);
+  // --eval: a line of script to run in the page first (to switch something off and see what it did).
+  if (arg('eval', null)) await page.evaluate(arg('eval'));
   // The clock only moves while __go is above zero (frames of 1/30 s).
   await page.evaluate(() => {
     const p = window.app.player, tick = p.tick.bind(p);

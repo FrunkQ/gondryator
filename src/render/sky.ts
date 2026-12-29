@@ -230,7 +230,7 @@ export class Sky {
       const k = mix(soft(0), soft(1), this.fade);
       const mu = dot(d, AIR.sunDir).max(0);
       // Bright where the sun gets in, sky-coloured in the shade, and a shining rim near the sun.
-      const lit = AIR.sun.mul(k.g).mul(float(0.36).add(pow(mu, 6.0).mul(0.45).mul(smoothstep(-0.06, 0.04, AIR.sunDir.y))));
+      const lit = AIR.sun.mul(k.g).mul(float(0.48).add(pow(mu, 6.0).mul(0.45).mul(smoothstep(-0.06, 0.04, AIR.sunDir.y))));
       const shade = mix(AIR.horizon, AIR.zenith, 0.35).mul(k.b.mul(0.62).add(0.26));
       const cover = k.r.mul(AIR.clouds).mul(smoothstep(0.012, 0.07, d.y));
       const far = exp(d.y.max(0.01).pow(-1).mul(-0.035));        // distant clouds sink into the haze
@@ -265,7 +265,7 @@ export class Sky {
       // Where the clouds are, and how big: banks that merge, gaps, and scraps on their own between.
       const big = texture3D(noise, vec3(p.x.div(17000), 0.37, p.z.div(12000))).level(0).r;
       const mid = texture3D(noise, vec3(p.x.div(4300), 0.71, p.z.div(3900))).level(0).r;
-      const mass = smoothstep(float(0.56).sub(this.amount.mul(0.3)), float(0.98).sub(this.amount.mul(0.3)), big.mul(0.75).add(mid.mul(0.42))).toVar();
+      const mass = smoothstep(float(0.56).sub(this.amount.mul(0.3)), float(0.98).sub(this.amount.mul(0.3)), big.mul(0.93).add(mid.mul(0.25))).toVar();
       // The wind pulls every shape about, so none is a ball.
       const pull = texture3D(noise, p.div(1500)).level(0).rg.sub(0.4).mul(330);
       p.addAssign(vec3(pull.x, 0, pull.y));
@@ -317,6 +317,8 @@ export class Sky {
 
   /** Point the sun; clouds are repainted for it when it has moved far enough to show. */
   setSun(dir: THREE.Vector3) {
+    // (A sun that moves this far at once is a seek or a cut; a quick sunset is not.)
+    if (this.wanted.dot(dir) < 0.985) this.leapt = true;
     AIR.sunDir.value.copy(dir);
     this.wanted.copy(dir);
   }
@@ -328,22 +330,26 @@ export class Sky {
   step(renderer: THREE.WebGPURenderer, dt: number, render: (f: () => void) => void) {
     const target = this.front;
     const f = this.fade.value;
-    if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + dt / 9) : Math.max(target, f - dt / 9);
+    const turned = this.bakedDir.dot(this.wanted), changed = Math.abs(this.want - this.amount.value) > 0.05;
+    // (Nine seconds from one sky to the next, or one if the sun is getting away from it.)
+    const pace = dt / (turned > 0.97 ? 9 : 1);
+    if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + pace) : Math.max(target, f - pace);
     if (this.strip < 0) {
-      const turned = this.bakedDir.dot(this.wanted);
-      const changed = Math.abs(this.want - this.amount.value) > 0.05;
-      if (changed ? this.fade.value !== target && !this.hurry : turned > 0.9965 || (this.fade.value !== target && turned > 0.97)) return;
+      const jump = !this.painted || (this.leapt && turned < 0.94) || (changed && this.hurry);
+      if (!changed && turned > 0.9965) return;
+      // Never paint on a picture that still shows: let the fade end, or end it now if the sun has jumped.
+      if (this.fade.value !== target) { if (!jump) return; this.fade.value = target; }
       this.strip = 0;
-      this.jump = turned < 0.94 || (changed && this.hurry);
-      this.hurry = false;
+      this.jump = jump;
+      this.hurry = this.leapt = false;
       this.amount.value = this.want;
       this.bakeDrift.value = this.drift.value;
       this.bakeSun.value.copy(this.wanted);
       this.bakedDir.copy(this.wanted);
     }
-    // Four tiles a frame, or one on a machine with less to spare; after a seek (or at the very start) many,
+    // Two tiles a frame (three while the sun is moving fast), or one on a machine with less to spare; after a seek (or at the very start) many,
     // so the sky is never stale for long.
-    const rt = this.pans[1 - this.front], n = QUALITY.level >= 3 ? (this.jump ? 32 : 4) : this.jump ? 8 : 1;
+    const rt = this.pans[1 - this.front], n = QUALITY.level >= 3 ? (this.jump ? 32 : turned > 0.97 ? 2 : 3) : this.jump ? 8 : 1;
     render(() => {
       const auto = renderer.autoClear;
       renderer.autoClear = false;
@@ -367,6 +373,7 @@ export class Sky {
     }
   }
   private jump = true;
+  private leapt = false;
 
   dispose() { for (const p of this.pans) p.dispose(); }
 }

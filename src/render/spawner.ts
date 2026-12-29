@@ -700,18 +700,20 @@ export class Spawner {
         const items: Live[] = [];
         let r = hash32(c, ai, 99);
         const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822507) >>> 0), (r & 0xffff) / 0x10000);
-        const count = Math.floor(dens * QUALITY.density + rnd()); // (the detail governor thins it)
+        const R = a.run, count = R ? Math.round(cell / R.step) : Math.floor(dens * QUALITY.density + rnd()); // (the detail governor thins it)
         const models = a.models[theme] ?? Object.values(a.models)[0];
         for (let k = 0; k < count; k++) {
+          if (R && (hash32(Math.floor((c * count + k) / R.block), 77) & 0xffff) / 0x10000 >= dens * (0.4 + 0.6 * Math.min(1, QUALITY.density))) continue;
           const o = this.pools.acquire(models[Math.floor(rnd() * models.length)]);
           if (!o) break;
-          o.x = c * cell + rnd() * cell;
+          o.x = c * cell + (R ? (k + 0.5) * R.step : rnd() * cell);
           o.z = -(a.depthMin + rnd() * (a.depthMax - a.depthMin));
           const [s0, s1] = a.scale ?? [1, 1];
           const sc = s0 + rnd() * (s1 - s0);
-          if (this.crossing?.wet(o.x, -o.z, 5) || this.house?.holds(o.x, -o.z, 3)) { this.pools.release(o); continue; }
+          if (this.crossing?.wet(o.x, -o.z, R ? R.step / 2 + 2 : 5) || this.house?.holds(o.x, -o.z, 3)) { this.pools.release(o); continue; }
           if (this.crossing) o.y = standing(this.crossing.list, this.crossing.slope, o.x, -o.z);
-          o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = rnd() * 6.28; o.grow = 1;
+          o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = R ? 0 : rnd() * 6.28; o.grow = 1;
+          if (R) o.sy = 1;
           tmpC.setHSL(0.18 + rnd() * 0.08, 0.15, 0.85 + rnd() * 0.15);
           o.color.copy(tmpC);
           this.pools.write(o);

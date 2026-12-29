@@ -65,8 +65,9 @@ src/
               needle.ts       the Needle: riding a stylus down a groove made of the song (render/groove.ts)
               sleigh.ts       the Sleigh, for Christmas: over a snowy valley behind nine reindeer (render/sleigh.ts)
               kitchen.ts      the Kitchen Kit: a breakfast table where every hit puts down another drum (render/table.ts)
-              other-side.ts   the train's other window: Provence, Cosmos and four hand-made worlds, a pop-up book, a colouring
-                              book, a comic and a cardboard town (`?side=crayon` holds one, `?side=made` goes through all four)
+              other-side.ts   the train's other window: Provence, Cosmos, four hand-made worlds (a pop-up book, a colouring
+                              book, a comic and a cardboard town) and the Underside (`?side=crayon` holds one, `?side=made` goes through
+                              the hand-made ones and the Underside)
               types.ts        what a pack can say: layers, mapping rules, themes, light, fx, window
               views.ts        viewing profiles: out of a side window, or facing forward
               around-the-world.ts  the stage show: a costumed troupe per instrument (render/performer.ts, troupe.ts)
@@ -83,6 +84,9 @@ src/
               farworld.ts  the edge that turns one of that window's worlds into the next, and the pop-up book's sky and floor
               craft.ts     the drawn worlds: crayon, comic and corrugated card (sky, floor, cut-outs); their lettering is print.ts,
                            their models models-craft.ts. A new art style is one entry in each, and a theme in packs/other-side.ts
+              underside.ts, models-under.ts  the Underside: a village hanging from the land overhead, with only air below, that turns the right way
+                           up on a downbeat (`?side=underside`; pool.ts hangs any model whose name starts `under-`)
+              three-tuning.ts  what makes three.js build its shaders once, early and in parallel (used by the opening in world.ts)
               models.ts    every model, built from boxes, cylinders and lathes; `T(SURF.x, ...)` picks the surface
                            (helpers in model-kit.ts; the ghost train's in models-spooky.ts, models-fair.ts and models-house.ts, the starship's in models-ship.ts: a new ride can keep its own file)
               space.ts     the starship's sky: nebulae, stars, the vortex, and the black hole it falls towards in a breakdown
@@ -93,6 +97,14 @@ src/
                            part that keeps them, with a bridge on every second bar line (`?noriver` leaves it out); models in models-harbour.ts
               tunnel.ts, models-tunnel.ts  a hill the line goes into two bars before the song's biggest moment that is clear of the water, and out of on it:
                            drum hits and tune are lamps on its wall (`?notunnel` leaves it out)
+              sky.ts, horizon.ts, meadow.ts, wires.ts  the train's outdoors: air, sun and painted clouds; far hills; grass and flowers; wires that
+                           peak on every kick
+              carriage.ts  the inside of the carriage, its glass and the rain on it
+              loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time
+              noise.ts, grain.ts  soft noise and blue noise, made once: look noise up here, because working it out in a big shader is slow to run
+                           and can freeze the page while it builds
+              foliage.ts   leaves: crowns, hedges and cypresses, on real limbs; models-street.ts  the low rows and streets between the tall houses
+                           (an ambient layer with `run` lays its models end to end; they mark no note, so they stay lower than the ones that do)
               weather.ts   weather that listens, for a ride with `weather`: a quiet part of the song may bring rain, whose first drops land
                            on the glass with the hi-hats, and the sun comes out on the wet ground as the next part starts
               performer.ts, troupe.ts  the stage show: its stage and lights, and its jointed dancers and crowd
@@ -169,6 +181,7 @@ A ride is a story with a beginning, a middle and an end. When someone asks for a
 - [ ] `ridges`: what slides and glides become (mountain lines, ribbons of light).
 - [ ] `ambient` and `idle`: what fills the gaps, so the window is never empty.
 - [ ] `rare` on a layer: one or two surprises a song turns up now and then.
+- [ ] `weather`, `crossing`, `river`, `tunnel` (optional, on a ride with ground): rain in a quiet part, a lake where the drums drop out, a river with bridges, a tunnel into the biggest moment; each says what every layer's notes become there.
 - [ ] `sectionEvents`: something big on each new section (a ring gate, an overpass) and one in the breakdown (a passing train, a convoy).
 - [ ] `light`: the sun or moon over the length of the song.
 - [ ] `fx`: which looks the far side cycles through, and which belong to the intro or breakdown.

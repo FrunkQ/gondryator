@@ -193,7 +193,7 @@ export function makeCraftFloor(kind: string, R: Region): THREE.Material {
   });
   const c = page().toVar();
   m.colorNode = vec4(lit ? c : flat(c), 1);
-  if (lit) m.emissiveNode = c.mul(max(PAPER.lamp, smoothstep(60, 500, length(positionWorld.xz.sub(cameraPosition.xz))).mul(0.6)));
+  if (lit) m.emissiveNode = c.mul(max(PAPER.lamp.add(0.27), smoothstep(60, 500, length(positionWorld.xz.sub(cameraPosition.xz))).mul(0.6)));
   return m;
 }
 

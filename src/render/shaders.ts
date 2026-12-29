@@ -18,7 +18,7 @@ import { instancePosition, instanceTint, instanceSeed, instanceSize } from './in
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
-import { FAR, PAPER, farAngle } from './farworld';
+import { FAR, PAPER, UNDER, farAngle } from './farworld';
 
 /** Uniforms shared by every procedural material and the post effects; the FX director writes them. */
 export const U = {
@@ -49,6 +49,12 @@ export const SURF = {
   hill: 20,
   // Cut card (models-paper.ts): from 21 in the middle to 21.4 at the edge.
   card: 21,
+  // The solid inside of a crown or hedge, under its leaves (foliage.ts): dark and matt, wet or dry.
+  core: 23,
+  // A car's paint: each copy of the model gets its own colour.
+  car: 24,
+  // Worn setts, with puddles after rain or tide (a quay).
+  setts: 25,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -122,6 +128,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const TRIP = opts.trip ?? U.trip;
   // (Both sides drawn: leaves are single triangles.)
   const m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
+  m.userData.solidShadow = true; // (three-tuning.ts)
   // vertexColors stays off: colorNode multiplies the baked vertex colour itself so the trip layer
   // can replace it; the per-object tint goes on top.
   const id = attribute('mat', 'float');
@@ -258,11 +265,25 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
 
   const base = vertexColor().rgb;
   let real: any = base.mul(patternF);
+  const pickCar = fract(seed.mul(61.7).add(floor(id.sub(SURF.car).mul(10).add(0.5)).mul(0.37))), CARS = [[0.42, 0.43, 0.44], [0.62, 0.61, 0.57], [0.03, 0.035, 0.04], [0.07, 0.13, 0.24], [0.26, 0.035, 0.03], [0.17, 0.2, 0.2], [0.1, 0.17, 0.12], [0.5, 0.42, 0.28]];
+  let coat: any = vec3(0.3);
+  CARS.forEach((c, i) => { coat = mix(coat, vec3(c[0], c[1], c[2]), step(i / CARS.length, pickCar)); });
+  real = mix(real, coat, is(SURF.car));
+  // Setts: rows of small stones, no two the same tone, dark joints, and puddles that shine.
+  // (On its sides, courses of bigger blocks.)
+  const flat = step(0.5, abs(n.y)), across = mix(p.x.add(p.z).div(0.8), p.x.div(0.2), flat), down = mix(P.y.div(0.37), p.z.div(0.15), flat);
+  const row = floor(down), sx = across.add(row.mul(0.5)), sett = hash(floor(sx).add(row.mul(57)).add(4000));
+  const gap = smoothstep(0.36, 0.48, max(abs(fract(sx).sub(0.5)), abs(fract(down).sub(0.5)))), nearBy = smoothstep(34, 9, length(positionWorld.sub(cameraPosition)));
+  const pool = smoothstep(0.12, 0.3, mx_noise_float(positionWorld.xz.mul(vec2(0.22, 0.42)))).mul(is(SURF.setts)).mul(normalWorldGeometry.y.max(0));
+  const broad = mx_noise_float(positionWorld.xz.mul(0.13).add(40)).mul(0.22).add(1);
+  real = mix(real, base.mul(broad).mul(mix(float(1), sett.mul(0.42).add(0.8), nearBy)).mul(gap.mul(nearBy).mul(0.55).oneMinus()).mul(pool.mul(0.5).oneMinus()), is(SURF.setts));
+  // Where a wall meets the ground it is dark: damp, splashed, and out of the light.
+  real = real.mul(smoothstep(0.55, 0.0, P.y).mul(walls.add(is(SURF.wood)).min(1)).mul(0.45).oneMinus());
   // Rust streaks on walls, less on roofs (which the rain washes).
   real = mix(real, vec3(0.22, 0.1, 0.04), is(SURF.metal).mul(rust).mul(float(0.5).sub(abs(n.y).mul(0.35))));
   // Dirt and moss on walls and roofs, then the windows let into them.
   real = mix(real, real.mul(vec3(0.62, 0.6, 0.52)), damp.mul(walls).mul(0.75));
-  real = mix(real, real.mul(vec3(0.6, 0.57, 0.52)), drip.mul(0.7));
+  real = mix(real, real.mul(vec3(0.6, 0.57, 0.52)), drip.mul(0.95));
   real = mix(real, vec3(0.075, 0.095, 0.032), smoothstep(0.52, 0.72, mossN).mul(roofy.mul(0.75).add(walls.mul(damp).mul(0.5))));
   const own = float(0.84).add(rs(17).mul(0.26));                 // each building's own paint, a little
   real = real.mul(mix(vec3(1), vec3(own.add(rs(19).mul(0.05)), own, own.sub(rs(19).mul(0.07))), walls.add(roofy).min(1)));
@@ -287,7 +308,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const stripe = smoothstep(0.42, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))).mul(smoothstep(0.58, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))));
   const tripCol = mix(trippy, palette(bands.add(0.5)), stripe.mul(0.7));
   // --- card: flat colour with a white cut edge; with the ink gone, cream with a pencil outline and hatching
-  const isCard = step(20.6, id), rim = id.sub(21).div(0.4).clamp(0, 1);
+  const isCard = step(20.6, id).mul(step(id, 22)), rim = id.sub(21).div(0.4).clamp(0, 1);
   const wide = clamp(length(fwidth(p)).mul(3), 0, 0.35); // (a line far off is drawn wider, or it would vanish)
   const pen = smoothstep(float(0.42).sub(wide), float(0.55).sub(wide), rim.add(mx_noise_float(p.mul(2.3)).mul(0.16))).mul(smoothstep(0.98, 0.8, rim));
   const hatch = smoothstep(0.3, 0.1, abs(fract(p.x.add(p.y).mul(1.6)).sub(0.5))).mul(aaFade(p.xy, 0.62)).mul(smoothstep(0.35, 0.1, dot(base, vec3(0.3, 0.6, 0.1)))).mul(0.5);
@@ -302,8 +323,10 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
     .sub(max(is(SURF.glass), pane.mul(curtain.mul(0.5).oneMinus())).mul(0.86))
     .sub(isLeaf.mul(0.32))
+    .add(is(SURF.core))
+    .sub(pool.mul(0.72))
     .sub(is(SURF.tile).mul(0.25))
-    .sub(is(SURF.paint).mul(0.55))
+    .sub(is(SURF.paint).add(is(SURF.car)).mul(0.55))
     .add(is(SURF.foliage).mul(0.05))
     .add(TRIP.mul(0.3)).min(1);
   m.metalnessNode = is(SURF.metal).mul(float(0.55).sub(rust.mul(0.45))).add(is(SURF.glass).mul(0.9)).mul(float(1).sub(TRIP));
@@ -325,16 +348,18 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Trip looks make the scenery dance: a squash on the kick and a wobble that travels up.
   // (Once placed, the model is in world-aligned mesh space, ground at y = 0, so only shear and
   // squash about the ground: no scaling about the far-away mesh origin.)
-  m.positionNode = sway(TRIP, is(SURF.leaf));
+  m.positionNode = sway(TRIP, is(SURF.leaf).add(is(SURF.core)));
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
   // Every room has its own lamp: amber or cooler, bright or barely on, and it falls off towards the ceiling.
-  const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
+  const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.05).mul(mix(float(1), clamp(fy.div(hy.max(0.1)).mul(0.35).add(0.75), 0.4, 1.1), pane)); // (brightest near the ceiling)
   const tripGlow = tripCol.mul(TRIPPED).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
-  const selfGlow = base.mul(is(SURF.glow)).mul(float(0.7).add(U.night.mul(1.5)));
-  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp));
+  // (A lamp's glass is brightest where you look straight into it.)
+  const selfGlow = base.mul(is(SURF.glow)).mul(abs(dot(normalWorldGeometry, normalize(cameraPosition.sub(positionWorld)))).mul(0.6).add(0.4)).mul(float(0.7).add(U.night.mul(1.5)));
+  m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp))
+    .add(real.mul(UNDER).mul(step(cameraPosition.z, positionWorld.z)).mul(normalWorldGeometry.y.negate().mul(0.5).add(0.62).clamp(0, 1)));
   return m;
 }
 
@@ -344,7 +369,7 @@ export function makeLeafMaterial(opts: { trip?: any } = {}): THREE.MeshLambertNo
   const wp = positionWorld;
   const green = vertexColor().rgb.mul(mix(vec3(1), vec3(1.35, 1.02, 0.62), pow(instanceSeed, 3.0).mul(0.8))).mul(instanceTint);
   const trippy = varying(pow(palette(wp.y.mul(0.08).add(U.hue).add(sin(wp.x.mul(0.05).add(U.showTime.mul(0.3))).mul(0.4))), vec3(2.2)).mul(float(0.55).add(U.kick.mul(0.5))), 'vLeafTrip');
-  const m = leafLit(mix(green, trippy, TRIP), vec3(2.0, 1.84, 0.79));
+  const m = leafLit(mix(green, trippy, TRIP), vec3(1.6, 1.52, 0.74));
   m.positionNode = sway(TRIP, float(1));
   return m;
 }
@@ -362,6 +387,7 @@ const sway = (TRIP: any, leaf: any) => Fn(() => {
 /** The ground: the themed field texture with grass and soil detail, plus the trip paint. */
 export function makeGroundMaterial(map: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0 });
+  m.userData.solidShadow = true; // (three-tuning.ts)
   const wp = positionWorld;
   const n1 = mx_noise_float(vec3(wp.x.mul(0.08), 0, wp.z.mul(0.08))).mul(0.5).add(0.5);
   const n2 = mx_noise_float(vec3(wp.x.mul(1.3), 0, wp.z.mul(1.3)));
@@ -436,7 +462,7 @@ export function makeSpaceMaterial(): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
   m.colorNode = Fn(() => {
     const d = positionWorld.sub(cameraPosition).normalize(), a = farAngle();
-    Discard(a.lessThan(FAR.open.from).or(a.greaterThan(FAR.open.to)));
+    Discard(a.lessThan(FAR.space.from).or(a.greaterThan(FAR.space.to)));
     // Stars in three sizes, thicker along a band that runs up and across the sky.
     const band = exp(pow(dot(d, vec3(0.42, 0.8, -0.43)), 2.0).mul(-9)), dust = mx_noise_float(d.mul(4.3).add(11)).mul(0.5).add(0.5);
     const stars = (k: number, th: number, size: number) => {

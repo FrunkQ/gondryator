@@ -174,21 +174,33 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
     const clean = vec3(0).toVar();
     const acc = vec3(0).toVar();
     If(S.lessThan(0.999), () => {
-      const sum = src.sample(uv0).level(0).rgb.div(max(own, 0.0006)).toVar(), wsum = float(1).div(max(own, 0.0006)).toVar();
+      // First what is at this pixel's own distance, over its own short reach; then whatever nearer thing swept across
+      // it, over the widest reach there could be, laid on top by how much of the time it was in the way. (One set of
+      // steps for both would jump clean over a drainpipe, or hit it, by chance: that was speckle.)
+      const sum = src.sample(uv0).level(0).rgb.mul(0.25).toVar(), wsum = float(0.25).toVar();
+      const front = vec3(0).toVar(), cover = float(0).toVar();
       const most = clamp(W.blurK.div(4.2), 0, 0.05).mul(0.5).toVar();
       If(z0.greaterThan(2.6).and(W.blurK.greaterThan(0.001)), () => {
-        const N = 14;
+        If(own.greaterThan(0.0004), () => {
+          const N = 6;
+          for (let k = 0; k < N; k++) {
+            const at = uv0.add(W.blurDir.mul(jitter.add(k).div(N).mul(2).sub(1).mul(own)));
+            const w = step(max(z0.mul(0.9).sub(0.4), 2.6), depthAt(at));
+            sum.addAssign(src.sample(at).level(0).rgb.mul(w)); wsum.addAssign(w);
+          }
+        });
+        // (Closer together near the middle, so a far roof's small smear is not stepped over.)
+        const N = 10;
         for (let k = 0; k < N; k++) {
-          const o = jitter.add(k).div(N).mul(2).sub(1).mul(most);
+          const x = jitter.add(k).div(N).mul(2).sub(1), o = x.mul(abs(x)).mul(most);
           const at = uv0.add(W.blurDir.mul(o));
           const z = depthAt(at);
-          const theirs = reachOf(z);
-          const reach = mix(min(theirs, own), theirs, step(z, z0.add(0.4)));
-          const w = smoothstep(reach.add(0.0009), reach.sub(0.0009), abs(o)).mul(step(2.6, z)).div(max(reach, 0.0006));
-          sum.addAssign(src.sample(at).level(0).rgb.mul(w)); wsum.addAssign(w);
+          const reach = max(reachOf(z), 0.0004);
+          const w = smoothstep(reach.mul(1.25), reach.mul(0.75), abs(o)).mul(step(2.6, z)).mul(step(z, z0.mul(0.9).sub(0.4))).mul(abs(x).mul(2).mul(most).div(reach.mul(N)));
+          front.addAssign(src.sample(at).level(0).rgb.mul(w)); cover.addAssign(w);
         }
       });
-      clean.assign(sum.div(wsum));
+      clean.assign(mix(sum.div(wsum), front.div(max(cover, 0.0001)), cover.min(1)));
       If(zc.greaterThan(0.0005), () => {
         for (let k = 1; k < 6; k++) clean.addAssign(src.sample(uv0.sub(uv0.sub(0.5).mul(zc.mul(jitter.add(k - 0.5).div(5))))).level(0).rgb);
         clean.divAssign(6);
@@ -226,7 +238,23 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
   const warpedTex = convertToTexture(warped);
   const lit = src.sample(screenUV).rgb;
   const glow = bloom(vec4(emissiveTex.rgb.add(clean(lit).mul(smoothstep(0.35, 1.0, max(max(lit.r, lit.g), lit.b))).mul(W.glowAll)), 1), 1.0, 0.5, 0.0);
-  const bloomed = warpedTex.add(glow.mul(mix(float(LOOKS.clean.bloom), W.bloom, farSide()).mul(float(0.6).add(U.kick.mul(1.4)))));
+  // The grain of the motion blur, smoothed along the way things move: each pixel with its neighbours at the same distance.
+  const settled = Fn(() => {
+    const here = warpedTex.sample(screenUV).level(0).toVar();
+    If(W.blurK.greaterThan(0.001).and(farSide().lessThan(0.5)), () => {
+      const webgpu = (renderer.backend as any).isWebGPUBackend, depthTex = scenePass.getTextureNode('depth');
+      const zAt = (at: any) => perspectiveDepthToViewZ(webgpu ? depthTex.sample(at).level(0).r : depthTex.sample(at).r, float(camera.near), float(camera.far)).negate();
+      const z = zAt(screenUV).toVar(), far = clamp(W.blurK.div(4.2), 0, 0.05).mul(0.5), sum = here.toVar(), n = float(1).toVar();
+      for (const k of [-2, -1, 1, 2]) {
+        const at = screenUV.add(W.blurDir.mul(min(far, float(1.5).div(screenCoordinate.x.div(screenUV.x.max(1e-5))))).mul(k)), zz = zAt(at);
+        const w = smoothstep(0.12, 0.04, abs(zz.sub(z)).div(z)).mul(step(2.6, z)).mul(smoothstep(0.0008, 0.0025, W.blurK.div(z).mul(0.5)));
+        sum.addAssign(warpedTex.sample(at).level(0).mul(w)); n.addAssign(w);
+      }
+      here.assign(sum.div(n));
+    });
+    return here;
+  })();
+  const bloomed = settled.add(glow.mul(mix(float(LOOKS.clean.bloom), W.bloom, farSide()).mul(float(0.6).add(U.kick.mul(1.4)))));
   // The trails (render/loom.ts). They clean what they keep: three's AfterImageNode held on to any NaN
   // for good, which showed as a blob stuck in the middle of the screen on WebGPU.
   const trails = loom(vec4(clean(bloomed.rgb), 1), camera, farSide());

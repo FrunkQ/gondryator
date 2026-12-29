@@ -5,6 +5,7 @@
 import type { Instances } from './instancing';
 import { QUALITY, setQualityLevel } from './quality';
 import * as THREE from 'three/webgpu';
+import { tuneRenderer } from './three-tuning';
 import { BranchLines } from './branches';
 import type { Score } from '../score/types';
 import type { Pack } from '../packs/types';
@@ -108,7 +109,7 @@ export class World {
 
   async init(canvas: HTMLCanvasElement, forceWebGL: boolean, renderer?: THREE.WebGPURenderer) {
     this.renderer = renderer ?? new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL, powerPreference: 'high-performance' } as any);
-    if (!renderer) await this.renderer.init();
+    if (!renderer) { await this.renderer.init(); tuneRenderer(this.renderer); }
     this.backend = (this.renderer.backend as any).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
     this.renderer.setPixelRatio(this.pixelRatio = Math.min(window.devicePixelRatio, this.mode === 'stage' ? 1 : 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -282,10 +283,11 @@ export class World {
     }
     if (this.cart) dir.copy(MOON);
     if (this.ship) dir.copy(STAR);
-    this.sun.position.copy(dir).multiplyScalar(100);
     this.sunDir.copy(dir);
     // (Once the sun is down, what light there is comes from higher up.)
     if (day.elev < 3 && !this.cart && !this.ship) { this.sunDir.y = Math.sin(THREE.MathUtils.degToRad(3 + (3 - day.elev) * 2.5)); this.sunDir.normalize(); }
+    // (From where the train is, not from where the line starts: this runs after the camera has moved.)
+    this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 200);
     AIR.sunDir.value.copy(dir);
     AIR.stars.value = day.stars;
     this.night = THREE.MathUtils.clamp((12 - day.elev) / 12, 0, 1);
@@ -302,7 +304,7 @@ export class World {
       AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
       AIR.haze.value = this.fog.density;
       // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
-      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars + 0.3 * (w?.cloud ?? 0);
+      this.renderer.toneMappingExposure = 1.14 + 0.34 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars + 0.3 * (w?.cloud ?? 0);
       AIR.cover.value = 0.45 + 0.5 * (w?.cloud ?? 0); AIR.shade.value = 0.3 + 0.5 * (w?.cloud ?? 0);
       this.phys.drift.value = u * 26000;
       AIR.wind.value.set(u * 1400, u * 500); // cloud shadows cross the fields as the song goes by
@@ -316,7 +318,7 @@ export class World {
           this.toScreen(() => { this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any); });
           if (this.scene.environment !== this.envRT!.texture) this.scene.environment = this.envRT!.texture;
           perf.mark('sky reflections re-baked');
-          this.scene.environmentIntensity = 0.78; // (clear light and shade: the sun does the work)
+          this.scene.environmentIntensity = 0.68; // (clear light and shade: the sun does the work)
         } catch { /* reflections stay as they were */ }
       }
     }
@@ -512,7 +514,7 @@ export class World {
     const here = THREE.MathUtils.smoothstep(Math.cos(this.facing), -0.35, 0.3), dark = this.tunnel.dark * here, glare = this.tunnel.glare * here;
     CAVE.value = dark;
     this.sun.intensity = this.baseSun * (1 - dark);
-    this.scene.environmentIntensity = 0.78 * (1 - 0.94 * dark) * (1 + 0.5 * glare);
+    this.scene.environmentIntensity = 0.68 * (1 - 0.94 * dark) * (1 + 0.5 * glare);
     LAMPS.value.copy(this.lampsNow).lerp(CARRIAGE_LIT, dark);
     this.renderer.toneMappingExposure = this.exposure * (1 + 0.3 * dark + 0.9 * glare);
   }
@@ -1019,7 +1021,7 @@ export class World {
       const v = rig.speedAt(s);
       const focal = 1 / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * this.camera.aspect);
       SU.speed.value = v;
-      FX_UNIFORMS.blurK.value = v * (1 / 100) * focal * Math.cos(yaw) * (this.blurScale ?? 1);
+      FX_UNIFORMS.blurK.value = v * (1 / 140) * focal * Math.cos(yaw) * (this.blurScale ?? 1);
       FX_UNIFORMS.blurDir.value.set(1, 0);
     } else FX_UNIFORMS.blurK.value = 0;
     const trainX = tmpPos.x;
@@ -1093,17 +1095,32 @@ export class World {
    */
   warmup(extra: THREE.Object3D[] = []) {
     const jobs: (() => Promise<void>)[] = [];
+    // three draws a see-through, two-sided surface twice, with two shaders that compileAsync never builds:
+    // once is enough for ours, and half the work.
+    const single = (o: THREE.Object3D) => { for (const mat of [(o as THREE.Mesh).material ?? []].flat()) if (mat.transparent && mat.side === THREE.DoubleSide) mat.forceSinglePass = true; };
+    for (const o of [this.scene, ...extra]) o.traverse(single);
     // A shader is built for the targets it draws into, so build for the effects pipeline's scene pass
     // (built for the plain canvas, every one was built again, mid-ride, the first time it was seen).
     // three reads the renderer's current target throughout the build: render() steps round it.
-    const compile = async (what: THREE.Object3D | THREE.Object3D[]) => {
+    const compile = async (what: THREE.Object3D | THREE.Object3D[], alone = false) => {
       // (Several go in one call, listed under a stand-in parent without being moved from their own.)
       let o = what as THREE.Object3D;
+      // Out of view counts as nothing to build, so nothing is culled while it builds.
+      const culled: THREE.Object3D[] = [];
+      for (const q of [what].flat()) q.traverse(m => {
+        if (m.frustumCulled) { m.frustumCulled = false; culled.push(m); }
+      });
       if (Array.isArray(what)) { o = new THREE.Group(); o.matrixWorldAutoUpdate = false; o.children = what; }
       const r = this.renderer, sp = (this.pipeline as any)?.scenePass;
       // (Two builds may overlap: they share the target, and the last one out puts it back.)
       if (sp) { this.building++; r.setRenderTarget(sp.renderTarget); r.setMRT(sp.getMRT()); }
-      try { await r.compileAsync(o, this.camera, this.scene); } catch { /* built when first drawn instead */ }
+      // (What to build is listed before the first wait, so the culling can go straight back.)
+      const kids = o.children;
+      if (alone) o.children = [];
+      const built = r.compileAsync(o, this.camera, this.scene);
+      o.children = kids;
+      for (const m of culled) m.frustumCulled = true;
+      try { await built; } catch { /* built when first drawn instead */ }
       if (sp && --this.building === 0) { r.setRenderTarget(null); r.setMRT(null); }
     };
     this.scene.traverse(o => {
@@ -1130,8 +1147,20 @@ export class World {
         o.userData.warm = true;
         batch.push({ o, end: begin() });
       }
-      if (batch.length) await compile(batch.map(b => b.o));
+      // (What to build is listed at once, before the first wait. Shown for any longer, a passing frame would draw
+      // these and have to build them on the spot, holding everything up.)
+      // (Each in a call of its own: within one call three builds them one after another.)
+      const built = batch.map(b => compile(b.o));
       for (const b of batch) b.end();
+      await Promise.all(built);
+    };
+    // What the first picture needs, all at once: drawn before it is ready, some forty shaders would be built one
+    // behind another with the whole page stopped (20 s and more on a first visit).
+    const done = new Set<THREE.Object3D>();
+    if (!this.opening) this.openWith = () => {
+      const seen: THREE.Object3D[] = [];
+      this.scene.traverseVisible(o => { if ((o as THREE.Mesh).isMesh && (o as THREE.InstancedMesh).count !== 0 && o.userData.instances?.count !== 0 && !done.has(o)) { seen.push(o); done.add(o); } });
+      return seen.map(o => compile(o, true));
     };
     const tile = this.tiles[0]?.mesh;
     if (tile) for (const mat of this.groundMats.values()) jobs.push(async () => {
@@ -1139,8 +1168,9 @@ export class World {
       mat.userData.warm = true;
       const was = tile.material;
       tile.material = mat;
-      await compile(tile);
+      const built = compile(tile);
       tile.material = was;
+      await built;
     });
     if (this.carriage) extra = [...extra, this.carriage.rain];
     if (this.crossing) extra = [...extra, this.crossing.water, ...(this.tunnel ? [this.tunnel.lining] : [])];
@@ -1153,11 +1183,24 @@ export class World {
       const was = o.visible, sc = o.scale.clone();
       o.scale.setScalar(1e-6);
       o.visible = true;
-      await compile(o);
+      const built = compile(o);
       o.visible = was;
       o.scale.copy(sc);
+      await built;
     });
     this.warmJobs.push(...jobs);
+    // And everything else there is, seen or not yet: whatever is left out here is built the moment it first shows.
+    const special = new Set(extra);
+    this.scene.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as any).isInstancedMesh || o.userData.instances || o.userData.warm || special.has(o)) return;
+      this.warmObjects.push({ o, begin: () => {
+        if (o.visible) return () => {};
+        const sc = o.scale.clone();
+        o.scale.setScalar(1e-6); o.visible = true;
+        return () => { o.visible = false; o.scale.copy(sc); };
+      } });
+    });
   }
   private warmJobs: (() => Promise<void>)[] = [];
   private warmObjects: { o: THREE.Object3D; begin: () => () => void }[] = [];
@@ -1211,11 +1254,42 @@ export class World {
 
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */
   render() {
+    if (!this.open()) return;
     this.stepWarmup();
     const now = performance.now();
     this.phys?.step(this.renderer, Math.min(0.1, (now - this.lastStep) / 1000), f => this.toScreen(f));
     this.lastStep = now;
     this.toScreen(() => this.draw());
+  }
+  /** Shaders the first picture still waits for (the board in index.html says so), and whether it has been drawn. */
+  openLeft = 0;
+  opened = false;
+  private opening = 0;
+  private openWith: (() => Promise<void>[]) | null = null;
+  /** Holds the first picture until its shaders are built, side by side, for up to 25 s. Asked once a frame. */
+  private open() {
+    if (this.opened) return true;
+    if (!this.openWith || !(this.renderer.backend as any).isWebGPUBackend) return this.opened = true;
+    // (three builds the text of a shader in slices, to keep a moving picture smooth. Slices of many at once get
+    // in each other's way and come out in another order, and the shader is then built again when it is drawn.)
+    const nodes = (this.renderer as any)._nodes;
+    if (!this.opening) {
+      this.opening = performance.now();
+      // An empty picture first: it settles the targets that the shaders are built for, and builds the effects.
+      const all = this.scene.children;
+      this.scene.children = [];
+      try { this.draw(); } finally { this.scene.children = all; }
+      nodes.getForRenderAsync = async (o: unknown) => nodes.getForRender(o);
+    }
+    // Whatever has come into view since the last frame joins in.
+    for (const job of this.openWith()) { this.openLeft++; void job.finally(() => { this.openLeft--; }); }
+    if (this.openLeft && performance.now() - this.opening < 25000) return false;
+    delete nodes.getForRenderAsync; // (back to the class's own)
+    perf.mark(`first picture ready ${Math.round(performance.now() - this.opening)} ms`);
+    return this.opened = true;
+  }
+  private makePipeline() {
+    try { this.pipeline = makePipeline(this.renderer, this.scene, this.camera, { ao: FLAGS.ao ?? false }); } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; }
   }
   /** A warm-up build in progress has the renderer pointed at its own targets: step round it to draw. */
   private toScreen(f: () => void) {
@@ -1225,9 +1299,7 @@ export class World {
     try { f(); } finally { r.setRenderTarget(rt); r.setMRT(mrt as any); }
   }
   private draw() {
-    if (!this.pipeline && !this.pipelineFailed && this.fxEnabled) {
-      try { this.pipeline = makePipeline(this.renderer, this.scene, this.camera, { ao: FLAGS.ao ?? false }); } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; }
-    }
+    if (!this.pipeline && !this.pipelineFailed && this.fxEnabled) this.makePipeline();
     if (this.renderer.xr?.isPresenting) { this.renderer.render(this.scene, this.camera); return; } // no post in a headset
     if (this.pipeline && this.fxEnabled) {
       try { this.pipeline.render(); return; } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; this.pipeline = null; }

@@ -11,7 +11,7 @@
 import { fewer } from './quality';
 import * as THREE from 'three/webgpu';
 import type { Score, ScoreEvent } from '../score/types';
-import { instanceColor, vec3 } from 'three/tsl';
+import { instanceColor, mix, positionGeometry, smoothstep, vec3 } from 'three/tsl';
 import { perf } from '../ui/frames';
 import { fireworkCues } from './cues';
 
@@ -82,7 +82,11 @@ export class SkyLife {
     const sg = stage ? new THREE.PlaneGeometry(0.12, 0.08) : new THREE.OctahedronGeometry(1.3, 0);
     const smat = stage
       ? new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.4, metalness: 0.6 })
-      : (() => { const m = new THREE.MeshStandardNodeMaterial({ fog: false }); m.colorNode = vec3(0); (m as any).emissiveNode = (instanceColor as any).mul(1.9); return m; })();
+      : (() => { const m = new THREE.MeshStandardNodeMaterial({ fog: false, transparent: true, depthWrite: false });
+        // White hot at the head, its own colour behind it, thinning to nothing along the tail.
+        const along = positionGeometry.y.div(2.6).add(0.5), hot = smoothstep(0.6, 0.95, along);
+        m.colorNode = vec3(0); m.opacityNode = smoothstep(0.02, 0.75, along);
+        (m as any).emissiveNode = mix((instanceColor as any).mul(1.7), vec3(3.2, 3.0, 2.7), hot.mul(0.75)); return m; })();
     this.sparks = new THREE.InstancedMesh(sg, smat, SPARKS);
     this.sparks.frustumCulled = false;
     this.sparks.count = SPARKS;
@@ -179,7 +183,7 @@ export class SkyLife {
     for (let r = this.rockets.length - 1; r >= 0; r--) {
       const k = this.rockets[r];
       if (s >= k.t) {
-        this.burst(k.to, k.kind === 1 ? 90 : 120, k.kind === 1 ? 26 : 22, k.col, k.kind);
+        this.burst(k.to, k.kind === 1 ? 130 : 210, k.kind === 1 ? 26 : 22, k.col, k.kind);
         this.rockets.splice(r, 1);
         continue;
       }
@@ -203,7 +207,7 @@ export class SkyLife {
     for (let k = 0; k < shells; k++) {
       const col = this.colors[(Math.random() * 5) | 0];
       if (this.stage) this.burst(v.set((Math.random() - 0.5) * 12, 15, (Math.random() - 0.5) * 12), 260, 5, col);
-      else this.burst(v.set(viewer.x + 40 + (Math.random() - 0.3) * 120, 60 + Math.random() * 40, viewer.z - 180 - Math.random() * 80), 120, 22, col);
+      else this.burst(v.set(viewer.x + 40 + (Math.random() - 0.3) * 120, 60 + Math.random() * 40, viewer.z - 180 - Math.random() * 80), 210, 22, col);
     }
   }
 
@@ -238,6 +242,7 @@ export class SkyLife {
 
   private updateSparks(dt: number) {
     const g = this.stage ? -2.5 : -6, drag = this.stage ? 0.97 : 0.985;
+    const slow = Math.pow(drag, dt * 60); // (the same at any frame rate)
     let any = false;
     for (let i = 0; i < SPARKS; i++) {
       if (this.life[i] <= 0) continue;
@@ -245,17 +250,17 @@ export class SkyLife {
       const o = i * 3;
       this.life[i] -= dt;
       this.sv[o + 1] += g * dt;
-      for (let k = 0; k < 3; k++) { this.sv[o + k] *= drag; this.sp[o + k] += this.sv[o + k] * dt; }
+      for (let k = 0; k < 3; k++) { this.sv[o + k] *= slow; this.sp[o + k] += this.sv[o + k] * dt; }
       if (this.stage && this.sp[o + 1] < 0.55) { this.sp[o + 1] = 0.55; this.sv[o] = this.sv[o + 1] = this.sv[o + 2] = 0; }
       // A star is a small hot head with its light drawn out behind it: a streak while it flies fast,
       // a point as it slows and falls. It leaves the shell tiny, so the first instant is a spray, not a disc.
       const age = this.full[i] - this.life[i], fast = Math.hypot(this.sv[o], this.sv[o + 1], this.sv[o + 2]);
-      const size = this.life[i] <= 0 ? 0 : this.stage ? 1 : Math.min(1, this.life[i] / 1.2) * Math.min(1, 0.25 + age * 1.6) * 0.42;
+      const size = this.life[i] <= 0 ? 0 : this.stage ? 1 : Math.min(1, this.life[i] / 1.2) * Math.min(1, 0.25 + age * 1.6) * 0.2;
       v.set(this.sp[o], this.sp[o + 1], this.sp[o + 2]);
       if (this.stage) { q.setFromEuler(eul.set(this.life[i] * 7 + i, this.life[i] * 5, i)); sc.setScalar(size); }
       else {
         if (fast > 0.01) q.setFromUnitVectors(UP, dirV.set(this.sv[o] / fast, this.sv[o + 1] / fast, this.sv[o + 2] / fast));
-        const len = Math.min(fast * 0.16, 1 + age * fast); // (never longer than it has flown)
+        const len = Math.min(fast * 0.3, 1 + age * fast); // (never longer than it has flown)
         sc.set(size, size + len * Math.min(1, this.life[i]) * 0.5, size);
         v.addScaledVector(dirV, -len * 0.4);
       }

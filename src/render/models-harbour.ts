@@ -81,7 +81,11 @@ export const HARBOUR_MODELS: Record<string, () => THREE.BufferGeometry> = {
     return merge([
       T1(SURF.stone, box(12, 1.6, 0.5, 0, 0.35, -0.24, FACE)), T1(SURF.concrete, box(12, 0.36, 0.52, 0, 0.32, -0.2, WEED)), T1(SURF.concrete, box(12, 0.3, 0.51, 0, 0.65, -0.21, TIDE)),
       ...Array.from({ length: 8 }, (_, i) => T1(SURF.concrete, box(1.46, 0.35, 0.62, -5.25 + i * 1.5, 1.33 + Math.sin(i * 5) * 0.012, -0.24 + Math.cos(i * 7) * 0.015, i % 3 ? GRANITE : 0xaea697))),
-      T1(SURF.stone, box(12, 1.49, 13.6, 0, QUAY_TOP / 2 - 0.01, -7.3, SETTS)), T1(SURF.stone, colorize(ramp, 0x7d7768, 1)),
+      T1(SURF.setts, box(12, 1.49, 13.6, 0, QUAY_TOP / 2 - 0.01, -7.3, SETTS)), T1(SURF.grass, colorize(ramp, 0x66723c, 1)),
+      // A granite edge along the back, and what lies about on a quay: a coil of rope, a drain, a pair of rails. (All of it low: only the notes stand up.)
+      T1(SURF.concrete, box(12, 0.14, 0.32, 0, QUAY_TOP + 0.03, -13.95, GRANITE)),
+      ...[0.3, 0.42, 0.54].map((r, i) => T1(SURF.straw, colorize(new THREE.TorusGeometry(r, 0.055, 5, 16).rotateX(Math.PI / 2).translate(-3.9, QUAY_TOP + 0.05 + (2 - i) * 0.05, -2.2), 0xa8916a, 1))),
+      T1(SURF.metal, box(0.7, 0.03, 0.45, 1.2, QUAY_TOP + 0.005, -4.6, IRON)), T1(SURF.metal, box(12, 0.03, 0.1, 0, QUAY_TOP + 0.005, -6.4, IRON)), T1(SURF.metal, box(12, 0.03, 0.1, 0, QUAY_TOP + 0.005, -7.9, IRON)),
       ...T(SURF.wood, ...[-4.6, -1.6, 1.4, 4.4].map(x => box(0.26, 1.5, 0.2, x, 0.6, 0.1, 0x3b2f24))),
       ...T(SURF.metal, box(0.05, 1.5, 0.05, 2.7, 0.7, 0.09, PILE), box(0.05, 1.5, 0.05, 3.1, 0.7, 0.09, PILE), ...[0.2, 0.5, 0.8, 1.1, 1.4].map(y => box(0.4, 0.04, 0.05, 2.9, y, 0.09, PILE)),
         cyl(0.17, 0.24, 0.5, -3, QUAY_TOP + 0.25, -0.75, IRON, 10), cyl(0.3, 0.24, 0.14, -3, QUAY_TOP + 0.55, -0.75, IRON, 10), cyl(0.17, 0.24, 0.5, 4, QUAY_TOP + 0.25, -0.75, IRON, 10), cyl(0.3, 0.24, 0.14, 4, QUAY_TOP + 0.55, -0.75, IRON, 10)),

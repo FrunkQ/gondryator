@@ -60,8 +60,8 @@ export const TUNNEL_MODELS: Record<string, () => THREE.BufferGeometry> = {
     ]);
   },
   // The kick: a bulkhead lamp in a cage. The snare: a cool tube. The hats: a reflector on a post. The tune: a signal lens.
-  'tunnel-lamp': () => merge([T1(SURF.metal, box(0.34, 0.08, 0.3, 0, 0.3, -0.05, IRON)), T1(SURF.glow, sphere(0.24, 0, 0.06, 0, 0xffc684, 1, 1.05, 0.9, 12)), ...T(SURF.metal, box(0.022, 0.46, 0.46, 0, 0.05, 0, IRON), box(0.5, 0.022, 0.46, 0, 0.05, 0, IRON))]),
-  'tunnel-tube': () => merge([T1(SURF.metal, box(1.6, 0.05, 0.08, 0, 0.11, -0.05, 0x8f9494)), T1(SURF.glow, box(1.5, 0.17, 0.12, 0, 0, 0, 0xdff2ff))]),
+  'tunnel-lamp': () => merge([T1(SURF.metal, box(0.34, 0.08, 0.3, 0, 0.3, -0.05, IRON)), T1(SURF.glow, sphere(0.24, 0, 0.06, 0, 0xff9c44, 1, 1.05, 0.9, 12)), ...T(SURF.metal, box(0.022, 0.46, 0.46, 0, 0.05, 0, IRON), box(0.5, 0.022, 0.46, 0, 0.05, 0, IRON))]),
+  'tunnel-tube': () => merge([T1(SURF.metal, box(1.6, 0.05, 0.08, 0, 0.11, -0.05, 0x8f9494)), T1(SURF.glow, box(1.5, 0.17, 0.12, 0, 0, 0, 0x9fb4c0))]),
   'tunnel-tag': () => merge([T1(SURF.metal, box(0.06, 0.5, 0.05, 0, -0.25, 0, IRON)), T1(SURF.glow, box(0.16, 0.16, 0.04, 0, 0.1, 0.03, 0x9fd8ff))]),
   'tunnel-signal': () => merge([T1(SURF.metal, box(0.36, 0.4, 0.1, 0, 0, -0.1, 0x1a1c1d)), T1(SURF.glow, cyl(0.15, 0.15, 0.06, 0, 0, 0, 0xffffff, 14).rotateX(Math.PI / 2))]),
 };

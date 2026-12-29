@@ -23,10 +23,14 @@ export const farAngle = () => { const q = positionWorld.sub(cameraPosition); ret
 export const FAR = {
   /** Where there is no ground at all: out among the planets. */
   open: new Region(),
+  /** Where that is among the stars. */
+  space: new Region(),
   book: new Region(),
   /** 0..1: this side has a sky of its own that the trip look's sunburst must leave alone. */
   own: uniform(0),
 };
+/** The light from below on a village that hangs overhead (underside.ts). */
+export const UNDER = uniform(0);
 /** The pop-up book: `ink` 0 pencil .. 1 full colour; `sun` 0 down .. 1 up; `lamp` the light the page has of its own at night. */
 export const PAPER = { ink: uniform(1), sun: uniform(0.2), lamp: uniform(0) };
 
@@ -103,6 +107,6 @@ export function makePaperFloor(): THREE.MeshLambertNodeMaterial {
   const c = page().toVar();
   m.colorNode = vec4(c, 1);
   // (Far off, the page is as bright as the sheet behind it, whatever the hour.)
-  m.emissiveNode = c.mul(max(PAPER.lamp, smoothstep(60, 500, length(positionWorld.xz.sub(cameraPosition.xz))).mul(0.55)));
+  m.emissiveNode = c.mul(max(PAPER.lamp.add(0.27), smoothstep(60, 500, length(positionWorld.xz.sub(cameraPosition.xz))).mul(0.55)));
   return m;
 }

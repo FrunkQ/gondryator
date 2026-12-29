@@ -76,6 +76,8 @@ export interface AmbientLayer {
   density: Record<ThemeName, number>;
   models: Record<ThemeName, string[]>;
   scale?: [number, number];
+  /** Laid end to end along the line at `depthMin`, facing it, instead of scattered: a street. Pieces are `step` m long (a divisor of 100), in blocks of `block`; `density` is then the share of blocks built. */
+  run?: { step: number; block: number };
 }
 
 export interface TroupeSpec {

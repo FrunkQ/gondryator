@@ -14,12 +14,22 @@ Needs Node 22.12 or newer (Vite 8; `.nvmrc` says 22, Node 24 works too) and a br
 npm install
 npm run dev            # http://localhost:5173  (add ?demo, ?debug, ?wander, ?webgl, ?minterator)
 npm run smoke          # fresh-clone check: prerequisites, build, demo played headless, fails on any error
+npm run smoke -- --all # the same for every ride (slow; `--timeout 900` on a busy PC)
 npm run build          # dist/ (TypeScript check included)
 npm run build:single   # dist-single/index.html, one self-contained file
 npm run make-tracks    # synthetic test tracks with ground truth -> test-tracks/
 node tools/eval-analysis.mjs test-tracks/test-124   # analysis accuracy + speed
 npm run build && node tools/e2e.mjs --webgl --virtual --strict --wander --file test-tracks/test-124.mp3   # headless run + screenshots
 ```
+
+Pictures and frame rates on a real graphics card (build first, and set `CHROME` to an installed Chrome):
+
+```
+node tools/stills.mjs --gpu --webgpu --pack star-guitar --at 11,30,48.4 --out shots   # exact 1080p stills at those song times
+node tools/fps.mjs --pack star-guitar --at 12,30,55 --secs 3 --warmed                 # frame rates; --gpu low for the weaker card, --look 180,2 for the other window
+```
+
+`stills.mjs --eval "..."` runs a line of script in the page first, to switch something off and see what it did. Anything else using the card shows up as stalls, so time a stretch twice and trust only what repeats.
 
 The headless tools need a Chromium: `npx playwright-core install chromium` once, or `CHROME=/path/to/chrome`. `npm run smoke` reports progress every 10 s, exits 2 when something is missing on the machine, 1 when the project itself fails and 3 when it times out without errors (`-- --timeout 900` for slow machines); CI (`.github/workflows/smoke.yml`) runs it on every push.
 
