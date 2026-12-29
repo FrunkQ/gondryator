@@ -114,7 +114,7 @@ const NE = ELEMENTS.length;
 /** What the Needle's breakdowns are made of: a sky-filler, and a figure. */
 const ROUND = [[16, 26, 35, 44, 22, 15], [31, 29, 49, 43, 47]];
 /** Never picked at random: the glitterball (41) is kept for its own showpiece. */
-const RETIRED = [41, 1, 2, 4, 6, 8, 21, 28, 36];
+const RETIRED = [41];
 /** Elements that fill the sky. One to a scene, or they turn each other to mud. */
 const GROUNDS = new Set([0, 14, 15, 16, 22, 23, 25, 26, 27, 28, 30, 33, 34, 35, 36, 44, 46]);
 /**
@@ -125,6 +125,13 @@ const SOLO_FOR: Record<string, Solo[]> = {
   intro: ['phosphor', 'the hand', 'the clock'], verse: ['the clock', 'the hand', 'flame', 'phosphor'], chorus: ['flame', 'tomorrow', 'the hand', 'the clock'],
   breakdown: ['veils', 'the appointment', 'veils', 'phosphor'], drop: ['tomorrow', 'flame', 'the clock'], outro: ['veils', 'phosphor'],
 };
+/**
+ * A solo is a guest: it comes on for a phrase or two with a couple of layers over it, then hands back to the part's own
+ * picture, and the next one waits a while. (Left on for whole sections, they were all anyone ever saw.)
+ */
+const SOLO_STAY = 11, SOLO_MOST = 22, SOLO_REST = 26;
+/** Solos that fill the frame: only sprites show in front of them. */
+const SOLO_FULL = new Set<Solo>(['tomorrow', 'veils', 'flame']);
 /** The trails each solo likes. */
 const SOLO_WEAVE: Record<Solo, Partial<Weave>> = {
   'the clock': { zoom: 0.1, spin: 0.08, tau: 0.3, hue: 0.12, ink: 0.08 }, tomorrow: { tau: 0 }, phosphor: { zoom: 0.05, tau: 0.35, hue: 0.05, ink: 0.08 },
@@ -197,6 +204,8 @@ interface Scene {
   elements: number[];
   /** One of the homages alone on a dark stage (render/homage.ts), in place of the elements. */
   solo?: Solo | null;
+  /** While a solo is on: the part's own layered picture, which it hands back to. */
+  own?: Scene;
   /** The horizon: lean (radians), how fast its axis turns (radians/s), and a ceiling (0 or 1). */
   tilt?: [number, number, number];
 }
@@ -209,7 +218,7 @@ function randomTilt(r: () => number): [number, number, number] {
 }
 
 /** Elements that read as a VU meter or concentric rings: picked less often (see freshest). */
-const RARE = new Set([2, 4, 8, 21, 30]);
+const RARE = new Set([1, 2, 4, 8, 21, 28, 30, 36]);
 
 /** An outline for the pulses: a circle now and then, more often a polygon, a star or a wobbly blob. */
 function randomPulse(r: () => number): [number, number, number, number] {
@@ -671,7 +680,7 @@ export class Visualiser implements ShowDriver {
     // climax it shows everything it picked, folded deep.
     if (this.journey === 1) {
       const a = this.arcLvl;
-      sc = { ...sc, elements: sc.elements.slice(0, Math.max(1, Math.round(0.6 + a * 3))), fold: [Math.min(5, Math.round(a * 5.4)), sc.fold[1], sc.fold[2], sc.fold[3]] };
+      sc = { ...sc, elements: sc.elements.slice(0, Math.max(2, Math.round(0.6 + a * 3.4))), fold: [Math.min(5, Math.round(a * 5.4)), sc.fold[1], sc.fold[2], sc.fold[3]] };
     }
     const [a, b, c, d] = PALETTES[sc.palette];
     this.V.pa.value.set(...a); this.V.pb.value.set(...b); this.V.pc.value.set(...c); this.V.pd.value.set(...d);
@@ -700,7 +709,8 @@ export class Visualiser implements ShowDriver {
     if (pin && !this.far) sc = this.withSolo(sc, pin);
     if (pinned?.length) sc = { ...sc, solo: null };
     this.stage?.show(sc.solo ?? null, ((this.seed >>> 3) % 1000) / 1000 + sc.palette * 0.13);
-    if (sc.solo) this.soloUsed.set(sc.solo, this.lastS);
+    if (sc.solo) { this.soloUsed.set(sc.solo, this.lastS); if (this.current?.solo !== sc.solo) this.soloAt = this.lastS; }
+    else if (this.current?.solo) this.soloOff = this.lastS;
     const els = pinned?.length ? pinned : sc.elements;
     this.target.fill(0);
     for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.35 : 1;
@@ -719,26 +729,34 @@ export class Visualiser implements ShowDriver {
 
   private stage: Stage | null = null;
   private soloUsed = new Map<Solo, number>();
+  /** When the solo now on came on, and when the last one left. */
+  private soloAt = -99;
+  private soloOff = -99;
   /** Everything of the stage's, for building its shaders ahead. */
   get solos() { return this.stage?.prepare() ?? []; }
 
-  /** Two scenes in three, one idea has the stage to itself: whichever suits this part and has rested longest. */
+  /** Now and then one idea leads the stage for a phrase or two: whichever suits this part and has rested longest. */
   private castSolo(s: number, label: string): Solo | null {
     if (this.far) return null;
     const next = this.lifts.find(l => l.t > s + 2), coming = next && next.size > 0.45 ? next.t - s : 99;
     // Whoever carried us into a drop stays on for it: the form completes, the gate goes by.
     const on = this.current?.solo, landed = this.lifts.some(l => Math.abs(l.t - s) < 0.6);
-    if (landed && (on === 'the appointment' || on === 'tomorrow')) return on;
+    if (landed && (on === 'the appointment' || on === 'tomorrow') && s - this.soloAt < SOLO_MOST) return on;
+    if (on || s - this.soloOff < SOLO_REST) return null;
     const roll = this.rand();
-    if (label !== 'breakdown' && label !== 'drop' && !landed && roll > 0.68) return null; // (a breakdown has little else, and a drop must not land on an empty stage)
+    if (roll > (label === 'breakdown' || label === 'drop' || landed ? 0.6 : 0.42)) return null;
     let from = SOLO_FOR[label] ?? SOLO_FOR.verse;
     if (coming < 24 && coming > 6 && label !== 'breakdown' && this.rand() < 0.6) from = ['tomorrow', 'the appointment'];
     return from.slice().sort((a, b) => (this.soloUsed.get(a) ?? -1) - (this.soloUsed.get(b) ?? -1))[0];
   }
   private withSolo(sc: Scene, solo: Solo | null): Scene {
-    if (!solo) return { ...sc, solo: null };
+    if (!solo) return { ...sc, solo: null, own: undefined };
     const r = this.rand, quiet: FxLookName[] = solo === 'flame' ? ['clean', 'kaleido', 'clean'] : solo === 'veils' || solo === 'tomorrow' ? ['clean'] : ['clean', 'clean', 'prism'];
-    return { ...sc, solo, elements: [], look: quiet[Math.floor(r() * quiet.length)], layers: [0, 0, 0, 0], weave: { ...NO_WEAVE, ...SOLO_WEAVE[solo] } };
+    // Its company: what this part would have shown anyway, less whatever fills the sky.
+    const suits = (e: number) => e > 0 && !GROUNDS.has(e) && !RARE.has(e) && e !== 41 && (!SOLO_FULL.has(solo) || SPRITE_ELEMENTS.includes(e));
+    const company = sc.elements.filter(suits);
+    if (company.length < 2) for (const e of this.orchestrate(this.lastS, suits)) if (company.length < 2 && !company.includes(e)) company.push(e);
+    return { ...sc, solo, own: sc.own ?? sc, elements: company.slice(0, 2), look: quiet[Math.floor(r() * quiet.length)], layers: [0, 0, 0, 0], weave: { ...NO_WEAVE, ...SOLO_WEAVE[solo] } };
   }
 
   private crash() { this.V.crash.value = 1; this.crashPending = true; }
@@ -756,6 +774,7 @@ export class Visualiser implements ShowDriver {
     }
     const kept = this.patterns.get(key);
     let sc: Scene;
+    let show = false;
     if (kept && repeatable) { kept.seen++; sc = this.makeScene(kept.scene); }
     else if (base) {
       sc = this.makeScene(base);
@@ -768,7 +787,6 @@ export class Visualiser implements ShowDriver {
     } else {
       sc = this.makeScene();
       sc.elements = this.orchestrate(s);
-      sc = this.withSolo(sc, this.castSolo(s, label));
       // What this part comes back as: its own pattern, never the one-off climax showpiece.
       const plain = { ...sc, elements: sc.elements.slice() };
       // The section holding the song's climax gets a showpiece, once: the glitterball about one
@@ -776,8 +794,7 @@ export class Visualiser implements ShowDriver {
       const sec = sectionAt(this.score, s);
       const next = this.score.sections[sec.index + 1]?.t ?? Infinity;
       if (sectionStart && !this.glitterDone && this.arcPeakT >= s && this.arcPeakT < next) {
-        this.glitterDone = true;
-        sc.solo = null;
+        this.glitterDone = show = true;
         const big = (sec.section?.energy ?? 0.5) > 0.6;
         const cr = rng(this.seed ^ 0x9e3779b9);
         const pick = pickClimax(cr, this.score.track.year);
@@ -808,12 +825,13 @@ export class Visualiser implements ShowDriver {
       }
       if (sectionStart || key.includes('/')) this.patterns.set(key, { scene: plain, seen: 0 });
     }
+    if (!show) sc = this.withSolo(sc, this.castSolo(s, label));
     // An exhale: a section clearly quieter than the last (a breakdown) thins out to one or two
     // elements with long, slow trails, so the next lift has somewhere to go.
     const { index } = sectionAt(this.score, s);
     const prevE = this.score.sections[index - 1]?.energy, curE = this.score.sections[index]?.energy;
     if (sectionStart && prevE !== undefined && curE !== undefined && prevE - curE > 0.12) {
-      if (!sc.solo) sc = { ...sc, elements: sc.elements.slice(0, label === 'breakdown' ? 1 : 2), look: this.rand() < 0.5 ? 'echo' : 'liquid',
+      if (!sc.solo) sc = { ...sc, elements: sc.elements.slice(0, 2), look: this.rand() < 0.5 ? 'echo' : 'liquid',
         weave: { ...NO_WEAVE, field: this.rand() < 0.6 ? 4 : 3, amp: 0.8, spin: (this.rand() - 0.5) * 0.1, tau: 4, hue: 0.03, ink: 0.18, veil: 0.2 } };
     }
     this.applyScene(sc);
@@ -822,10 +840,10 @@ export class Visualiser implements ShowDriver {
   }
 
   /**
-   * Pick two or three elements for what is playing over the next eight seconds: one from each
-   * active group first (in a seeded random order), three when the section is energetic.
+   * Pick two to four elements for what is playing over the next eight seconds: one from each
+   * active group first (in a seeded random order), more when the section is energetic.
    */
-  private orchestrate(s: number): number[] {
+  private orchestrate(s: number, suits: (e: number) => boolean = () => true): number[] {
     const sc = this.score, r = this.rand;
     const until = Math.min(s + 8, sc.final ? Infinity : sc.frontierSec);
     const count: Record<Group, number> = { drums: 0, bass: 0, melody: 0, pads: 0, mix: 1 };
@@ -839,11 +857,11 @@ export class Visualiser implements ShowDriver {
     }
     const active = (Object.keys(count) as Group[]).filter(g => g === 'mix' || count[g] >= (g === 'pads' ? 1 : 3));
     const energy = sectionAt(sc, s).section?.energy ?? 0.5;
-    const n = energy > 0.75 ? 3 : 2;
+    const n = energy > 0.8 ? 4 : energy > 0.4 ? 3 : 2;
     // Groups in a seeded order, the busiest instruments a little more likely first.
     const order = active.map(g => ({ g, k: r() + Math.min(1, count[g] / 30) * 0.4 })).sort((a, b) => b.k - a.k).map(o => o.g);
     const pick: number[] = [];
-    const free = (i: number) => !pick.includes(i) && !RETIRED.includes(i) && !(GROUNDS.has(i) && pick.some(p => GROUNDS.has(p)));
+    const free = (i: number) => suits(i) && !pick.includes(i) && !RETIRED.includes(i) && !(GROUNDS.has(i) && pick.some(p => GROUNDS.has(p)));
     for (const g of order) {
       if (pick.length >= n) break;
       const opts = ELEMENTS.map((el, i) => ({ el, i })).filter(o => o.el.group === g && free(o.i));
@@ -870,7 +888,7 @@ export class Visualiser implements ShowDriver {
     // The meter-like elements (ribbons, kick tunnel, bass rings, spectrum, hex pulse) are easy to
     // overdo: skip them more often than not when anything else will do.
     if (this.far) { const bg = opts.filter(o => !SPRITE_ELEMENTS.includes(o.i)); if (bg.length) opts = bg; }
-    const keep = opts.filter(o => !RARE.has(o.i) || this.rand() < 0.35);
+    const keep = opts.filter(o => !RARE.has(o.i) || this.rand() < 0.22);
     if (keep.length) opts = keep;
     const byAge = opts.slice().sort((a, b) => this.lastUsed[a.i] - this.lastUsed[b.i] || a.i - b.i);
     return byAge[Math.min(byAge.length - 1, Math.floor(this.rand() * 2))].i;
@@ -878,26 +896,33 @@ export class Visualiser implements ShowDriver {
 
   /**
    * A twist: a smaller change than a new scene, on a phrase boundary, so the picture never sits
-   * still for long. It alternates between swapping one element for one that hasn't shown for a
-   * while and re-dressing the scene (palette, mirrors, folds, shapes, look), with a flash of light
-   * instead of a crash.
+   * still for long. It swaps one element for one that hasn't shown for a while, and every third
+   * time re-dresses the scene as well (palette, mirrors, folds, shapes, look), with a flash of light
+   * instead of a crash. A solo gets new company, or hands the stage back.
    */
   private twist(s: number) {
     const cur = this.current;
     if (!cur) return;
     const r = this.rand;
     let sc: Scene;
-    if (cur.solo) sc = { ...cur, palette: (cur.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length };
-    else if (this.twists++ % 2 === 0 && cur.elements.length) {
-      const fresh = this.orchestrate(s).filter(e => !cur.elements.includes(e));
-      const out = Math.floor(r() * cur.elements.length);
-      const els = cur.elements.slice();
-      if (fresh.length) els[out] = fresh[0];
-      sc = { ...cur, elements: els };
+    const recolour = () => (cur.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length;
+    if (cur.solo) {
+      // It bows out after a phrase or two, unless it is about to carry the song into a drop. Till then, new company.
+      const on = s - this.soloAt, carries = (cur.solo === 'tomorrow' || cur.solo === 'the appointment') && on < SOLO_MOST && this.lifts.some(l => l.t > s && l.t < s + 12);
+      sc = on >= SOLO_STAY && !carries && cur.own ? { ...cur.own, palette: recolour() } : this.withSolo({ ...cur, elements: this.orchestrate(s), palette: recolour() }, cur.solo);
     } else {
+      // (The plasma is only a backdrop: it never counts as the something new, and is the first to go.)
+      const fresh = this.orchestrate(s, e => e > 0 && !cur.elements.includes(e)).filter(e => e > 0);
+      const els = cur.elements.slice(), sky = els.findIndex(e => GROUNDS.has(e) && e > 0);
+      // A new sky takes the old one's place, never a second one's.
+      const out = sky >= 0 && GROUNDS.has(fresh[0]) ? sky : Math.floor(r() * els.length);
+      if (fresh.length) els[els.length ? out : 0] = fresh[0];
+      sc = { ...cur, elements: els };
+    }
+    if (!cur.solo && this.twists++ % 3 === 2) {
       const segChoices = [0, 3, 4, 5, 6, 8, 12];
       sc = {
-        ...cur,
+        ...sc,
         palette: (cur.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length,
         shape: [cur.shape[0] * (0.7 + r() * 0.6), cur.shape[1], segChoices[Math.floor(r() * segChoices.length)], cur.shape[3]],
         mixes: [cur.mixes[0], cur.mixes[1], cur.mixes[2], r() * 6],
@@ -948,7 +973,7 @@ export class Visualiser implements ShowDriver {
       if (sec && sub !== this.subIdx && !this.outroOn) {
         this.subIdx = sub;
         if (sub % 2 === 0) this.newScene(s, sec.label, sectionKey(sec) + '/' + String.fromCharCode(97 + sub), false);
-        else { this.twists = 1; this.twist(s); }
+        else { this.twists = 2; this.twist(s); }
       }
       // Twists: on each new phrase (four bars) once the picture has held for a few seconds, and
       // in any case before it has sat still for MAX_STILL seconds.

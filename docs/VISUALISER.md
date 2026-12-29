@@ -94,7 +94,7 @@ Over all of that sits a **post-effects look** per scene (clean, echo, liquid, ka
 
 ## The solos
 
-About two scenes in three belong to a **solo** instead (`render/homage.ts`): one big idea with the stage to itself, each a bow to someone who got there first. The part of the song decides who is asked, and whoever has rested longest goes on.
+Now and then a **solo** leads instead (`render/homage.ts`): one big idea, each a bow to someone who got there first. The part of the song decides who is asked, and whoever has rested longest goes on. A solo is a guest: it stays for a phrase or two (11 to 22 seconds, longer only if it is about to carry the song into a drop) with a couple of layers in front of it, then hands back to the part's own layered picture, and the next one waits at least 26 seconds. Over a whole song that comes to about a fifth of the time.
 
 | Solo | After | What it does with the music |
 |---|---|---|
@@ -131,7 +131,7 @@ The debug overlay (D) shows each recognised sound as a labelled bar in the timel
 
 ## Scenes: who is on stage
 
-A *scene* is a handful of numbers: a palette, two or three elements (or a solo), a look, kaleidoscope folds, trails. They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
+A *scene* is a handful of numbers: a palette, two to four elements (now and then led by a solo), a look, kaleidoscope folds, trails. They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
 
 ```mermaid
 flowchart TB
@@ -147,7 +147,7 @@ flowchart TB
 ```
 
 Between sections, things keep moving:
-- **Twists:** on each new four-bar phrase (once a picture has held for about 6 seconds), and in any case before it has sat still for 14, either one element is swapped for a fresh one, or the scene is re-dressed (palette, mirrors, shapes, look) with a flash.
+- **Twists:** on each new four-bar phrase (once a picture has held for about 6 seconds), and in any case before it has sat still for 14, one element is swapped for a fresh one, and every third time the scene is re-dressed too (palette, mirrors, shapes, look), with a flash. So something new comes on every seven seconds or so.
 - **New melody phrases:** when the lead comes back in after a breath, the scene changes.
 - **Sub-parts:** a long section (16 bars or more) is split into eight-bar sub-parts, C1a, C1b, C1c... (ticks on the debug strip). Each brings new colours; every other one brings a whole new scene. A returning part gets the same run of scenes back. On the rides, each sub-part swaps the palette, and every other one moves the far side on to its next look.
 - **No horizon:** there is no ground here, so about half the scenes lean the horizon over (now and then right over your head) about an axis that turns slowly. The spectrum, fire, mountains, the sun and the scroller swing up and round. Some scenes mirror the floor into a ceiling, so you ride a corridor.

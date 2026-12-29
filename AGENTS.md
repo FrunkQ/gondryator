@@ -217,7 +217,7 @@ Keep the golden rule: **everything that moves must land on its beat** (where on 
 
 ## Build a visualiser (reading the score)
 
-Not everything has to be a ride. `src/render/visualiser.ts` is the Minterator (named for Jeff Minter, whose light synths did this first; it was "the non-Gondry view :(" until it earned a better name), a whole show with no vehicle: you sit still and the world reacts. It opens at `/minterator`, `?minterator` or `?pack=minterator`. If you want to make another one, or remix it, this is how the score reads. Every field is in `src/score/types.ts`. About two of its scenes in three are a solo, one big idea with the stage to itself (`render/homage.ts`, `?solo=flame` holds one); the rest are mixed from a library of 54 elements.
+Not everything has to be a ride. `src/render/visualiser.ts` is the Minterator (named for Jeff Minter, whose light synths did this first; it was "the non-Gondry view :(" until it earned a better name), a whole show with no vehicle: you sit still and the world reacts. It opens at `/minterator`, `?minterator` or `?pack=minterator`. If you want to make another one, or remix it, this is how the score reads. Every field is in `src/score/types.ts`. Its scenes are layered from a library of 54 elements, two to four at a time, and something is swapped every few bars. Now and then a solo, one big idea (`render/homage.ts`, `?solo=flame` holds one), leads for a phrase or two.
 
 | Data | Where | What it feels like | How the Minterator uses it |
 |---|---|---|---|
