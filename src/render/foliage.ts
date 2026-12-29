@@ -103,7 +103,7 @@ export function canopy(x: number, y: number, z: number, r: number, color: number
   const rnd = rng(seed * 131 + 7), out: Part[] = [];
   const centre = new THREE.Vector3(x, y, z);
   const count = o.clumps ?? (r < 1.6 ? 6 : r < 2.3 ? 9 : 12);
-  const leaf = o.leaf ?? THREE.MathUtils.clamp(0.16 + r * 0.075, 0.2, 0.5);
+  const leaf = o.leaf ?? THREE.MathUtils.clamp(0.15 + r * 0.06, 0.2, 0.38);
   // No crown is a ball: it leans, it is wider one way than the other, and some boughs reach past the rest.
   const lean = rnd() * 6.283, off = r * 0.16, wide = 0.94 + rnd() * 0.24, deepZ = 1.02 - rnd() * 0.16, bare = rnd() * 6.283;
   const lumps: { c: THREE.Vector3; r: number }[] = [];

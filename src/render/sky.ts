@@ -265,7 +265,7 @@ export class Sky {
       // Where the clouds are, and how big: banks that merge, gaps, and scraps on their own between.
       const big = texture3D(noise, vec3(p.x.div(17000), 0.37, p.z.div(12000))).level(0).r;
       const mid = texture3D(noise, vec3(p.x.div(4300), 0.71, p.z.div(3900))).level(0).r;
-      const mass = smoothstep(float(0.56).sub(this.amount.mul(0.3)), float(0.98).sub(this.amount.mul(0.3)), big.mul(0.75).add(mid.mul(0.42))).toVar();
+      const mass = smoothstep(float(0.56).sub(this.amount.mul(0.3)), float(0.98).sub(this.amount.mul(0.3)), big.mul(0.93).add(mid.mul(0.25))).toVar();
       // The wind pulls every shape about, so none is a ball.
       const pull = texture3D(noise, p.div(1500)).level(0).rg.sub(0.4).mul(330);
       p.addAssign(vec3(pull.x, 0, pull.y));

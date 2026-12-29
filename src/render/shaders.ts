@@ -350,7 +350,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
   // Every room has its own lamp: amber or cooler, bright or barely on, and it falls off towards the ceiling.
-  const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.6);
+  const winGlow = mix(vec3(1.0, 0.5, 0.18), vec3(1.0, 0.82, 0.6), fract(winR.mul(57)).pow(2)).mul(fract(winR.mul(91)).mul(0.8).add(0.22)).mul(max(lit.mul(is(SURF.glass)), step(float(1).sub(U.night.mul(0.6)), fract(winR.mul(29))).mul(pane).mul(curtain.mul(0.4).add(0.6)))).mul(U.night).mul(1.05).mul(mix(float(1), clamp(fy.div(hy.max(0.1)).mul(0.35).add(0.75), 0.4, 1.1), pane)); // (brightest near the ceiling)
   const tripGlow = tripCol.mul(TRIPPED).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
