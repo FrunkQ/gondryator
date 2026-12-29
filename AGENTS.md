@@ -35,7 +35,7 @@ Your first remix can be tiny: [Your first remix in ten minutes](#your-first-remi
 
 Alex's rules for everything between opening the page and the train pulling away. Keep to them in anything you add.
 
-- **Never a black screen.** Something friendly shows the instant the page opens (the plain board in `index.html`), before any script has run.
+- **Never a black screen.** Something friendly shows the instant the page opens (the start page in `index.html`), before any script has run.
 - **Make hay while they dither.** While the rider is still looking for a song or a folder, do everything you can ahead: build shaders, test the machine, fetch models, warm caches. Their thinking time is free time for us.
 - **Never block them.** Until the station stop and the "Departing", we are in control, so the rider can always carry on: a song chosen mid-test stops the test with what it has, and a warning after that is a toast, not a pop-up. Slow them down only when the ride truly needs it.
 - **Every wait has an end.** Any pause says what it is waiting for and roughly how long ("Departs in 12s", "Signal stop: about 6s"), from the best estimate we have, even last time's speed on this machine. A wait with no clear end is horrible.
