@@ -317,6 +317,8 @@ export class Sky {
 
   /** Point the sun; clouds are repainted for it when it has moved far enough to show. */
   setSun(dir: THREE.Vector3) {
+    // (A sun that moves this far at once is a seek or a cut; a quick sunset is not.)
+    if (this.wanted.dot(dir) < 0.985) this.leapt = true;
     AIR.sunDir.value.copy(dir);
     this.wanted.copy(dir);
   }
@@ -333,21 +335,21 @@ export class Sky {
     const pace = dt / (turned > 0.97 ? 9 : 1);
     if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + pace) : Math.max(target, f - pace);
     if (this.strip < 0) {
-      const jump = turned < 0.94 || (changed && this.hurry);
+      const jump = !this.painted || (this.leapt && turned < 0.94) || (changed && this.hurry);
       if (!changed && turned > 0.9965) return;
       // Never paint on a picture that still shows: let the fade end, or end it now if the sun has jumped.
       if (this.fade.value !== target) { if (!jump) return; this.fade.value = target; }
       this.strip = 0;
       this.jump = jump;
-      this.hurry = false;
+      this.hurry = this.leapt = false;
       this.amount.value = this.want;
       this.bakeDrift.value = this.drift.value;
       this.bakeSun.value.copy(this.wanted);
       this.bakedDir.copy(this.wanted);
     }
-    // Four tiles a frame, or one on a machine with less to spare; after a seek (or at the very start) many,
+    // Two tiles a frame (three while the sun is moving fast), or one on a machine with less to spare; after a seek (or at the very start) many,
     // so the sky is never stale for long.
-    const rt = this.pans[1 - this.front], n = QUALITY.level >= 3 ? (this.jump ? 32 : 4) : this.jump ? 8 : 1;
+    const rt = this.pans[1 - this.front], n = QUALITY.level >= 3 ? (this.jump ? 32 : turned > 0.97 ? 2 : 3) : this.jump ? 8 : 1;
     render(() => {
       const auto = renderer.autoClear;
       renderer.autoClear = false;
@@ -371,6 +373,7 @@ export class Sky {
     }
   }
   private jump = true;
+  private leapt = false;
 
   dispose() { for (const p of this.pans) p.dispose(); }
 }

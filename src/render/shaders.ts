@@ -270,8 +270,10 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   CARS.forEach((c, i) => { coat = mix(coat, vec3(c[0], c[1], c[2]), step(i / CARS.length, pickCar)); });
   real = mix(real, coat, is(SURF.car));
   // Setts: rows of small stones, no two the same tone, dark joints, and puddles that shine.
-  const row = floor(p.z.div(0.15)), sx = p.x.div(0.2).add(row.mul(0.5)), sett = hash(floor(sx).add(row.mul(57)).add(4000));
-  const gap = smoothstep(0.36, 0.48, max(abs(fract(sx).sub(0.5)), abs(fract(p.z.div(0.15)).sub(0.5)))), nearBy = smoothstep(34, 9, length(positionWorld.sub(cameraPosition)));
+  // (On its sides, courses of bigger blocks.)
+  const flat = step(0.5, abs(n.y)), across = mix(p.x.add(p.z).div(0.8), p.x.div(0.2), flat), down = mix(P.y.div(0.37), p.z.div(0.15), flat);
+  const row = floor(down), sx = across.add(row.mul(0.5)), sett = hash(floor(sx).add(row.mul(57)).add(4000));
+  const gap = smoothstep(0.36, 0.48, max(abs(fract(sx).sub(0.5)), abs(fract(down).sub(0.5)))), nearBy = smoothstep(34, 9, length(positionWorld.sub(cameraPosition)));
   const pool = smoothstep(0.12, 0.3, mx_noise_float(positionWorld.xz.mul(vec2(0.22, 0.42)))).mul(is(SURF.setts)).mul(normalWorldGeometry.y.max(0));
   const broad = mx_noise_float(positionWorld.xz.mul(0.13).add(40)).mul(0.22).add(1);
   real = mix(real, base.mul(broad).mul(mix(float(1), sett.mul(0.42).add(0.8), nearBy)).mul(gap.mul(nearBy).mul(0.55).oneMinus()).mul(pool.mul(0.5).oneMinus()), is(SURF.setts));
