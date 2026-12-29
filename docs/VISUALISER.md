@@ -2,7 +2,7 @@
 
 How the Gondryator turns a song into pictures, on every ride and in every view: what it listens to, how each sound becomes something you see at the right moment, how a song becomes a journey, and how to change any of it by asking. For the general architecture see [TECHNOLOGY.md](TECHNOLOGY.md); for the code, `src/render/visualiser.ts`, `src/render/spawner.ts` and `src/render/shaders.ts`.
 
-Try it: <https://gondryator.starsystemx.com/>, or `?demo` locally.
+Try it: <https://gondryator.sublime.co.uk/>, or `?demo` locally.
 
 ## One instrument, one kind of reaction
 
