@@ -94,13 +94,14 @@ function makePaneMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
     // Dirt: wiped arcs and dust, hardly there until you look towards the sun.
     const w = P.xy.sub(vec2(floor(P.x.div(S.pitch).add(0.5)).mul(S.pitch), S.bottom));
     const arc = length(w.sub(vec2(0.25, -0.7)));
-    const wipe = mx_noise_float(vec3(arc.mul(55), w.x.mul(1.2), 3)).mul(0.5).add(0.5);
-    // (Fine, never blotchy: blotches as big as a far window look like mould on the houses.)
-    const dust = mx_noise_float(vec3(w.mul(7), 1)).mul(0.12).add(0.5).mul(mx_noise_float(vec3(w.mul(90), 2)).mul(0.5).add(0.5));
+    const wipe = mx_noise_float(vec3(arc.mul(14), w.x.mul(0.8), 3)).mul(0.5).add(0.5);
+    // (The glass is an arm's length away and out of focus: a veil with faint wide arcs in it. Anything sharper
+    // looks like dirt on the houses.)
+    const dust = float(0.5);
     const low = exp(w.y.max(0).mul(-9)).add(exp(float(S.width / 2).sub(abs(w.x)).max(0).mul(-14)).mul(0.6));
-    const dirt = wipe.mul(0.4).add(dust.mul(0.6)).add(low.mul(dust.add(0.3)).mul(1.4));
+    const dirt = wipe.mul(0.12).add(dust.mul(0.85)).add(low.mul(dust.add(0.3)).mul(1.4));
     const mu = max(dot(v, AIR.sunDir), 0);
-    const flare = AIR.sun.mul(pow(mu, 12.0).mul(0.07).add(pow(mu, 4.0).mul(0.006)).add(0.0022)).mul(dirt);
+    const flare = AIR.sun.mul(pow(mu, 12.0).mul(0.07).add(pow(mu, 4.0).mul(0.003)).add(0.0022)).mul(dirt);
     return mirror.mul(F).add(flare);
   })();
   return m;
@@ -108,19 +109,20 @@ function makePaneMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
 
 /** Rain on the glass: beads that sit, and runners that let go and streak back. */
 function makeRainMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  // (The drops write their depth, so the motion blur knows they travel with the camera and stay sharp.)
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, alphaTest: 0.3, fog: false });
   const all = Fn(() => {
     const w = positionGeometry.xy;
     const off = vec2(0).toVar(), wet = float(0).toVar(), rim = float(0).toVar();
     // Beads in three sizes: one to a cell, each a little lens with its own place and size.
-    [[16, 0.5, 0], [34, 0.45, 7], [70, 0.35, 19]].forEach(([k, full, s]) => {
+    [[16, 0.5, 0, 0.05], [34, 0.45, 7, 0.024], [70, 0.35, 19, 0.01]].forEach(([k, full, s, bend]) => { // (a small lens bends less)
       const c = floor(w.mul(k)), f = fract(w.mul(k)).sub(0.5);
       const h = hash(c.x.add(c.y.mul(131)).add(s)), h2 = hash(c.x.mul(17).add(c.y.mul(57)).add(s + 3)), h3 = hash(c.x.mul(5).add(c.y.mul(91)).add(s + 9));
       const r = h3.mul(0.2).add(0.12).mul(step(h, full)).mul(U.rain.mul(1.4).sub(h3.mul(0.4)).clamp(0, 1));
       const q = f.sub(vec2(h2.sub(0.5), h.mul(3).fract().sub(0.5)).mul(0.44)).mul(vec2(1, 0.88)).div(max(r, 0.001));
       const d = length(q.add(vec2(sin(q.y.mul(3).add(h.mul(40))), sin(q.x.mul(4).add(h2.mul(40)))).mul(0.09)));
       const a = smoothstep(1.0, 0.86, d).mul(step(0.01, r));
-      off.assign(mix(off, q.negate().mul(0.05).mul(float(1).sub(d.mul(d)).max(0).sqrt().mul(0.6).add(0.4)), a));
+      off.assign(mix(off, q.negate().mul(bend).mul(float(1).sub(d.mul(d)).max(0).sqrt().mul(0.6).add(0.4)), a));
       rim.assign(mix(rim, smoothstep(0.55, 0.95, d).mul(q.y.mul(0.5).add(0.35)), a));
       wet.assign(max(wet, a));
     });

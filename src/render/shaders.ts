@@ -53,6 +53,8 @@ export const SURF = {
   core: 23,
   // A car's paint: each copy of the model gets its own colour.
   car: 24,
+  // Worn setts, with puddles after rain or tide (a quay).
+  setts: 25,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -267,11 +269,19 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   let coat: any = vec3(0.3);
   CARS.forEach((c, i) => { coat = mix(coat, vec3(c[0], c[1], c[2]), step(i / CARS.length, pickCar)); });
   real = mix(real, coat, is(SURF.car));
+  // Setts: rows of small stones, no two the same tone, dark joints, and puddles that shine.
+  const row = floor(p.z.div(0.15)), sx = p.x.div(0.2).add(row.mul(0.5)), sett = hash(floor(sx).add(row.mul(57)).add(4000));
+  const gap = smoothstep(0.36, 0.48, max(abs(fract(sx).sub(0.5)), abs(fract(p.z.div(0.15)).sub(0.5)))), nearBy = smoothstep(34, 9, length(positionWorld.sub(cameraPosition)));
+  const pool = smoothstep(0.12, 0.3, mx_noise_float(positionWorld.xz.mul(vec2(0.22, 0.42)))).mul(is(SURF.setts)).mul(normalWorldGeometry.y.max(0));
+  const broad = mx_noise_float(positionWorld.xz.mul(0.13).add(40)).mul(0.22).add(1);
+  real = mix(real, base.mul(broad).mul(mix(float(1), sett.mul(0.42).add(0.8), nearBy)).mul(gap.mul(nearBy).mul(0.55).oneMinus()).mul(pool.mul(0.5).oneMinus()), is(SURF.setts));
+  // Where a wall meets the ground it is dark: damp, splashed, and out of the light.
+  real = real.mul(smoothstep(0.55, 0.0, P.y).mul(walls.add(is(SURF.wood)).min(1)).mul(0.45).oneMinus());
   // Rust streaks on walls, less on roofs (which the rain washes).
   real = mix(real, vec3(0.22, 0.1, 0.04), is(SURF.metal).mul(rust).mul(float(0.5).sub(abs(n.y).mul(0.35))));
   // Dirt and moss on walls and roofs, then the windows let into them.
   real = mix(real, real.mul(vec3(0.62, 0.6, 0.52)), damp.mul(walls).mul(0.75));
-  real = mix(real, real.mul(vec3(0.6, 0.57, 0.52)), drip.mul(0.7));
+  real = mix(real, real.mul(vec3(0.6, 0.57, 0.52)), drip.mul(0.95));
   real = mix(real, vec3(0.075, 0.095, 0.032), smoothstep(0.52, 0.72, mossN).mul(roofy.mul(0.75).add(walls.mul(damp).mul(0.5))));
   const own = float(0.84).add(rs(17).mul(0.26));                 // each building's own paint, a little
   real = real.mul(mix(vec3(1), vec3(own.add(rs(19).mul(0.05)), own, own.sub(rs(19).mul(0.07))), walls.add(roofy).min(1)));
@@ -312,6 +322,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .sub(max(is(SURF.glass), pane.mul(curtain.mul(0.5).oneMinus())).mul(0.86))
     .sub(isLeaf.mul(0.32))
     .add(is(SURF.core))
+    .sub(pool.mul(0.72))
     .sub(is(SURF.tile).mul(0.25))
     .sub(is(SURF.paint).add(is(SURF.car)).mul(0.55))
     .add(is(SURF.foliage).mul(0.05))

@@ -75,9 +75,11 @@ export function leafSkin(core: Part, count: number, size: number, color: number,
   g.userData.spray = true; // (merge() keeps these last, so fewer can be drawn: render/quality.ts)
   // The shade inside: pulled in under the leaves.
   const inner = core.clone(), ip = inner.getAttribute('position'), inn = inner.getAttribute('normal'), ic = inner.getAttribute('color'), pull = (opts.shrink ?? 0.5) * size;
+  inner.computeBoundingSphere();
+  const lift = inner.boundingSphere!.radius < 1.1 ? 1.8 : 1; // (you can see right into a bush)
   for (let i = 0; i < ip.count; i++) {
     ip.setXYZ(i, ip.getX(i) - inn.getX(i) * pull, ip.getY(i) - Math.max(-1, inn.getY(i)) * pull, ip.getZ(i) - inn.getZ(i) * pull);
-    ic.setXYZ(i, base.r * 0.22, base.g * 0.26, base.b * 0.2);
+    ic.setXYZ(i, base.r * 0.22 * lift, base.g * 0.26 * lift, base.b * 0.2 * lift);
   }
   return [T1(SURF.core, inner), g];
 }

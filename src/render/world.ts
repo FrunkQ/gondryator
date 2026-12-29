@@ -304,7 +304,7 @@ export class World {
       AIR.below.value.copy(hor).lerp(sunC, 0.4).multiply(GRASSY).multiplyScalar(0.6 + 0.3 * inten);
       AIR.haze.value = this.fog.density;
       // Open the iris as the sun gets low, as a camera would; the clouds move on as the song does.
-      this.renderer.toneMappingExposure = 0.98 + 0.5 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars + 0.3 * (w?.cloud ?? 0);
+      this.renderer.toneMappingExposure = 1.14 + 0.34 * THREE.MathUtils.clamp((30 - THREE.MathUtils.radToDeg(elev)) / 25, 0, 1) + 0.1 * day.stars + 0.3 * (w?.cloud ?? 0);
       AIR.cover.value = 0.45 + 0.5 * (w?.cloud ?? 0); AIR.shade.value = 0.3 + 0.5 * (w?.cloud ?? 0);
       this.phys.drift.value = u * 26000;
       AIR.wind.value.set(u * 1400, u * 500); // cloud shadows cross the fields as the song goes by
@@ -318,7 +318,7 @@ export class World {
           this.toScreen(() => { this.envRT = this.pmrem!.fromScene(this.envScene, 0.02, 0.1, 100, { renderTarget: reuse } as any); });
           if (this.scene.environment !== this.envRT!.texture) this.scene.environment = this.envRT!.texture;
           perf.mark('sky reflections re-baked');
-          this.scene.environmentIntensity = 0.78; // (clear light and shade: the sun does the work)
+          this.scene.environmentIntensity = 0.68; // (clear light and shade: the sun does the work)
         } catch { /* reflections stay as they were */ }
       }
     }
@@ -514,7 +514,7 @@ export class World {
     const here = THREE.MathUtils.smoothstep(Math.cos(this.facing), -0.35, 0.3), dark = this.tunnel.dark * here, glare = this.tunnel.glare * here;
     CAVE.value = dark;
     this.sun.intensity = this.baseSun * (1 - dark);
-    this.scene.environmentIntensity = 0.78 * (1 - 0.94 * dark) * (1 + 0.5 * glare);
+    this.scene.environmentIntensity = 0.68 * (1 - 0.94 * dark) * (1 + 0.5 * glare);
     LAMPS.value.copy(this.lampsNow).lerp(CARRIAGE_LIT, dark);
     this.renderer.toneMappingExposure = this.exposure * (1 + 0.3 * dark + 0.9 * glare);
   }

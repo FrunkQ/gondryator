@@ -230,7 +230,7 @@ export class Sky {
       const k = mix(soft(0), soft(1), this.fade);
       const mu = dot(d, AIR.sunDir).max(0);
       // Bright where the sun gets in, sky-coloured in the shade, and a shining rim near the sun.
-      const lit = AIR.sun.mul(k.g).mul(float(0.36).add(pow(mu, 6.0).mul(0.45).mul(smoothstep(-0.06, 0.04, AIR.sunDir.y))));
+      const lit = AIR.sun.mul(k.g).mul(float(0.48).add(pow(mu, 6.0).mul(0.45).mul(smoothstep(-0.06, 0.04, AIR.sunDir.y))));
       const shade = mix(AIR.horizon, AIR.zenith, 0.35).mul(k.b.mul(0.62).add(0.26));
       const cover = k.r.mul(AIR.clouds).mul(smoothstep(0.012, 0.07, d.y));
       const far = exp(d.y.max(0.01).pow(-1).mul(-0.035));        // distant clouds sink into the haze
@@ -328,13 +328,17 @@ export class Sky {
   step(renderer: THREE.WebGPURenderer, dt: number, render: (f: () => void) => void) {
     const target = this.front;
     const f = this.fade.value;
-    if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + dt / 9) : Math.max(target, f - dt / 9);
+    const turned = this.bakedDir.dot(this.wanted), changed = Math.abs(this.want - this.amount.value) > 0.05;
+    // (Nine seconds from one sky to the next, or one if the sun is getting away from it.)
+    const pace = dt / (turned > 0.97 ? 9 : 1);
+    if (this.strip < 0 && f !== target) this.fade.value = target > f ? Math.min(target, f + pace) : Math.max(target, f - pace);
     if (this.strip < 0) {
-      const turned = this.bakedDir.dot(this.wanted);
-      const changed = Math.abs(this.want - this.amount.value) > 0.05;
-      if (changed ? this.fade.value !== target && !this.hurry : turned > 0.9965 || (this.fade.value !== target && turned > 0.97)) return;
+      const jump = turned < 0.94 || (changed && this.hurry);
+      if (!changed && turned > 0.9965) return;
+      // Never paint on a picture that still shows: let the fade end, or end it now if the sun has jumped.
+      if (this.fade.value !== target) { if (!jump) return; this.fade.value = target; }
       this.strip = 0;
-      this.jump = turned < 0.94 || (changed && this.hurry);
+      this.jump = jump;
       this.hurry = false;
       this.amount.value = this.want;
       this.bakeDrift.value = this.drift.value;
