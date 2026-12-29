@@ -95,6 +95,12 @@ src/
                            part that keeps them, with a bridge on every second bar line (`?noriver` leaves it out); models in models-harbour.ts
               tunnel.ts, models-tunnel.ts  a hill the line goes into two bars before the song's biggest moment that is clear of the water, and out of on it:
                            drum hits and tune are lamps on its wall (`?notunnel` leaves it out)
+              sky.ts, horizon.ts, meadow.ts, wires.ts  the train's outdoors: air, sun and painted clouds; far hills; grass and flowers; wires that
+                           peak on every kick
+              carriage.ts  the inside of the carriage, its glass and the rain on it
+              loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time
+              noise.ts, grain.ts  soft noise and blue noise, made once: look noise up here, because working it out in a big shader is slow to run
+                           and can freeze the page while it builds
               foliage.ts   leaves: crowns, hedges and cypresses, on real limbs; models-street.ts  the low rows and streets between the tall houses
                            (an ambient layer with `run` lays its models end to end; they mark no note, so they stay lower than the ones that do)
               weather.ts   weather that listens, for a ride with `weather`: a quiet part of the song may bring rain, whose first drops land
@@ -173,6 +179,7 @@ A ride is a story with a beginning, a middle and an end. When someone asks for a
 - [ ] `ridges`: what slides and glides become (mountain lines, ribbons of light).
 - [ ] `ambient` and `idle`: what fills the gaps, so the window is never empty.
 - [ ] `rare` on a layer: one or two surprises a song turns up now and then.
+- [ ] `weather`, `crossing`, `river`, `tunnel` (optional, on a ride with ground): rain in a quiet part, a lake where the drums drop out, a river with bridges, a tunnel into the biggest moment; each says what every layer's notes become there.
 - [ ] `sectionEvents`: something big on each new section (a ring gate, an overpass) and one in the breakdown (a passing train, a convoy).
 - [ ] `light`: the sun or moon over the length of the song.
 - [ ] `fx`: which looks the far side cycles through, and which belong to the intro or breakdown.
