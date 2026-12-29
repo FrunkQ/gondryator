@@ -150,6 +150,8 @@ function makeRainMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
         rim.assign(mix(rim, -1.2, ring)); wet.assign(max(wet, max(a, ring.mul(0.8))));
       });
     });
+    // (Next to the frame a drop bends the view less, or it would show the black rubber.)
+    off.mulAssign(windowAt(S, w.x, w.y, float(0.09)).mul(2).sub(1).max(0));
     const behind = viewportSharedTexture(screenUV.add(vec2(off.x, off.y.negate()))).rgb;
     return vec4(behind.mul(float(0.94).sub(rim.max(0).mul(0.45))).add(airColour(vec3(0, 0, -1)).mul(rim.negate().max(0).mul(0.5).add(0.02))), wet);
   })();

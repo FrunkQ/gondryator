@@ -269,9 +269,11 @@ export class Crossing {
           c.assign(mix(c, mix(airColour(R), paint.mul(AIR.above.mul(0.42).add(AIR.sun.mul(0.012))), T), shape.mul(step(0.01, go)).mul(step(go, 260)).mul(step(7.5, s2)).mul(step(s2, 62))));
         });
       });
+      // (A hull frays the further down its reflection you look, and rain pits the water until there is hardly any.)
+      const torn = mx_noise_float(vec3(p.x.mul(0.9), p.z.mul(2.6), t.mul(0.8))), still = U.rain.min(1).mul(0.75).oneMinus();
       Loop({ start: int(0), end: this.afloat, type: 'int' }, ({ i }) => {
-        const H = this.hulls.element(i), go = H.y.sub(d).div(R.z.negate().max(1e-3)), off = abs(p.x.add(R.x.mul(go)).sub(H.x)).sub(H.z), up = R.y.mul(go).add(LEVEL).sub(H.w);
-        c.assign(mix(c, this.hullCol.element(i).xyz.mul(AIR.above.mul(0.6).add(AIR.sun.mul(0.05))), smoothstep(0.12, -0.12, off).mul(smoothstep(0.1, -0.1, up)).mul(step(0, H.y.sub(d))).mul(step(0, R.z.negate()))));
+        const H = this.hulls.element(i), go = H.y.sub(d).div(R.z.negate().max(1e-3)), off = abs(p.x.add(R.x.mul(go)).sub(H.x)).sub(H.z), high = R.y.mul(go).max(0), up = high.add(LEVEL).sub(H.w), fray = high.mul(0.28).add(0.1).min(0.9);
+        c.assign(mix(c, this.hullCol.element(i).xyz.mul(AIR.above.mul(0.6).add(AIR.sun.mul(0.05))), smoothstep(fray, fray.negate(), off.add(torn.mul(fray))).mul(smoothstep(fray, fray.negate(), up.add(torn.mul(fray)))).mul(high.div(H.w.sub(LEVEL).max(0.5)).min(1).mul(0.45).oneMinus()).mul(still).mul(step(0, H.y.sub(d))).mul(step(0, R.z.negate()))));
       });
       const mu = dot(R, AIR.sunDir);
       c.addAssign(AIR.sun.mul(exp(mu.sub(1).mul(2600)).mul(5).add(exp(mu.sub(1).mul(160)).mul(0.25))).mul(smoothstep(-0.03, 0.02, AIR.sunDir.y)));

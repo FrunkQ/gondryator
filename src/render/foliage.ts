@@ -77,9 +77,9 @@ export function leafSkin(core: Part, count: number, size: number, color: number,
   const inner = core.clone(), ip = inner.getAttribute('position'), inn = inner.getAttribute('normal'), ic = inner.getAttribute('color'), pull = (opts.shrink ?? 0.5) * size;
   for (let i = 0; i < ip.count; i++) {
     ip.setXYZ(i, ip.getX(i) - inn.getX(i) * pull, ip.getY(i) - Math.max(-1, inn.getY(i)) * pull, ip.getZ(i) - inn.getZ(i) * pull);
-    ic.setXYZ(i, base.r * 0.3, base.g * 0.33, base.b * 0.3);
+    ic.setXYZ(i, base.r * 0.22, base.g * 0.26, base.b * 0.2);
   }
-  return [T1(SURF.leaf, inner), g];
+  return [T1(SURF.core, inner), g];
 }
 
 /** A tapering limb from a to b with a slight bend. */

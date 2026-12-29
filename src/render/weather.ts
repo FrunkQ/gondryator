@@ -71,7 +71,7 @@ export class Weather {
       if (s < a - 14 && s < a - 4 * bar || s > b + 60) continue;
       w.cloud = Math.max(w.cloud, smooth((s - a + 4 * bar) / (4.5 * bar)) * (1 - smooth((s - b + 0.3) / (1.5 * bar))));
       w.rain = Math.max(w.rain, s < a - 0.03 ? 0 : (0.35 + 0.65 * smooth((s - a) / (2 * bar))) * (1 - smooth((s - b + 0.25) / 0.3)));
-      w.wet = Math.max(w.wet, smooth((s - a) / (3 * bar)) * Math.exp(-Math.max(0, s - b) / 14));
+      w.wet = Math.max(w.wet, smooth((s - a) / (3 * bar)) * Math.exp(-Math.max(0, s - b) / 7));
       w.glass = Math.max(w.glass, s < a - bar ? 0 : 0.012 + 0.6 * smooth((s - a) / (3 * bar)) * (1 - smooth((s - b) / 6)));
       if (s > out - 0.1) w.burst = Math.max(w.burst, smooth((s - out + 0.1) / 0.3) * Math.exp(-(s - out) / (3 * bar)));
       if (s > a - 14 && s < b - 6) w.sky = true;
@@ -120,16 +120,17 @@ export class Weather {
   private sheet(z: number, scale: number, seed: number) {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
     const all = Fn(() => {
-      const p = positionLocal.xy, dir = normalize(vec2(SU.speed.negate(), -8)), along = dot(p, dir), across = dot(p, vec2(dir.y.negate(), dir.x));
+      const p = positionLocal.xy;
       const sum = float(0).toVar();
-      for (const [k, L, o] of [[9 / scale, 3.2 * scale, 0], [15 / scale, 2.3 * scale, 31]]) {
+      for (const [k, L, o, lean] of [[9 / scale, 3.2 * scale, 0, -8.6], [15 / scale, 2.3 * scale, 31, -7]]) {
+        const dir = normalize(vec2(SU.speed.negate(), lean)), along = dot(p, dir), across = dot(p, vec2(dir.y.negate(), dir.x));
         const lane = across.mul(k), id = floor(lane), h = hash(id.add(o + 200 + seed * 77)), u = along.sub(this.fall.mul(h.mul(0.25).add(0.9))).div(L).add(h.mul(17)), c = hash(floor(u).mul(13).add(id.mul(7)).add(o + 900));
         const x = abs(fract(lane).sub(0.5).add(c.sub(0.5).mul(0.6))).div(k), px = fwidth(across).max(0.0005), wide = px.max(0.003 * scale);
-        const f = fract(u), body = smoothstep(0.0, 0.12, f).mul(smoothstep(0.3, 0.16, f));
+        const f = fract(u), end = fract(c.mul(37)).mul(0.22).add(0.09), body = smoothstep(0.0, end.mul(0.4), f).mul(smoothstep(end, end.mul(0.5), f)).mul(fract(c.mul(91)).mul(0.7).add(0.5));
         sum.addAssign(smoothstep(wide.mul(1.3), wide.mul(0.2), x).mul(body).mul(smoothstep(this.pour.mul(0.8), this.pour.mul(0.8).sub(0.1), c)).mul(float(0.003 * scale).div(wide).min(1)));
       }
       const v = normalize(positionWorld.sub(cameraPosition));
-      return vec4(airColour(vec3(v.x, 0, v.z)).mul(1.5).add(0.03), sum.min(1).mul(0.34));
+      return vec4(airColour(vec3(v.x, 0, v.z)).mul(1.12).add(0.02), sum.min(1).mul(0.24));
     })();
     m.colorNode = all.rgb; m.opacityNode = all.a;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(z * 9, z * 4).translate(0, 2, -z), m);

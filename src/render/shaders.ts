@@ -49,6 +49,8 @@ export const SURF = {
   hill: 20,
   // Cut card (models-paper.ts): from 21 in the middle to 21.4 at the edge.
   card: 21,
+  // The solid inside of a crown or hedge, under its leaves (foliage.ts): dark and matt, wet or dry.
+  core: 23,
 } as const;
 
 type Vec3 = [number, number, number];
@@ -288,7 +290,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const stripe = smoothstep(0.42, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))).mul(smoothstep(0.58, 0.5, fract(wp.y.mul(0.25).sub(U.beatPhase))));
   const tripCol = mix(trippy, palette(bands.add(0.5)), stripe.mul(0.7));
   // --- card: flat colour with a white cut edge; with the ink gone, cream with a pencil outline and hatching
-  const isCard = step(20.6, id), rim = id.sub(21).div(0.4).clamp(0, 1);
+  const isCard = step(20.6, id).mul(step(id, 22)), rim = id.sub(21).div(0.4).clamp(0, 1);
   const wide = clamp(length(fwidth(p)).mul(3), 0, 0.35); // (a line far off is drawn wider, or it would vanish)
   const pen = smoothstep(float(0.42).sub(wide), float(0.55).sub(wide), rim.add(mx_noise_float(p.mul(2.3)).mul(0.16))).mul(smoothstep(0.98, 0.8, rim));
   const hatch = smoothstep(0.3, 0.1, abs(fract(p.x.add(p.y).mul(1.6)).sub(0.5))).mul(aaFade(p.xy, 0.62)).mul(smoothstep(0.35, 0.1, dot(base, vec3(0.3, 0.6, 0.1)))).mul(0.5);
@@ -303,6 +305,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
     .sub(is(SURF.metal).mul(float(0.5).sub(rust.mul(0.35))))
     .sub(max(is(SURF.glass), pane.mul(curtain.mul(0.5).oneMinus())).mul(0.86))
     .sub(isLeaf.mul(0.32))
+    .add(is(SURF.core))
     .sub(is(SURF.tile).mul(0.25))
     .sub(is(SURF.paint).mul(0.55))
     .add(is(SURF.foliage).mul(0.05))
@@ -326,7 +329,7 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   // Trip looks make the scenery dance: a squash on the kick and a wobble that travels up.
   // (Once placed, the model is in world-aligned mesh space, ground at y = 0, so only shear and
   // squash about the ground: no scaling about the far-away mesh origin.)
-  m.positionNode = sway(TRIP, is(SURF.leaf));
+  m.positionNode = sway(TRIP, is(SURF.leaf).add(is(SURF.core)));
 
   // Lit windows at dusk; in trip mode surfaces glow with the kick.
   // Every room has its own lamp: amber or cooler, bright or barely on, and it falls off towards the ceiling.

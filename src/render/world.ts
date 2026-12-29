@@ -283,10 +283,11 @@ export class World {
     }
     if (this.cart) dir.copy(MOON);
     if (this.ship) dir.copy(STAR);
-    this.sun.position.copy(dir).multiplyScalar(100);
     this.sunDir.copy(dir);
     // (Once the sun is down, what light there is comes from higher up.)
     if (day.elev < 3 && !this.cart && !this.ship) { this.sunDir.y = Math.sin(THREE.MathUtils.degToRad(3 + (3 - day.elev) * 2.5)); this.sunDir.normalize(); }
+    // (From where the train is, not from where the line starts: this runs after the camera has moved.)
+    this.sun.position.copy(this.sun.target.position).addScaledVector(this.sunDir, 200);
     AIR.sunDir.value.copy(dir);
     AIR.stars.value = day.stars;
     this.night = THREE.MathUtils.clamp((12 - day.elev) / 12, 0, 1);
@@ -1020,7 +1021,7 @@ export class World {
       const v = rig.speedAt(s);
       const focal = 1 / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * this.camera.aspect);
       SU.speed.value = v;
-      FX_UNIFORMS.blurK.value = v * (1 / 100) * focal * Math.cos(yaw) * (this.blurScale ?? 1);
+      FX_UNIFORMS.blurK.value = v * (1 / 140) * focal * Math.cos(yaw) * (this.blurScale ?? 1);
       FX_UNIFORMS.blurDir.value.set(1, 0);
     } else FX_UNIFORMS.blurK.value = 0;
     const trainX = tmpPos.x;
