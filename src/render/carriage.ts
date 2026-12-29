@@ -95,11 +95,12 @@ function makePaneMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
     const w = P.xy.sub(vec2(floor(P.x.div(S.pitch).add(0.5)).mul(S.pitch), S.bottom));
     const arc = length(w.sub(vec2(0.25, -0.7)));
     const wipe = mx_noise_float(vec3(arc.mul(55), w.x.mul(1.2), 3)).mul(0.5).add(0.5);
-    const dust = mx_noise_float(vec3(w.mul(7), 1)).mul(0.5).add(0.5).mul(mx_noise_float(vec3(w.mul(90), 2)).mul(0.5).add(0.5));
+    // (Fine, never blotchy: blotches as big as a far window look like mould on the houses.)
+    const dust = mx_noise_float(vec3(w.mul(7), 1)).mul(0.12).add(0.5).mul(mx_noise_float(vec3(w.mul(90), 2)).mul(0.5).add(0.5));
     const low = exp(w.y.max(0).mul(-9)).add(exp(float(S.width / 2).sub(abs(w.x)).max(0).mul(-14)).mul(0.6));
-    const dirt = wipe.mul(0.25).add(dust.mul(0.7)).add(low.mul(dust.add(0.3)).mul(1.4));
+    const dirt = wipe.mul(0.4).add(dust.mul(0.6)).add(low.mul(dust.add(0.3)).mul(1.4));
     const mu = max(dot(v, AIR.sunDir), 0);
-    const flare = AIR.sun.mul(pow(mu, 5.0).mul(0.05).add(0.0022)).mul(dirt);
+    const flare = AIR.sun.mul(pow(mu, 12.0).mul(0.07).add(pow(mu, 4.0).mul(0.006)).add(0.0022)).mul(dirt);
     return mirror.mul(F).add(flare);
   })();
   return m;

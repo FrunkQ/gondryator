@@ -337,7 +337,8 @@ export function makeSceneryMaterial(opts: { trip?: any } = {}): THREE.MeshStanda
   const tripGlow = tripCol.mul(TRIPPED).mul(float(0.12).add(U.kick.mul(1.2)).add(stripe.mul(1.5)));
   // Glowing parts (beacons, comet tails, stars) light themselves.
   // Lamps and signs: lit by day, blazing at night.
-  const selfGlow = base.mul(is(SURF.glow)).mul(float(0.7).add(U.night.mul(1.5)));
+  // (A lamp's glass is brightest where you look straight into it.)
+  const selfGlow = base.mul(is(SURF.glow)).mul(abs(dot(normalWorldGeometry, normalize(cameraPosition.sub(positionWorld)))).mul(0.6).add(0.4)).mul(float(0.7).add(U.night.mul(1.5)));
   m.emissiveNode = winGlow.add(tripGlow).add(selfGlow).add(real.mul(isCard).mul(PAPER.lamp))
     .add(real.mul(UNDER).mul(step(cameraPosition.z, positionWorld.z)).mul(normalWorldGeometry.y.negate().mul(0.5).add(0.62).clamp(0, 1)));
   return m;
@@ -349,7 +350,7 @@ export function makeLeafMaterial(opts: { trip?: any } = {}): THREE.MeshLambertNo
   const wp = positionWorld;
   const green = vertexColor().rgb.mul(mix(vec3(1), vec3(1.35, 1.02, 0.62), pow(instanceSeed, 3.0).mul(0.8))).mul(instanceTint);
   const trippy = varying(pow(palette(wp.y.mul(0.08).add(U.hue).add(sin(wp.x.mul(0.05).add(U.showTime.mul(0.3))).mul(0.4))), vec3(2.2)).mul(float(0.55).add(U.kick.mul(0.5))), 'vLeafTrip');
-  const m = leafLit(mix(green, trippy, TRIP), vec3(2.0, 1.84, 0.79));
+  const m = leafLit(mix(green, trippy, TRIP), vec3(1.6, 1.52, 0.74));
   m.positionNode = sway(TRIP, float(1));
   return m;
 }

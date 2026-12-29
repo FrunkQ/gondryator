@@ -108,12 +108,17 @@ export function canopy(x: number, y: number, z: number, r: number, color: number
   for (let i = 0; i < count; i++) {
     // Spread round a dome (golden angle), more to the top and sides than underneath.
     const v = (i + 0.5) / count, el = Math.asin(1 - 1.45 * v), az = i * 2.39996 + rnd() * 0.6 + seed;
-    const reach = rnd(), d = r * (0.5 + reach * 0.36), size = r * (0.42 - reach * 0.17 + rnd() * 0.12), up = Math.sin(el);
+    const reach = rnd(), d = r * (0.5 + reach * 0.36), size = r * (i % 4 === 1 ? 0.52 : 0.36 - reach * 0.12 + rnd() * 0.12), up = Math.sin(el);
     // (Underneath, one side has lost its lowest boughs.)
     if (count > 6 && up < -0.05 && Math.cos(az - bare) > 0.35) continue;
     lumps.push({ c: new THREE.Vector3(x + Math.cos(az) * Math.cos(el) * d * wide + Math.cos(lean) * off * (up + 0.4), y + up * d * flat * (1 + 0.16 * rnd()), z + Math.sin(az) * Math.cos(el) * d * deepZ + Math.sin(lean) * off * (up + 0.4)), r: size });
   }
   if (r > 1.5) lumps.push({ c: centre.clone(), r: r * 0.4 });
+  // A leading shoot, and a low bough or two on their own.
+  if (r > 1.6 && count > 6) {
+    lumps.push({ c: new THREE.Vector3(x + Math.cos(lean) * r * 0.25, y + r * flat * (0.92 + rnd() * 0.2), z), r: r * 0.27 });
+    for (let i = 0; i < 2; i++) { const a = bare + 2.2 + i * 1.9 + rnd() * 0.5; lumps.push({ c: new THREE.Vector3(x + Math.cos(a) * r * 0.62, y - r * flat * (0.72 + rnd() * 0.16), z + Math.sin(a) * r * 0.5), r: r * 0.2 }); }
+  }
   const low = y - r * flat, bark = o.bark ?? 0x4a3a2c;
   const fork = new THREE.Vector3(x, y - r * flat * 0.75, z);
   lumps.forEach((l, i) => {
