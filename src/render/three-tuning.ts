@@ -1,4 +1,4 @@
-// Three habits of three.js that made shaders slow to build, put right from outside (no patched copy to keep up).
+// Four habits of three.js that made shaders slow to build, put right from outside (no patched copy to keep up).
 
 import type * as THREE from 'three/webgpu';
 
@@ -24,6 +24,22 @@ export function tuneRenderer(renderer: THREE.WebGPURenderer) {
     };
     return b;
   };
+  // A shader is written for the targets it draws into, which three reads off the renderer as it goes. Built in slices
+  // between frames, one could find the renderer pointing somewhere else by its next slice: it came out with no glow
+  // output, and every frame that used it was thrown away. So each keeps to the targets it was asked for, and two
+  // shaders for different targets are never taken for the same one.
+  const contexts = r._renderContexts, nodes = r._nodes;
+  if (contexts && nodes) {
+    const get = contexts.get;
+    contexts.get = function (target: unknown, ...rest: unknown[]) { const c = get.call(this, target, ...rest); c.drawsInto = target ?? null; return c; };
+    nodes.getForRenderCacheKey = (o: any) => o.initialCacheKey + (o.context?.mrt ? '-' + o.context.mrt.id : '');
+    r.debug.onNodeBuilderCreated = (b: any, o: any) => {
+      const c = o.context, stage = b.setShaderStage, step = b.setBuildStage;
+      const hold = () => { if (c?.mrt && r.getMRT() !== c.mrt && c.drawsInto) { r.setRenderTarget(c.drawsInto); r.setMRT(c.mrt); } };
+      b.setShaderStage = function (x: unknown) { hold(); return stage.call(this, x); };
+      b.setBuildStage = function (x: unknown) { hold(); return step.call(this, x); };
+    };
+  }
   // To cast a shadow three works out a surface's whole colour, only to use its alpha. A surface marked
   // `userData.solidShadow` has no holes in it, so its shadow needs its shape and nothing more.
   const shadow = r._getShadowNodes;

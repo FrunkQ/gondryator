@@ -179,6 +179,15 @@
       ride.querySelector('.say').textContent = 'Fetching the ride'; ride.querySelector('.load').style.width = '3%';
       window.__ride = ride.dataset.ride;
     });
+    // The app itself failed to arrive (a dropped connection, or a new version landing that very second): have
+    // another go by itself, three times at most, then say so.
+    addEventListener('error', function (e) {
+      if (!e.target || e.target.tagName !== 'SCRIPT' || window.app) return;
+      var n = 0; try { n = Number(sessionStorage.getItem('gondryator.again')) || 0; sessionStorage.setItem('gondryator.again', n < 3 ? n + 1 : 0); } catch (x) { n = 3; }
+      if (n < 3) setTimeout(function () { location.reload(); }, 1500 * (n + 1));
+      var say = document.querySelector('#start .ride.picked .say') || document.querySelector('#start .ride .say');
+      if (say) say.textContent = n < 3 ? 'Trying again' : 'Would not load. Reload the page';
+    }, true);
   </script>
   <script type="module" src="/src/main.ts"></script>
 </body>

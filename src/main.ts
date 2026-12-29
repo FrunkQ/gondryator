@@ -1627,6 +1627,7 @@ declare const __BUILD__: string;
 console.info(`Gondryator ${__BUILD__}`);
 const app = new App();
 (window as any).app = app;
+try { sessionStorage.removeItem('gondryator.again'); } catch { /* private window */ }
 $('#fork a').title += ` (build ${__BUILD__})`;
 const started = app.start().catch(e => {
   console.error(e);
