@@ -14,6 +14,7 @@
 
 import type { Score, ScoreEvent } from '../score/types';
 import type { DeepNote } from './deep.worker';
+import type { Reel } from '../audio/reel';
 
 const WINDOW = 20;
 const MARGIN = 20;
@@ -47,6 +48,49 @@ const worker = () => shared ??= new Worker(new URL('./deep.worker.ts', import.me
 export function warmDeep() {
   if (deepPrecheck()) return;
   try { worker().postMessage({ type: 'warm', modelUrl: modelUrl() }); } catch { /* it will say so when it is needed */ }
+}
+
+/** Seconds each side of a window that are read with it, so no note is cut in half (as in the worker). */
+const PRE = 1, POST = 2;
+let asked = 0;
+/** Windows being read ahead now, to be told if the worker goes away. */
+const answers = new Map<number, (m: { notes: DeepNote[] | null; speed: number }) => void>();
+
+/** The first window of a reel that is all there and not read yet, or null when there is nothing to do for now. */
+export function unread(reel: Reel): number | null {
+  for (let a = 0; a < reel.sec; a += WINDOW) {
+    if (!reel.done && a + WINDOW + POST > reel.sec) return null;
+    if (!reel.notes.has(a)) return a;
+  }
+  return null;
+}
+
+/**
+ * Read one window of a song that is still to come, and leave its notes on the reel. `gentle` while a ride
+ * is under way: a slice at a time, so the frames come first. Resolves to how fast the machine reads
+ * (times real time), or 0 if it could not.
+ */
+export async function readAhead(reel: Reel, a: number, gentle: boolean, minSpeed = MIN_SPEED): Promise<number> {
+  const b = Math.min(reel.sec, a + WINDOW), off = Math.max(0, a - PRE);
+  const x = reel.mono(off, b + POST);
+  if (x.length < reel.rate / 2) { reel.notes.set(a, []); return Infinity; }
+  const buf = new AudioBuffer({ length: x.length, numberOfChannels: 1, sampleRate: reel.rate });
+  buf.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
+  const pcm = await resample(buf, 22050);
+  const id = ++asked, w = worker();
+  const hear = (ev: MessageEvent) => { if (ev.data.type === 'ahead') answers.get(ev.data.id)?.(ev.data); else if (ev.data.type === 'error' && ev.data.job === undefined) lost(); };
+  const lost = () => answers.get(id)?.({ notes: null, speed: 0 });
+  w.addEventListener('message', hear);
+  w.addEventListener('error', lost);
+  const m = await new Promise<{ notes: DeepNote[] | null; speed: number }>(resolve => {
+    answers.set(id, resolve);
+    w.postMessage({ type: 'ahead', id, pcm, off, a, b, gentle, minSpeed, modelUrl: modelUrl() }, [pcm.buffer]);
+  });
+  answers.delete(id);
+  w.removeEventListener('message', hear);
+  w.removeEventListener('error', lost);
+  if (m.notes) reel.notes.set(a, m.notes);
+  return m.notes ? m.speed : 0;
 }
 
 export class DeepListen {
@@ -113,10 +157,12 @@ export class DeepListen {
     private score: Score,
     private now: () => number,
     private onFinished: (upgraded: Score) => void,
-  ) {}
+    /** Windows already read, while the song waited its turn (readAhead), and how fast that went. */
+    private known: Map<number, DeepNote[]> = new Map(),
+    speed = 0,
+  ) { this.speed = speed; }
 
   async start() {
-    const pcm = await resample(this.audio, 22050);
     const dur = this.audio.duration;
     // From the first window comfortably ahead of the playhead to the end, then back round from
     // the start (those only make the cached copy better).
@@ -126,6 +172,13 @@ export class DeepListen {
     const order = [...Array(n - first).keys()].map(i => first + i).concat([...Array(first).keys()]);
     const windows = order.map(i => [i * WINDOW, Math.min(dur, (i + 1) * WINDOW)] as [number, number]);
     this.total = windows.length;
+    const left = windows.filter(([a]) => !this.known.has(a));
+    if (left.length < windows.length) {
+      this.state = 'running';
+      for (const [a, b] of windows) if (this.known.has(a)) this.onMessage({ type: 'window', a, b, notes: this.known.get(a) });
+    }
+    if (!left.length) { this.onMessage({ type: 'done' }); return; }
+    const pcm = await resample(this.audio, 22050);
     if (this.stopped) return;
     const w = this.worker = worker();
     w.onmessage = (ev: MessageEvent) => { if (ev.data.job === undefined || ev.data.job === this.job) this.onMessage(ev.data); };
@@ -134,7 +187,7 @@ export class DeepListen {
     // gives up if it has not finished within a minute and a half.
     setTimeout(() => { if (this.state === 'checking' && this.worker === w) this.giveUp('the system check did not finish'); }, 90_000);
     this.pacer = window.setInterval(() => this.pace(), 1000);
-    w.postMessage({ type: 'start', job: this.job, pcm, modelUrl: modelUrl(), windows, minSpeed: this.force ? 0 : MIN_SPEED }, [pcm.buffer]);
+    w.postMessage({ type: 'start', job: this.job, pcm, modelUrl: modelUrl(), windows: left, riding: this.riding, minSpeed: this.force ? 0 : MIN_SPEED }, [pcm.buffer]);
   }
 
   private stopped = false;
@@ -153,6 +206,7 @@ export class DeepListen {
     this.state = 'skipped';
     this.stop();
     shared?.terminate(); shared = null; // (something is wrong with it: the next song gets a new one)
+    for (const f of answers.values()) f({ notes: null, speed: 0 });
     this.onChange();
   }
 

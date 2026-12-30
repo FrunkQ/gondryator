@@ -100,14 +100,51 @@ async function listen(model: tf.GraphModel, pcm: Float32Array, batch: number): P
   return out;
 }
 
+/** Read one window: `pcm` starts at `off` seconds into the song, and covers a to b with a little to spare. */
+async function read(model: tf.GraphModel, pcm: Float32Array, off: number, a: number, b: number, batch: number): Promise<DeepNote[]> {
+  if (pcm.length < SR / 2) return [];
+  const [frames, onsets, contours] = await listen(model, pcm, batch);
+  const raw = noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, 0.5, 0.3, 5, true, null, null, true)));
+  const notes: DeepNote[] = [];
+  for (const n of raw) {
+    const t = n.startTimeSeconds + off;
+    if (t < a || t >= b) continue; // the pre- and post-roll belong to the neighbouring windows
+    const bends = n.pitchBends ?? [];
+    notes.push({ t, d: n.durationSeconds, p: n.pitchMidi, a: n.amplitude, bend: bends.length ? (Math.max(...bends) - Math.min(...bends)) / 3 : 0 });
+  }
+  return notes;
+}
+
+// Windows of songs still to come (readAhead in deep.ts). They wait for the song being ridden, and are read when
+// it is done, or while it rests well ahead of the music.
+interface Ahead { id: number; pcm: Float32Array; off: number; a: number; b: number; gentle: boolean; minSpeed: number; modelUrl: string }
+const ahead: Ahead[] = [];
+/** The job reading the song being ridden, 0 when there is none. */
+let busy = 0, reading = false;
+async function readAhead() {
+  if (reading) return;
+  reading = true;
+  while (ahead.length && (!busy || hold)) {
+    const m = ahead.shift()!;
+    try {
+      const { model, speed } = await prepare(m.modelUrl);
+      const notes = speed < m.minSpeed ? null : await read(model, m.pcm, m.off, m.a, m.b, tf.getBackend() !== 'webgl' || m.gentle ? 1 : BATCH);
+      post({ type: 'ahead', job: -1, id: m.id, notes, speed });
+    } catch (e) { post({ type: 'ahead', job: -1, id: m.id, notes: null, speed: 0, message: (e as Error).message ?? String(e) }); }
+  }
+  reading = false;
+}
+
 self.onmessage = async (ev: MessageEvent<DeepStart>) => {
   const m = ev.data as any;
+  if (m.type === 'ahead') { ahead.push(m); void readAhead(); return; }
   if (m.type === 'pace') { hold = m.hold; riding = m.riding; return; }
-  if (m.type === 'cancel') { job++; hold = false; return; }
+  if (m.type === 'cancel') { job++; busy = 0; hold = false; void readAhead(); return; }
   if (m.type === 'warm') { try { await prepare(m.modelUrl); } catch { /* the real start will say why */ } return; }
   if (m.type !== 'start') return;
-  const mine = ++job, id = m.job;
+  const mine = busy = ++job, id = m.job;
   hold = false;
+  riding = !!m.riding; // (or it would keep the last song's gentle pace, even at the station)
   try {
     const { model, speed } = await prepare(m.modelUrl);
     if (mine !== job) return;
@@ -115,24 +152,17 @@ self.onmessage = async (ev: MessageEvent<DeepStart>) => {
     if (speed < m.minSpeed) return;
     const t0 = performance.now(), gpu = tf.getBackend() === 'webgl';
     for (const [a, b] of m.windows) {
-      while (hold && mine === job) await new Promise(r => setTimeout(r, 250));
+      while (hold && mine === job) { void readAhead(); await new Promise(r => setTimeout(r, 250)); }
       const from = Math.max(0, Math.round((a - PRE) * SR)), to = Math.min(m.pcm.length, Math.round((b + POST) * SR));
-      if (to - from < SR / 2) { post({ type: 'window', job: id, a, b, notes: [] }); continue; }
-      const [frames, onsets, contours] = await listen(model, m.pcm.subarray(from, to), !gpu || riding ? 1 : BATCH);
+      const notes = await read(model, m.pcm.subarray(from, to), from / SR, a, b, !gpu || riding ? 1 : BATCH);
       if (mine !== job) return;
-      const raw = noteFramesToTime(addPitchBendsToNoteEvents(contours, outputToNotesPoly(frames, onsets, 0.5, 0.3, 5, true, null, null, true)));
-      const off = from / SR;
-      const notes: DeepNote[] = [];
-      for (const n of raw) {
-        const t = n.startTimeSeconds + off;
-        if (t < a || t >= b) continue; // the pre- and post-roll belong to the neighbouring windows
-        const bends = n.pitchBends ?? [];
-        notes.push({ t, d: n.durationSeconds, p: n.pitchMidi, a: n.amplitude, bend: bends.length ? (Math.max(...bends) - Math.min(...bends)) / 3 : 0 });
-      }
       post({ type: 'window', job: id, a, b, notes, wallSec: (performance.now() - t0) / 1000 });
     }
     post({ type: 'done', job: id, wallSec: (performance.now() - t0) / 1000 });
   } catch (e) {
     if (mine === job) post({ type: 'error', job: id, message: (e as Error).message ?? String(e) });
+  } finally {
+    if (busy === mine) busy = 0;
+    void readAhead();
   }
 };

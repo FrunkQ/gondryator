@@ -26,10 +26,8 @@ export class Player {
     this.gain.connect(this.ctx.destination);
   }
 
-  async decode(data: ArrayBuffer): Promise<AudioBuffer> {
-    this.buffer = await this.ctx.decodeAudioData(data);
-    return this.buffer;
-  }
+  /** Put a song on, at its start. */
+  load(audio: AudioBuffer) { this.pause(); this.buffer = audio; this.offset = 0; }
 
   get latency() {
     return (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0);

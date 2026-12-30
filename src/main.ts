@@ -32,7 +32,7 @@ import { PACKS, findPack } from './packs';
 import type { Pack } from './packs/types';
 import AnalysisWorker from './analysis/worker?worker&inline';
 import { Analyzer } from './analysis/analyzer';
-import { DeepListen, deepPrecheck, warmDeep } from './analysis/deep';
+import { DeepListen, deepPrecheck, readAhead, unread, warmDeep } from './analysis/deep';
 import { SoundPass, soundsPrecheck } from './analysis/sounds';
 import { DEFAULT_TUNING, isDefaultTuning, type Tuning } from './analysis/tuning';
 import type { AutoTuneResult } from './analysis/autotune';
@@ -41,14 +41,20 @@ import { FrameAnalyser, perf } from './ui/frames';
 import { Dyno, type DynoResult, type Rehearsal } from './ui/dyno';
 import { synthScore, SYNTH_DROP } from './score/synth';
 import { QUALITY, setQualityLevel } from './render/quality';
-import { ListenAlong, canListenAlong } from './audio/listen';
+import { ListenAlong, canListenAlong, type TabSong } from './audio/listen';
+import { SongReel, TapeReel, type Reel } from './audio/reel';
 import { Playlist, isAudio, canPickFolder, pickFolder, rememberFolder, lastFolder, regainAccess, type Track } from './ui/playlist';
 
 /** Settings auto-tune found for one song (keyed by the file's hash), if any. */
+/** A song from listening along is only ever heard once, so what is learned about it is not stored for next time. */
+const passing = (hash: string) => hash.startsWith('tab-');
+const passingTuning = new Map<string, Tuning>();
 function songTuning(hash: string): Tuning | null {
+  if (passing(hash)) return passingTuning.get(hash) ?? null;
   try { const j = localStorage.getItem('gondryator.tuning.' + hash); return j ? { ...DEFAULT_TUNING, ...JSON.parse(j) } : null; } catch { return null; }
 }
 function saveSongTuning(hash: string, t: Tuning) {
+  if (passing(hash)) { passingTuning.set(hash, t); return; }
   try { localStorage.setItem('gondryator.tuning.' + hash, JSON.stringify(t)); } catch { /* private window */ }
 }
 
@@ -60,6 +66,25 @@ function savedTuning(): Tuning {
 const DISPLAY_LEAD = 0.025;
 const params = new URLSearchParams(location.search);
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+/** A song opened and ready to ride, with whatever has been read of it so far. */
+interface Song {
+  name: string;
+  hash: string;
+  tags: ReturnType<typeof readTags>;
+  audio: AudioBuffer;
+  tuning: Tuning;
+  score: Score;
+  /** The score came whole from the cache. */
+  cached: boolean;
+  /** The sound, and the notes deep listen has already read from it. */
+  reel: Reel;
+  /** The fast parser at work on it, while it waits its turn; `parsed` is how far it has got, and in how long. */
+  worker: Worker | null;
+  parsed: { sec: number; wall: number };
+  /** The sound pass, if it is listening ahead. */
+  sounds: SoundPass | null;
+}
 
 type Phase = 'landing' | 'title' | 'run' | 'ended';
 
@@ -144,12 +169,21 @@ class App {
   private deepFor: Score | null = null;
   private sounds: SoundPass | null = null;
   private audioBuf: AudioBuffer | null = null;
-  private lastFile: { buf: ArrayBuffer; name: string } | null = null;
+  /** Loads the song now on again (new parser settings). */
+  private reload: (() => Promise<void>) | null = null;
+  /** Which load is the latest: an older one still under way gives up. */
+  private loads = 0;
+  /** The next song, being opened and read while this one plays. */
+  private ahead: { track: Track; song: Promise<Song>; opened: Song | null } | null = null;
+  /** The song being ridden's reel, and how fast deep listen reads here (0 until known, -1 when too slow to read ahead). */
+  private reel: Reel | null = null;
+  private readSpeed = 0;
+  private readingAhead = false;
+  private readAgainAt = 0;
   /** Shuffle play over a folder: the next ride starts when this one reaches its terminus. */
   private playlist: Playlist | ListenAlong | null = null;
   private waitShown = '';
   private advancing = false;
-  private preStarted = false;
   private tuner!: TuningScreen;
   private frames!: FrameAnalyser;
   /** What was on screen last frame, so the frame analyser can say what changed. */
@@ -178,6 +212,9 @@ class App {
     this.world.renderer.setAnimationLoop(this.frame);
     this.vr = new VR(() => this.world.renderer, $<HTMLButtonElement>('#vr'), t => this.toast(t, 4000));
     void this.vr.init();
+    // A hidden page (you are over in the music tab) draws no frames, and the next song would wait for you to
+    // come back: with a playlist on, keep things moving with a frame a second.
+    setInterval(() => { if (document.hidden && this.playlist && performance.now() - this.lastFrame > 900) this.frame(performance.now()); }, 1000);
     if (params.has('demo')) void this.loadDemo();
     // The gatekeeper: test the machine while the rider looks for a song (not in the stepped-clock tests).
     this.testMachine();
@@ -407,9 +444,10 @@ class App {
   private startPlaylist(pl: Playlist | ListenAlong) {
     if (pl instanceof Playlist && !pl.size) { this.toast(`No music found in ${pl.name}`, 3500); return; }
     if (this.playlist instanceof ListenAlong && this.playlist !== pl) this.playlist.stop();
+    this.dropAhead();
     this.playlist = pl;
     if (pl instanceof ListenAlong) {
-      this.toast('Listening along. The ride runs one song behind the tab, so it can see each whole song coming: it starts when the first song ends. (Your own music files are still the best ride.)', 8000);
+      this.toast('Listening along. The ride runs one song behind the tab, so it can see each whole song coming: it starts when the first song ends. If your music player crossfades, turn that off. (Your own music files are still the best ride.)', 8000);
       return;
     }
     $('#next').classList.remove('hidden');
@@ -427,9 +465,19 @@ class App {
         const t = pl.next();
         if (!t) { this.toast('The next song is still recording', 2500); return; }
         try {
-          const f = await t.get();
           this.midi = null;
-          await this.loadAudio(await f.arrayBuffer(), f.name);
+          const ahead = this.ahead?.track === t ? this.ahead : null;
+          if (!ahead) this.dropAhead();
+          this.ahead = null;
+          if (ahead || 'reel' in t) {
+            // (Already open, as a rule: it was read while the last song played.)
+            const song = ahead?.song ?? this.openTrack(t);
+            const tags = ahead?.opened?.tags ?? ('reel' in t ? tabTags(t as TabSong) : (await song).tags);
+            await this.ride(tags, () => song);
+          } else {
+            const f = await t.get();
+            await this.loadAudio(await f.arrayBuffer(), f.name);
+          }
           return;
         } catch (e) {
           console.warn('playlist: skipping', t.name, e);
@@ -439,28 +487,118 @@ class App {
     } finally { this.advancing = false; }
   }
 
+  /** Opens a song: decodes it, and finds the settings and any score kept from an earlier ride. */
+  private async openSong(buf: ArrayBuffer, name: string): Promise<Song> {
+    const tags = readTags(buf, name), hash = await hashFile(buf);
+    const audio = await this.player.ctx.decodeAudioData(buf.slice(0));
+    return this.songOf(name, tags, hash, audio, new SongReel(audio));
+  }
+
+  /** The next song in the playlist, from its file or from the recording of the tab. */
+  private async openTrack(t: Track): Promise<Song> {
+    if ('reel' in t) {
+      const tab = t as TabSong;
+      return this.songOf(t.name, tabTags(tab), `tab-${tab.n}-${Math.random().toString(36).slice(2, 10)}`, await tab.reel.audio(), tab.reel);
+    }
+    const f = await t.get();
+    return this.openSong(await f.arrayBuffer(), f.name);
+  }
+
+  private async songOf(name: string, tags: Song['tags'], hash: string, audio: AudioBuffer, reel: Reel): Promise<Song> {
+    // Settings saved for this song (by auto-tune or the tuning screen) win over the general ones.
+    const tuning = songTuning(hash) ?? this.tuning;
+    const kept = this.midi || passing(hash) || !isDefaultTuning(tuning) ? null : await loadScore(hash);
+    const cached = !!kept?.final;
+    const score = cached ? kept! : emptyScore({ title: tags.title, artist: tags.artist, album: tags.album, year: tags.year, durationSec: audio.duration, art: null, hash }, audio.duration);
+    score.track.year = tags.year;
+    return { name, tags, hash, audio, tuning, score, cached, reel, worker: null, parsed: { sec: 0, wall: 0 }, sounds: null };
+  }
+
   /**
-   * While one song plays, the next one in the shuffle is parsed in the background and cached, so
-   * it pulls away from its station almost at once, with its whole shape already known.
+   * While one song plays, the next is opened and read, so it pulls away from its station almost at
+   * once with its whole shape already known: the fast parser first, then the sound pass, with deep
+   * listen working through it (and through whatever a tab is playing now) whenever the song being
+   * ridden can spare it. Called every frame; each step starts as soon as the one before it is done.
    */
-  private async preanalyse(t: Track) {
+  private lookAhead() {
+    const pl = this.playlist;
+    if (!pl) return;
+    const next = pl.peek();
+    // (The song being ridden is parsed first.)
+    if (next && next !== this.ahead?.track && !this.advancing && (!this.score || this.score.final)) {
+      this.dropAhead();
+      const a: App['ahead'] = this.ahead = { track: next, song: this.openTrack(next), opened: null };
+      a!.song.then(song => {
+        a!.opened = song;
+        if (this.ahead === a) this.parseAhead(song);
+      }, e => console.warn('playlist: could not open the next song', next.name, e)); // (and playNext will skip it)
+    }
+    this.readNotesAhead();
+  }
+
+  private parseAhead(song: Song) {
+    if (song.score.final) { this.hearAhead(song); return; }
     try {
-      const f = await t.get();
-      const buf = await f.arrayBuffer();
-      const hash = await hashFile(buf);
-      if (!isDefaultTuning(songTuning(hash) ?? this.tuning) || (await loadScore(hash))?.final) return;
-      const tags = readTags(buf, f.name);
-      const audio = await this.player.ctx.decodeAudioData(buf.slice(0));
-      const score = emptyScore({ title: tags.title, artist: tags.artist, album: tags.album, year: tags.year, durationSec: audio.duration, art: null, hash }, audio.duration);
-      const w = new AnalysisWorker();
+      const w = song.worker = new AnalysisWorker();
       w.onmessage = (ev: MessageEvent) => {
-        if (ev.data.type !== 'delta') return;
-        applyDelta(score, ev.data.delta);
-        if (ev.data.delta.final) { score.final = true; void saveScore(score); w.terminate(); }
+        const m = ev.data;
+        if (m.type === 'progress') song.parsed = { sec: m.analyzedSec, wall: m.wallSec };
+        if (m.type !== 'delta') return;
+        applyDelta(song.score, m.delta);
+        if (!m.delta.final) return;
+        w.terminate();
+        song.worker = null;
+        this.keep(song.score, song.tuning);
+        this.hearAhead(song);
       };
-      w.onerror = () => w.terminate();
-      w.postMessage({ type: 'start', pcm: toMono(audio), sampleRate: audio.sampleRate, throttleMsPerSec: 0, tuning: this.tuning });
-    } catch (e) { console.warn('playlist: could not pre-parse', t.name, e); }
+      // (Then the ride parses it itself, from the start.)
+      w.onerror = () => { w.terminate(); song.worker = null; song.score = emptyScore(song.score.track, song.audio.duration); };
+      w.postMessage({ type: 'start', pcm: toMono(song.audio), sampleRate: song.audio.sampleRate, throttleMsPerSec: 0, tuning: song.tuning });
+    } catch (e) { console.warn('playlist: could not parse ahead', song.name, e); }
+  }
+
+  /** The sound pass over the next song, once it is parsed. */
+  private hearAhead(song: Song) {
+    if (this.ahead?.opened !== song || !this.soundsWanted(song.score)) return;
+    const pass: SoundPass = song.sounds = new SoundPass(song.audio, song.score, () => {}, () => { if (song.sounds === pass) this.keep(song.score, song.tuning); });
+    void pass.start().catch(() => { pass.state = 'skipped'; });
+  }
+
+  /** Deep listen, one window at a time, over the songs to come: the oldest first, down to what the tab is playing now. */
+  private readNotesAhead() {
+    if (this.readingAhead || this.readSpeed < 0 || this.p < this.readAgainAt) return;
+    const want = this.deepWanted();
+    if (typeof want === 'string' || this.midi) return;
+    const next = this.ahead?.opened;
+    const reels: Reel[] = this.playlist instanceof ListenAlong ? [...(next ? [next.reel] : []), ...this.playlist.reels]
+      : next && !next.score.analysis.engine.includes('basic-pitch') ? [next.reel] : [];
+    for (const reel of reels) {
+      if (reel === this.reel) continue;
+      const a = unread(reel);
+      if (a === null) continue;
+      this.readingAhead = true;
+      const riding = this.phase === 'run';
+      readAhead(reel, a, riding, want.force ? 0 : undefined).catch(() => 0).then(speed => {
+        this.readingAhead = false;
+        this.readSpeed = speed > 0 ? (isFinite(speed) ? speed : this.readSpeed) : -1;
+        // A breath between windows while a ride is under way: there is plenty of time.
+        this.readAgainAt = this.p + (this.phase === 'run' ? 1.5 : 0);
+      });
+      return;
+    }
+  }
+
+  private dropAhead() {
+    const a = this.ahead;
+    this.ahead = null;
+    if (!a) return;
+    const drop = (s: Song) => { s.worker?.terminate(); s.sounds?.stop(); s.worker = s.sounds = null; };
+    if (a.opened) drop(a.opened); else a.song.then(drop, () => {});
+  }
+
+  /** Keep a finished score for next time (only the parser's own settings are cached, and only songs that can come back). */
+  private keep(score: Score, tuning: Tuning) {
+    if (score.final && isDefaultTuning(tuning) && !passing(score.track.hash)) void saveScore(score);
   }
 
   /** Listen along, between rides: the meter, the muffled monitor, and any trouble with the signal. */
@@ -499,13 +637,19 @@ class App {
     await this.loadAudio(makeDemoTrack(), 'Test Tones - Valence Line.wav');
   }
 
-  private async loadAudio(buf: ArrayBuffer, name: string) {
+  private loadAudio(buf: ArrayBuffer, name: string) {
+    const mine = buf.slice(0);
+    return this.ride(readTags(buf, name), () => this.openSong(mine, name));
+  }
+
+  /** Up to the station with a song: its name on the board while it is opened and read. */
+  private async ride(tags: Song['tags'], open: () => Promise<Song>) {
+    const load = ++this.loads;
     this.startPage.hide();
     await this.switching; // (a ride still being swapped in finishes arriving first)
-    this.lastFile = { buf: buf.slice(0), name };
+    if (load !== this.loads) return;
     this.pausedMenu(false);
     if (this.phase !== 'landing') this.resetForNewTrack();
-    this.preStarted = false;
     this.stoppedThisRide = false;
     $('#drop').classList.add('hidden');
     void this.player.ctx.resume();
@@ -515,9 +659,9 @@ class App {
     if (this.dynoRun) this.dynoRun.aborted = true; // the rider's song comes first
     this.dropAt = this.p;
     this.rig.depart(this.p);
-    const tags = readTags(buf, name);
     this.trackInfo = { title: tags.title, artist: tags.artist, album: tags.album };
     if (tags.art) this.art = await loadImage(URL.createObjectURL(tags.art)).catch(() => null);
+    if (load !== this.loads) return;
     // The train rolls up to a board with the song's name, turning to the angled view on the way,
     // and stops there while the analysis and the shader warm-up finish.
     this.titleCross = this.rig.titleArrival();
@@ -527,32 +671,37 @@ class App {
     this.showCard('title', this.titleBoardX(), {
       name: tags.title || 'Untitled', line2: [tags.artist, tags.album].filter(Boolean).join(' · ') || ' ', art: this.art,
     }, { trackside: true });
-    const hash = await hashFile(buf);
-    this.trackHash = hash;
-    // Settings saved for this song (by auto-tune or the tuning screen) win over the general ones.
-    this.trackTuning = songTuning(hash) ?? this.tuning;
-    this.tuner?.setTuning(this.trackTuning);
-    const audioBuf = await this.player.decode(buf.slice(0));
-    this.audioBuf = audioBuf;
-    const track = { title: tags.title, artist: tags.artist, album: tags.album, year: tags.year, durationSec: audioBuf.duration, art: null, hash };
-    const cached = this.midi || !isDefaultTuning(this.trackTuning) ? null : await loadScore(hash);
-    if (cached && cached.final) {
-      this.score = cached;
-      cached.track.year = tags.year;
-      this.analysedSec = cached.track.durationSec;
+    const song = await open();
+    if (load !== this.loads) return; // (another song was picked meanwhile)
+    this.trackHash = song.hash;
+    this.trackTuning = song.tuning;
+    this.tuner?.setTuning(song.tuning);
+    this.reload = () => this.ride(tags, () => this.songOf(song.name, tags, song.hash, song.audio, song.reel));
+    this.player.load(song.audio);
+    this.audioBuf = song.audio;
+    this.reel = song.reel;
+    if (song.reel instanceof TapeReel) song.reel.release();
+    // A sound pass that did not finish in time starts again from the top, with the ride's own.
+    song.sounds?.stop();
+    song.sounds = null;
+    this.score = song.score;
+    if (song.score.final) {
+      this.analysedSec = song.score.track.durationSec;
       this.attachScore();
-      this.toast('Score loaded from cache');
+      if (song.cached) this.toast('Score loaded from cache');
       this.startSounds();
       this.startDeepListen();
       return;
     }
-    this.score = emptyScore(track, audioBuf.duration);
     if (this.midi) this.score.analysis.mode = 'midi';
+    this.analysedSec = song.parsed.sec;
+    this.analysisWall = song.parsed.wall;
     this.attachScore();
     this.startDeepListen(); // (reads alongside the fast parser; its notes go in once there are beats)
     // The sound pass starts at once, alongside the fast parser: intros are full of samples and effects.
     this.startSounds();
-    this.startAnalysis(audioBuf);
+    this.startAnalysis(song.audio, song.worker);
+    song.worker = null;
   }
 
   /** The far window: invented worlds across the aisle, on the same beat. */
@@ -716,7 +865,8 @@ class App {
     if (!params.has('nowarm')) this.world.warmup([board]);
   }
 
-  private startAnalysis(buf: AudioBuffer) {
+  /** The fast parser over the song on now; `running` is one that already started while the song waited its turn. */
+  private startAnalysis(buf: AudioBuffer, running: Worker | null = null) {
     this.worker?.terminate();
     const pcm = toMono(buf), sampleRate = buf.sampleRate;
     let midiPtr = 0;
@@ -740,7 +890,7 @@ class App {
           // (a ride with no signal stop earns back a second of the margin)
           if (!this.stoppedThisRide) learn('extra', Math.max(0, learned('extra', 0) - 1));
           if (this.analysisWall > 1) learn('rate', 0.5 * learned('rate', this.analysedSec / this.analysisWall) + 0.5 * (this.analysedSec / this.analysisWall));
-          if (isDefaultTuning(this.trackTuning)) void saveScore(this.score);
+          this.keep(this.score, this.trackTuning);
           // First play of a song on the default settings: learn better ones in the background.
           if (!this.midi && isDefaultTuning(this.trackTuning) && !params.has('noautotune')) void this.backgroundAutoTune(pcm, sampleRate, this.trackHash);
           this.startDeepListen();
@@ -762,6 +912,11 @@ class App {
       };
       tick();
     };
+    if (running) {
+      this.worker = running;
+      running.onmessage = (ev: MessageEvent) => onMessage(ev.data);
+      return;
+    }
     try {
       const w = new AnalysisWorker();
       this.worker = w;
@@ -852,18 +1007,19 @@ class App {
    * (score.sounds, envelopes.voice). Skipped in the single-file build (no model file), with
    * ?nosounds, on tiny devices, and when the cached score already has it.
    */
+  private soundsWanted(sc: Score) {
+    return import.meta.env.MODE !== 'single' && !params.has('nosounds') && !(sc.sounds && (sc.soundsFrontier ?? 0) >= sc.track.durationSec) && !soundsPrecheck();
+  }
   private startSounds() {
     const sc = this.score, audio = this.audioBuf;
     this.sounds?.stop();
     this.sounds = null;
-    if (import.meta.env.MODE === 'single' || params.has('nosounds') || !sc || !audio) return;
-    if (sc.sounds && (sc.soundsFrontier ?? 0) >= sc.track.durationSec) return;
-    if (soundsPrecheck()) return;
+    if (!sc || !audio || !this.soundsWanted(sc)) return;
     const hash = this.trackHash;
     const pass = new SoundPass(audio, sc, () => {}, () => {
       if (hash !== this.trackHash) return;
       perf.mark(`sound pass done (${sc.sounds?.length ?? 0} cues, ${pass.speed.toFixed(0)}× real time, model ${Math.round(pass.loadMs)} ms)`);
-      if (sc.final && isDefaultTuning(this.trackTuning)) void saveScore(sc);
+      this.keep(sc, this.trackTuning);
     });
     this.sounds = pass;
     void pass.start().catch(() => { pass.state = 'skipped'; });
@@ -908,9 +1064,9 @@ class App {
     const deep = new DeepListen(audio, sc, () => this.player.time, upgraded => {
       if (hash !== this.trackHash) return;
       sc.analysis.engine = upgraded.analysis.engine;
-      if (isDefaultTuning(tuning)) void saveScore(upgraded);
-      this.toast(`Deep listen finished: ${deep.notes} notes transcribed. Next ride on this song uses them all.`, 5000);
-    });
+      this.keep(upgraded, tuning);
+      if (!passing(hash) && !this.reel?.notes.size) this.toast(`Deep listen finished: ${deep.notes} notes transcribed. Next ride on this song uses them all.`, 5000);
+    }, this.reel?.notes, Math.max(0, this.readSpeed));
     this.deep = deep;
     this.deepFor = sc;
     if (sc.final) deep.parsed();
@@ -930,11 +1086,20 @@ class App {
     deep.start().catch(e => { deep.failed = (e as Error).message; deep.state = 'skipped'; deep.onChange(); });
   }
 
+  /** Whether deep listen may read songs ahead here (forced, if the rider asked for it anyway), or why not. The same rules as startDeepListen. */
+  private deepWanted(): { force: boolean } | string {
+    if (import.meta.env.MODE === 'single' || params.has('nodeep')) return 'not in this build';
+    const pref = deepPref(), force = pref === 'try' || params.get('deep') === 'force';
+    if (this.dyno?.light && !params.has('deep') && pref !== 'try') return 'a light machine';
+    if (pref === 'off') return 'switched off';
+    return (force || params.has('deep') ? null : deepPrecheck()) ?? { force };
+  }
+
   /** The 🎧 button: switches deep listen off, back on, or (where it was skipped) tries it anyway. */
   private toggleDeep() {
     const label = $('#deep').textContent ?? '';
     if (/off$/.test(label)) { setDeepPref(null); this.toast('Deep listen on'); }
-    else if (/quick listen/.test(label)) { setDeepPref('try'); this.toast('Trying deep listen on this machine'); }
+    else if (/quick listen/.test(label)) { this.readSpeed = 0; setDeepPref('try'); this.toast('Trying deep listen on this machine'); }
     else { setDeepPref('off'); this.deep?.stop(); this.toast('Deep listen off: the quick parser does the notes'); }
     this.startDeepListen();
   }
@@ -1057,23 +1222,17 @@ class App {
         if (this.signalStop && ahead > 8) { this.signalStop = false; this.player.play(this.player.time); }
       }
       if (score && this.phase === 'run' && s > score.track.durationSec + 0.2) this.end();
-      if (this.playlist instanceof Playlist && score) {
-        // Shuffle: parse the next song once this one is settled (or nearly over), and move on once
-        // the train has pulled into its terminus (or the curtain has come down).
-        const settled = score.final && (!this.deep || this.deep.state === 'done' || this.deep.state === 'skipped');
-        if (!this.preStarted && score.final && (settled || s > score.track.durationSec - 90)) {
-          this.preStarted = true;
-          const next = this.playlist.peek();
-          if (next) void this.preanalyse(next);
-        }
-      }
-      if (this.playlist && this.phase === 'ended' && this.endedAt !== null && !this.advancing && this.p - this.endedAt > (this.world.mode === 'train' ? 12 : 4)) {
+      // Move on once the train has pulled into its terminus (or the curtain has come down); a little
+      // sooner when a tab has got more than a song ahead.
+      const late = this.playlist instanceof ListenAlong && this.playlist.waiting > 1;
+      if (this.playlist && this.phase === 'ended' && this.endedAt !== null && !this.advancing && this.p - this.endedAt > (this.world.mode === 'train' ? (late ? 9.5 : 12) : late ? 2.5 : 4)) {
         if (this.playlist instanceof Playlist || this.playlist.peek()) void this.playNext();
         else this.listenWait();
       }
       // The train sees its terminus coming; a stage only shows the end card once the music stops.
       if (score && score.final && !this.endBuilt && (this.world.mode === 'train' || s > score.track.durationSec)) this.buildEndStation();
     }
+    this.lookAhead();
     if (this.playlist instanceof ListenAlong) this.updateMeter(this.playlist);
     // Listening along: the first song (or a song that is still recording) is the wait.
     if (this.playlist instanceof ListenAlong && this.phase === 'landing' && !this.advancing) {
@@ -1446,8 +1605,6 @@ class App {
       if (this.phase !== 'landing') this.resetForNewTrack();
       $('#drop').classList.add('hidden');
       $('#next').classList.remove('hidden');
-      // Each song is parsed as soon as it has finished recording, so its ride can start at once.
-      l.onSong = t => { void this.preanalyse(t); };
       l.onStop = () => this.toast('Listen along stopped: the songs already recorded will still play', 4000);
       this.startPlaylist(l);
     });
@@ -1522,13 +1679,13 @@ class App {
       apply: t => {
         // With a song loaded the settings are kept for that song; otherwise they become the default.
         if (this.trackHash) {
-          if (isDefaultTuning(t)) { try { localStorage.removeItem('gondryator.tuning.' + this.trackHash); } catch { /* private window */ } }
+          if (isDefaultTuning(t)) { passingTuning.delete(this.trackHash); try { localStorage.removeItem('gondryator.tuning.' + this.trackHash); } catch { /* private window */ } }
           else saveSongTuning(this.trackHash, t);
         } else {
           this.tuning = t;
           try { localStorage.setItem('gondryator.tuning', JSON.stringify(t)); } catch { /* private window */ }
         }
-        if (this.lastFile) void this.loadAudio(this.lastFile.buf, this.lastFile.name);
+        if (this.reload) void this.reload();
         this.toast(isDefaultTuning(t) ? 'Parser back on its default settings' : 'Re-parsing the track with these settings', 3000);
       },
     }, this.tuning);
@@ -1612,6 +1769,8 @@ class App {
 }
 
 function fmt(t: number) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return `${m}:${s.toString().padStart(2, '0')}`; }
+/** What the board says for a song from a tab: nobody told us its name. */
+function tabTags(t: TabSong): Song['tags'] { return { ...readTags(new ArrayBuffer(0), t.name + '.wav'), title: t.name }; }
 function slug(s: string) { return (s || 'track').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 function download(blob: Blob, name: string) {
   const a = document.createElement('a');
