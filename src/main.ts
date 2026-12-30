@@ -21,6 +21,8 @@ import { StartPage } from './ui/start';
 import { SkyLife } from './render/flock';
 import { U as SU } from './render/shaders';
 import { LookController } from './ui/look';
+import { EYES } from './render/flags';
+import { PointerEye, SettledGaze } from './ui/eyes';
 import { DebugOverlay } from './ui/debug';
 import { Player, toMono } from './audio/player';
 import { readTags } from './audio/tags';
@@ -409,6 +411,7 @@ class App {
         return THREE.MathUtils.degToRad(this.world.camera.fov) / h;
       });
       if (params.has('wander')) this.look.wander = true;
+      if (EYES) this.setEyes(true);
     }
     this.look.maxYaw = pack.rig.lookYaw ?? pack.rig.maxYaw;
     this.look.wanderYaw = pack.rig.maxYaw;
@@ -1141,6 +1144,34 @@ class App {
     this.phase = 'landing';
   }
 
+  /** The eyes, apart from the head: the mouse pointer stands in for them on a screen (?eyes, then E for off and on). */
+  private eyes = new SettledGaze();
+  private pointerEye: PointerEye | null = null;
+  private eyeMark: HTMLElement | null = null;
+  private setEyes(on: boolean) {
+    this.pointerEye ??= new PointerEye(this.stage);
+    this.pointerEye.on = on;
+  }
+  private readEyes(dt: number, inHeadset: boolean) {
+    const p = this.pointerEye, cam = this.world.camera, tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.zoom;
+    if (!p?.on && this.eyes.w === 0) { this.look.eye = null; if (this.eyeMark) this.eyeMark.hidden = true; return; }
+    this.eyes.feed(inHeadset ? null : p!.read(this.look.yaw, this.look.pitch, tanV * cam.aspect, tanV), dt);
+    this.look.eye = this.eyes.w > 0 ? this.eyes : null;
+    // ?eyes=show, or the debug overlay: a ring where the ride thinks your eyes have settled.
+    if (params.get('eyes') !== 'show' && !this.debug.visible) { if (this.eyeMark) this.eyeMark.hidden = true; return; }
+    if (!this.eyeMark) {
+      this.eyeMark = document.createElement('div');
+      this.eyeMark.style.cssText = 'position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 4px #000;pointer-events:none;z-index:5';
+      this.stage.appendChild(this.eyeMark);
+    }
+    const a = this.eyes.yaw - this.look.yaw, e = this.eyes.pitch, c = Math.cos(this.look.pitch), n = Math.sin(this.look.pitch);
+    const x = Math.sin(a) * Math.cos(e), y = Math.sin(e), z = Math.cos(a) * Math.cos(e), deep = z * c + y * n;
+    this.eyeMark.hidden = deep < 0.05;
+    this.eyeMark.style.opacity = String(this.eyes.w * 0.8);
+    this.eyeMark.style.left = `${50 + (50 * x) / deep / (tanV * cam.aspect)}%`;
+    this.eyeMark.style.top = `${50 - (50 * (y * c - z * n)) / deep / tanV}%`;
+  }
+
   // ------------------------------------------------------------------ main loop
   private frame = (now: number) => {
     const dt = this.player.virtual !== null ? 1 / 30 : Math.min(0.1, (now - this.lastFrame) / 1000);
@@ -1154,6 +1185,7 @@ class App {
     } else this.p = now / 1000 - this.t0; // real time: the title clock must not drift when frames are slow
     const head = this.vr?.headLook(this.world.train);
     if (head) this.look.setFromHead(head.yaw, head.pitch, dt); else this.look.update(dt);
+    this.readEyes(dt, !!head);
 
     let s = this.p; // title phase: the rig is driven by the title clock
     const score = this.score;
@@ -1240,6 +1272,7 @@ class App {
       else this.listenWait();
     }
 
+    this.world.eye = this.mainGaze?.eye ?? null;
     if (head) {
       if (this.rig instanceof OrbitRig) this.rig.gazeOffset = 0; // in a headset you turn your own head
       this.world.update(s, this.rig, this.look.yaw, this.look.pitch, true);
@@ -1707,6 +1740,7 @@ class App {
       if (e.key === ' ') { e.preventDefault(); this.togglePause(); }
       if (e.key === 'd' || e.key === 'D') this.debug.toggle();
       if (e.key === 'g' || e.key === 'G') { this.look.wander = !this.look.wander; this.toast(this.look.wander ? 'Wandering-viewer test on (refocus metric in debug view)' : 'Wandering-viewer test off'); }
+      if (EYES && (e.key === 'e' || e.key === 'E')) { this.setEyes(!this.pointerEye?.on); this.toast(this.pointerEye!.on ? 'Your mouse is your eyes: notes land where it rests' : 'Notes land by where your head points'); }
       if (e.key === 'c' || e.key === 'C') this.look.center();
       if ((e.key === 'n' || e.key === 'N') && this.playlist) void this.playNext();
       if (e.key === 'f' || e.key === 'F') $('#fs').click();
@@ -1754,7 +1788,7 @@ class App {
         this.analysisWall ? `analysis ${(this.analysedSec / this.analysisWall).toFixed(0)}× rt` : '',
         `objects ${this.driver?.activeCount ?? 0}`,
         m ? `refocus ${m.total ? Math.round((m.hits / m.total) * 100) : 0}% (${m.hits}/${m.total}, last64 ${recent}%)` : '',
-        `look ${(this.look.yaw * 57.3).toFixed(0)}°${this.look.wander ? ' wander' : ''}`,
+        `look ${(this.look.yaw * 57.3).toFixed(0)}°${this.look.wander ? ' wander' : ''}${this.look.eye ? ` · eyes ${(this.eyes.yaw * 57.3).toFixed(0)}°` : ''}`,
         `fx ${this.fx.locked ?? this.fx.look}`,
         sc ? `${sc.analysis.mode} · bpm ${sc.tempo[sc.tempo.length - 1]?.bpm ?? '?'}` : '',
         this.driver instanceof Visualiser ? this.driver.status : '',

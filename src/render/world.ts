@@ -7,6 +7,7 @@ import { QUALITY, setQualityLevel } from './quality';
 import * as THREE from 'three/webgpu';
 import { tuneRenderer } from './three-tuning';
 import { BranchLines } from './branches';
+import type { EyeRest } from '../ui/eyes';
 import type { Score } from '../score/types';
 import type { Pack } from '../packs/types';
 import type { CameraRig } from './rig';
@@ -1053,7 +1054,7 @@ export class World {
     if (this.mode !== 'train') return;
     this.updateCoaster(rig, trainX);
     for (const f of this.followers) f.position.x = trainX;
-    this.branches?.update(trainX, rig);
+    this.branches?.update(trainX, rig, s, this.eye);
     if (this.carriage) this.carriage.rain.visible = SU.rain.value > 0.01 && (xr || Math.cos(yaw) > -0.75);
     this.meadow?.update(trainX, this.camera);
     this.horizon?.update(trainX);
@@ -1273,6 +1274,8 @@ export class World {
   private wasWeather = false;
   private lastS = -1e9;
   private branches: BranchLines | null = null;
+  /** Where the eyes have settled, when they are known (ui/eyes.ts): the points are laid for them. */
+  eye: EyeRest | null = null;
 
   /** Renders through the effects pipeline; falls back to a plain render if it cannot be built. */
   render() {

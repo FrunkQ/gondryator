@@ -2,12 +2,15 @@
 // automatic "wandering viewer" used to measure the refocusing metric.
 
 import type { GazeSource } from '../render/spawner';
+import type { EyeRest } from './eyes';
 
 const deg = Math.PI / 180;
 
 export class LookController implements GazeSource {
   yaw = 0;
   pitch = 0;
+  /** Where the eyes have settled, when something can tell (ui/eyes.ts); null goes by the head alone. */
+  eye: EyeRest | null = null;
   private targetYaw = 0;
   private targetPitch = 0;
   yawVel = 0;

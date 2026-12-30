@@ -8,6 +8,7 @@
 // The same material carries the "trip" layer: a music-driven, flowing cosine-palette paint that
 // the effects director blends in on some sections.
 
+import { EYES } from './flags';
 import * as THREE from 'three/webgpu';
 import {
   Fn, uniform, attribute, vec2, vec3, vec4, float, mix, select, abs, floor, fract, sin, cos, clamp, smoothstep, step,
@@ -1361,8 +1362,14 @@ function moreElementsBody(V: any, g: any) {
     const bd = normalize(V.ball), side = normalize(cross(bd, vec3(0.0, 1.0, 0.0))), top = cross(side, bd), q2 = vec2(dot(d, side), dot(d, top)), an = atan(q2.y, q2.x), rr = length(q2);
     const ray = softSharp(vec2(an.div(6.28318).mul(3.0).add(V.glitter.x.mul(0.16)), 0.37)).r.mul(softSharp(vec2(an.div(6.28318).mul(5.0).sub(V.glitter.x.mul(0.11)), 0.71)).g);
     const shafts = smoothstep(0.22, 0.5, ray).mul(exp(rr.mul(-2.6))).mul(step(0.0, dot(d, bd))).mul(0.3);
+    // A beam for the eyes (only with ?eyes; V.beam: how far round it has still to swing, how bright): it goes through your gaze on the snare.
+    const beamFor = () => {
+    const gq = vec2(dot(V.gaze, side), dot(V.gaze, top)), turn = an.sub(atan(gq.y, gq.x.add(1e-4))).sub(V.beam.x), off = atan(sin(turn), cos(turn));
+    const beam = exp(off.mul(off).mul(rr.mul(rr)).mul(-900.0)).add(exp(off.mul(off).mul(-90.0)).mul(0.22)).mul(exp(rr.mul(-0.9))).mul(step(0.0, dot(d, bd))).mul(V.beam.y);
+    return mix(vec3(1.0, 0.95, 0.85), paletteAt(U.hue.add(0.3)), 0.35).mul(beam).mul(0.8);
+    };
     const wall = mix(paletteAt(U.hue.add(0.15)), vec3(1.0, 0.72, 0.42), smoothstep(1.2, 3.0, V.glitter.w).mul(0.8)).mul(exp(away.mul(-0.09)).mul(0.22).add(0.012));
-    return out41.mul(float(1.5).add(V.glitter.y.mul(0.9))).mul(float(30.0).div(away.add(12.0))).add(wall.add(paletteAt(U.hue.add(0.3)).mul(shafts)).mul(V.glitter.w));
+    return out41.mul(float(1.5).add(V.glitter.y.mul(0.9))).mul(float(30.0).div(away.add(12.0))).add(wall.add(paletteAt(U.hue.add(0.3)).mul(shafts)).mul(V.glitter.w)).add(EYES ? beamFor() : vec3(0.0));
   });
   return out;
 }
@@ -1385,9 +1392,9 @@ const mirrorTile = (v0: any) => {
  * as it turns they flash one after another. `spin` is how far it has turned: the spots on the walls (element 41)
  * come off these same mirrors.
  */
-export function makeGlitterMaterial(opts: { tint?: any; flash?: any; spin?: any; lit?: any } = {}): THREE.MeshBasicNodeMaterial {
+export function makeGlitterMaterial(opts: { tint?: any; flash?: any; spin?: any; lit?: any; wink?: any } = {}): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
-  const tintU = opts.tint ?? vec3(0.35, 0.3, 0.5), flashU = opts.flash ?? float(0.0), spin = opts.spin ?? float(0.0), litU = opts.lit ?? float(1.0);
+  const tintU = opts.tint ?? vec3(0.35, 0.3, 0.5), flashU = opts.flash ?? float(0.0), spin = opts.spin ?? float(0.0), litU = opts.lit ?? float(1.0), winkU = opts.wink ?? float(0.0);
   m.colorNode = Fn(() => {
     const t = mirrorTile(positionGeometry), n = spinY(t.n, spin), v = normalize(positionWorld.sub(cameraPosition));
     const r = v.sub(n.mul(dot(v, n).mul(2.0))).toVar(), up = r.y.mul(0.5).add(0.5);
@@ -1399,6 +1406,8 @@ export function makeGlitterMaterial(opts: { tint?: any; flash?: any; spin?: any;
       const a = max(dot(r, normalize(vec3(...l))), 0.0);
       room.addAssign(mix(vec3(1.0, 0.97, 0.92), vec3(tintU).mul(2.5), i ? 0.35 : 0.0).mul(pow(a, 220.0).mul(float(7.0).add(flashU.mul(5.0))).add(pow(a, 24.0).mul(0.35))));
     });
+    // The wink: the mirrors that face you, some more than others.
+    if (EYES) room.addAssign(vec3(1.0, 0.96, 0.88).mul(pow(max(dot(n, v).negate(), 0.0), 9.0)).mul(step(0.45, fract(t.id.mul(37.9)))).mul(winkU).mul(3.0));
     // Each mirror is a little silvered cushion with a dark line round it; those at the edge face away and dim.
     const e = max(abs(t.at.x), abs(t.at.y)), glue = smoothstep(0.47, 0.42, e), rim = smoothstep(0.34, 0.42, e).mul(glue);
     return room.mul(litU).mul(fract(t.id.mul(91.7)).mul(0.35).add(0.75)).mul(glue.mul(0.94).add(0.06)).add(vec3(tintU).mul(rim).mul(0.12).mul(litU));

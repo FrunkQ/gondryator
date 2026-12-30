@@ -292,7 +292,7 @@ The curve is plain data on each viewing profile (`hitCurve` in `src/packs/views.
 
 It is a judgement call, and it may well feel different to you. If the timing feels off where you like to look, ask your coding agent to explain the aligner and move the curve.
 
-The aligner only needs to know where you are looking, so it is ready for more than a mouse, a finger or a turning head. In a headset with eye tracking (the future native VR version), the gaze it follows could be your eyes themselves: the hit would land wherever you glance, not just where your head points.
+The aligner only needs to know where you are looking, so it is ready for more than a mouse, a finger or a turning head. In a headset with eye tracking (the future native VR version), the gaze it follows could be your eyes themselves: the hit would land wherever you glance, not just where your head points. You can try that now with the mouse standing in for your eyes: open a ride with `?eyes` (see [BUILD.md](BUILD.md)).
 
 ## Ask for it, don't hunt for a setting
 

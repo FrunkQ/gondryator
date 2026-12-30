@@ -31,6 +31,7 @@ class MirroredGaze implements GazeSource {
   get yaw() { const y = this.map(this.g.yaw); return Math.max(-this.limit, Math.min(this.limit, y)); }
   get pitch() { return this.g.pitch; }
   get yawVel() { return Math.abs(this.map(this.g.yaw)) < this.limit ? -this.g.yawVel : 0; }
+  get eye() { const e = this.g.eye; return e ? { yaw: this.map(e.yaw), pitch: e.pitch, w: Math.abs(this.map(this.g.yaw)) < this.limit ? e.w : 0 } : null; }
   predictYaw(a: number) { const y = this.map(this.g.predictYaw(a)); return Math.max(-this.limit, Math.min(this.limit, y)); }
 }
 
@@ -40,6 +41,8 @@ export class ClampedGaze implements GazeSource {
   get yaw() { return Math.max(-this.limit, Math.min(this.limit, this.g.yaw)); }
   get pitch() { return this.g.pitch; }
   get yawVel() { return Math.abs(this.g.yaw) < this.limit ? this.g.yawVel : 0; }
+  /** (Out of the other side, this window's eyes are nobody's.) */
+  get eye() { return Math.abs(this.g.yaw) < this.limit + 0.5 ? this.g.eye : null; }
   predictYaw(a: number) { return Math.max(-this.limit, Math.min(this.limit, this.g.predictYaw(a))); }
 }
 

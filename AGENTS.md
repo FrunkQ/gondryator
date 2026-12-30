@@ -129,7 +129,7 @@ src/
               pool.ts      instanced-mesh pools, so nothing allocates per frame
               flock.ts     starlings and fireworks
   ui/         start.ts (the start page: every ride as a card, plain HTML in index.html, pictures in src/start/; a ride in PACKS with no
-              card there gets a plain one; `?nostart` skips it, and so do `?demo` and `/minterator`), look.ts (drag/keys/gyro), tuning.ts (piano roll), frames.ts (frame analyser, P), debug.ts (debug overlay, D),
+              card there gets a plain one; `?nostart` skips it, and so do `?demo` and `/minterator`), look.ts (drag/keys/gyro), eyes.ts (`?eyes`: where the eyes have settled, apart from the head; the mouse stands in for them), tuning.ts (piano roll), frames.ts (frame analyser, P), debug.ts (debug overlay, D),
               dyno.ts (tests the machine), playlist.ts (shuffle a folder), vr.ts
   main.ts     wires it all together: loading, phases, switching rides
 ```

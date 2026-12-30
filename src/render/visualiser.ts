@@ -481,7 +481,7 @@ export class Visualiser implements ShowDriver {
     /** The horizon's lean (radians), the turn of the axis it leans about, and floor-to-ceiling mirror (0..1). */
     tilt: uniform(new THREE.Vector3()),
     /** The glitterball: how far it has turned, flash, how many of its spots are lit (0..1), the haze; where it hangs; its tint. */
-    glitter: uniform(new THREE.Vector4(0, 0, 1, 1)), ball: uniform(new THREE.Vector3(0, 2, -14)), ballLit: uniform(1), steady: uniform(0), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
+    glitter: uniform(new THREE.Vector4(0, 0, 1, 1)), ball: uniform(new THREE.Vector3(0, 2, -14)), ballLit: uniform(1), beam: uniform(new THREE.Vector4()), steady: uniform(0), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
     fold: uniform(new THREE.Vector4(0, 0.6, 1.3, 0.5)), frac: uniform(new THREE.Vector4(6, 1.2, 0.7, 0.5)),
     kickT: uniform(99), pad: uniform(0), dim: uniform(0), pulseShape: uniform(new THREE.Vector4()), bassMode: uniform(new THREE.Vector2()),
     arc: uniform(0.3), tension: uniform(0), release: uniform(0), releaseT: uniform(99), phase: uniform(0), journey: uniform(new THREE.Vector3(1, 0, 0)),
@@ -1011,11 +1011,18 @@ export class Visualiser implements ShowDriver {
   get showing() { return ELEMENTS.filter((_, i) => this.target[i] > 0).map(e => e.name); }
 
   // ------------------------------------------------------------------ per frame
-  update(s: number, dt: number, _gaze: GazeSource, frontier: number, running: boolean) {
+  update(s: number, dt: number, look: GazeSource, frontier: number, running: boolean) {
     const sc = this.score;
     this.camera.getWorldPosition(this.pos);
     this.group.position.copy(this.pos);
     this.camera.getWorldDirection(this.dir);
+    // The eyes, when they are known apart from the head: everything centred on your gaze goes there.
+    const eye = look.eye;
+    if (eye) {
+      const c = Math.cos(eye.pitch);
+      this.dir.lerp(this.eyeDir.set(Math.sin(eye.yaw) * c, Math.sin(eye.pitch), -Math.cos(eye.yaw) * c), eye.w).normalize();
+    }
+    this.eyesOn = eye?.w ?? 0;
     // On the far side, the gaze is always somewhere out of the other window.
     if (this.far && !this.far.round) this.dir.set(this.dir.x * 0.5, this.dir.y, Math.max(this.dir.z, 0.75)).normalize();
     this.V.gaze.value.copy(this.dir);
@@ -1802,7 +1809,7 @@ export class Visualiser implements ShowDriver {
     if (!this.ball) {
       const geo = new THREE.SphereGeometry(3, 72, 48);
       const flash = uniform(0);
-      const mat = makeGlitterMaterial({ tint: this.V.glitterTint, flash, spin: this.spinU, lit: this.V.ballLit });
+      const mat = makeGlitterMaterial({ tint: this.V.glitterTint, flash, spin: this.spinU, lit: this.V.ballLit, wink: this.V.beam.z });
       mat.userData.flash = flash;
       this.ball = new THREE.Mesh(geo, mat);
       this.ball.position.set(0, 6.2, -22);
@@ -1944,12 +1951,36 @@ export class Visualiser implements ShowDriver {
     const dist = 15 - 5 * this.arcLvl - 4 * this.V.release.value;
     const g = this.V.gaze.value;
     // It hangs in the room, and only drifts after your gaze. Over half the height of the picture, and lowered in on its cord.
-    const at = this.ballAt, flat = Math.hypot(g.x, g.z) || 1, k = at.lengthSq() ? 1 - Math.exp(-dt / 2.5) : 1;
+    // (With known eyes it hangs quite still, to be looked at or away from, and only comes to them on a drop.)
+    const at = this.ballAt, flat = Math.hypot(g.x, g.z) || 1, chase = 1 - this.eyesOn * (1 - Math.min(1, this.V.release.value * 2.5)), k = at.lengthSq() ? 1 - Math.exp((-dt / 2.5) * chase * (1 + this.eyesOn * 3)) : 1;
     at.x += (g.x / flat - at.x) * k; at.z += (g.z / flat - at.z) * k;
     const drop = (1 - THREE.MathUtils.smoothstep(w, 0, 1)) * 14;
     ball.position.set(at.x * dist, 0.8 + drop, at.z * dist);
     ball.scale.setScalar(dist * 0.158);
     this.V.ball.value.copy(ball.position);
+    this.playToEyes(s);
+  }
+
+  /**
+   * For known eyes, the ball plays to them on each snare: the mirrors that face you wink, and a beam
+   * swings through where you look, crossing it exactly as the snare sounds (it sets off a moment early).
+   */
+  private eyeDir = new THREE.Vector3();
+  private eyesOn = 0;
+  private beamPtr = 0;
+  private playToEyes(s: number) {
+    const ev = this.score.events, B = this.V.beam.value;
+    B.set(0, 0, 0, 0);
+    if (this.eyesOn <= 0) return;
+    if (this.beamPtr > ev.length || (this.beamPtr > 0 && ev[this.beamPtr - 1].t > s)) this.beamPtr = 0;
+    while (this.beamPtr < ev.length && ev[this.beamPtr].t < s - 0.5) this.beamPtr++;
+    let env = 0;
+    for (let i = this.beamPtr; i < ev.length && ev[i].t < s + PREROLL; i++) {
+      const e = ev[i];
+      if (e.kind !== 'snare' || e.t > this.score.frontierSec) continue;
+      const d = s - e.t, k = (d < 0 ? THREE.MathUtils.smoothstep(d, -PREROLL, 0) : Math.exp(-d / 0.16)) * (0.5 + 0.5 * e.vel) * this.eyesOn;
+      if (k > env) { env = k; B.set(d * 2.4 * (Math.round(e.t * 4) % 2 ? 1 : -1), k, d < 0 ? k * k : k, 0); }
+    }
   }
 
   private turnBall(a: number) { this.spinU.value = this.V.glitter.value.x = this.ball!.rotation.y = a % (Math.PI * 2); }

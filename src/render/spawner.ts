@@ -12,6 +12,7 @@ import { shipyard } from './shipyard';
 import { Pools, type PooledObject } from './pool';
 import { getModel } from './models';
 import { isWired } from './wires';
+import type { EyeRest } from '../ui/eyes';
 import type { Crossing, Hull, Lamp } from './crossing';
 import type { House } from './house';
 import { standing } from './harbour';
@@ -62,6 +63,8 @@ interface Live {
   theme?: string; redress?: (theme: string) => PooledObject | null;
   /** Where on screen it lands on its sound (1 entry edge, 0 middle, -1 leaving edge), for the hit metric. */
   place?: number;
+  /** It was placed for the eyes, at this angle: that is where the hit metric looks for it. */
+  eyeYaw?: number;
 }
 
 export interface GazeSource {
@@ -72,9 +75,12 @@ export interface GazeSource {
   yawVel: number;
   /** Predicted yaw `ahead` seconds from now. */
   predictYaw(ahead: number): number;
+  /** Where the eyes have settled, when they are known apart from the head (ui/eyes.ts). */
+  readonly eye?: EyeRest | null;
 }
 
 const tmpV = new THREE.Vector3();
+const tmpN = new THREE.Vector3();
 const tmpC = new THREE.Color();
 const tmpQ = new THREE.Quaternion();
 
@@ -347,7 +353,8 @@ export class Spawner {
       // (A late arrival grows in, finishing by its beat where there is time.)
       if (o.grow < 1) o.grow = Math.min(1, o.grow + dt / THREE.MathUtils.clamp(l.t - s, 0.15, 0.6));
       if (l.tier === 1 && this.steering && s < l.t) {
-        const target = this.rig.travel(l.t) + l.depth * Math.tan(this.hitYaw(clampAbs(gaze.yaw, yawMax))) + (l.xOff ?? 0);
+        const target = this.rig.travel(l.t) + l.depth * Math.tan(this.hitYaw(clampAbs(gaze.yaw, yawMax), gaze.eye)) + (l.xOff ?? 0);
+        if (gaze.eye && gaze.eye.w > 0.5) l.eyeYaw = clampAbs(gaze.eye.yaw, yawMax);
         const onScreen = this.ndcX(o.x, l.focusY, o.z);
         const v = this.rig.speedAt(s);
         // Off screen the object can slide quickly (nobody sees it); in view, only subtly.
@@ -370,7 +377,10 @@ export class Spawner {
           // At its sound: where the note aligner wanted it (just entering the view, in the middle,
           // or just leaving), give or take a third of the half-screen.
           const ax = Math.abs(tmpV.x), want = Math.abs(l.place ?? 1) * 0.9;
-          const hit = ax >= want - 0.33 && ax <= want + 0.25 && Math.abs(tmpV.y) <= 1 && tmpV.z < 1;
+          // (Placed for the eyes: within a sixth of the picture of where they had settled.)
+          const near = l.eyeYaw === undefined ? ax >= want - 0.33 && ax <= want + 0.25
+            : Math.abs(tmpV.x - this.ndcOf(this.rig.travel(l.t) + l.depth * Math.tan(l.eyeYaw), l.focusY, o.z)) < 0.33;
+          const hit = near && Math.abs(tmpV.y) <= 1 && tmpV.z < 1;
           this.metric.total++;
           if (hit) this.metric.hits++;
           const bl = (this.metric.byLayer[l.layer?.layer.id ?? '?'] ??= [0, 0]);
@@ -530,10 +540,17 @@ export class Spawner {
    * The angle an object must be at when its sound plays, for a gaze at `yaw`: by default the
    * leading edge of the view, so it comes into sight on the beat and everything behind it is
    * history; with the rig's `hitCurve`, wherever the note aligner puts it for that gaze.
+   * When the eyes are known apart from the head (`eye`), it is where they have settled; `share` is
+   * how much of the way there a thing goes (all the way for the notes you are watching).
    */
-  private hitYaw(yaw: number) {
-    return THREE.MathUtils.clamp(yaw + (this.rig.hitAngle?.(yaw) ?? 0), -1.35, 1.35);
+  private hitYaw(yaw: number, eye?: EyeRest | null, share = 1) {
+    let hit = yaw + (this.rig.hitAngle?.(yaw) ?? 0);
+    if (eye) hit += (clampAbs(eye.yaw, THREE.MathUtils.degToRad(this.rig.spec.maxYaw)) - hit) * eye.w * share;
+    return THREE.MathUtils.clamp(hit, -1.35, 1.35);
   }
+
+  /** Across the picture (-1..1) as the probe camera sees it: the view exactly at a note. */
+  private ndcOf(x: number, y: number, z: number) { return tmpN.set(x, y, z).project(this.probe).x; }
 
   private ndcX(x: number, y: number, z: number) {
     tmpV.set(x, y, z).project(this.camera);
@@ -585,12 +602,13 @@ export class Spawner {
     const depth = over && over.depth < 8 ? over.depth : over ? Math.max(over.from ?? 13.5, over.depth + (hash32(Math.round(e.t * 1000), 7) % 1000 / 500 - 1) * (over.jitter ?? 0) + semis * (over.pitchDepth ?? 0)) : L.depth + jitter;
     // Tier 1 follows the viewer's gaze, tier 2 half way, tier 3 the resting view.
     let yaw = THREE.MathUtils.degToRad(this.rig.spec.startYaw ?? 0);
+    const eye = this.gazeSpawning && tier !== 3 ? gaze.eye : null, share = tier === 1 ? 1 : 0.5;
     if (this.gazeSpawning) {
       const lead = Math.max(0, e.t - s);
       if (tier === 1) yaw = clampAbs(gaze.predictYaw(Math.min(lead, 1.5)), yawMax);
       else if (tier === 2) yaw = 0.5 * (yaw + clampAbs(gaze.predictYaw(Math.min(lead, 1.5)), yawMax));
     }
-    this.rig.placeFor(e.t, depth, this.hitYaw(yaw), tmpV);
+    this.rig.placeFor(e.t, depth, this.hitYaw(yaw, eye, share), tmpV);
     // (Nothing else stands in the hill a tunnel goes through.)
     if (bore && (within ? tmpV.x > bore.xb - 0.8 || tmpV.x < bore.xa + 0.8 : underHill(bore, tmpV.x, -tmpV.z, 2))) { this.pools.release(o); return; }
     o.x = tmpV.x; o.y = over ? Math.max(0, (over.y ?? 0) + semis * (over.pitchY ?? 0)) : (L.y ?? 0) + (this.crossing ? standing(this.crossing.list, this.crossing.slope, o.x, -tmpV.z) : 0); o.z = tmpV.z;
@@ -619,14 +637,14 @@ export class Spawner {
     // arrives on the beat, so a long note streams in for as long as it lasts. When the hit is the
     // leaving edge, it is the tail (the +x end, the last to go) that leaves on the beat; in the
     // middle, the model's middle.
-    const place = this.rig.hitPlaceAt?.(yaw) ?? 1;
+    const place = (this.rig.hitPlaceAt?.(yaw) ?? 1) * (1 - (eye ? eye.w * share : 0)); // (at the eyes, the middle of it lands)
     const xOff = place > 0 ? Math.max(0, -bb.min.x) * o.sx * place : place < 0 ? -Math.max(0, bb.max.x) * o.sx * -place : 0;
     o.x += xOff;
     const float = L.float?.[theme], bob = (hash32(Math.round(e.t * 1000), 41) % 1000) / 1000;
     if (float && !over) o.y = float.y[0] + bob * (float.y[1] - float.y[0]) + semis * (float.perSemitone ?? 0);
     if (float?.scale && !over) { o.sx *= float.scale; o.sy *= float.scale; o.sz *= float.scale; }
     const small = crowdScale !== 1 || (!!crowd?.length && ls.lastX !== at);
-    const live: Live = { obj: o, t: e.t, tier, depth, theme, despawnAt: e.t + (place !== 0 ? 2 * ls.lead + (2 * Math.abs(xOff)) / Math.max(1, this.rig.speedAt(e.t)) : ls.lead) + 0.5, layer: ls, baseX: o.x, focusY: focusY + Math.max(0, o.y), measured: false, xOff, place };
+    const live: Live = { obj: o, t: e.t, tier, depth, theme, despawnAt: e.t + (place !== 0 || eye ? 2 * ls.lead + (2 * Math.abs(xOff)) / Math.max(1, this.rig.speedAt(e.t)) : ls.lead) + 0.5, layer: ls, baseX: o.x, focusY: focusY + Math.max(0, o.y), measured: false, xOff, place, eyeYaw: eye && eye.w > 0.5 ? clampAbs(eye.yaw, yawMax) : undefined };
     if (this.pack.pageTurn) live.redress = th => {
       const ms = (small ? L.crowd?.models[th] : undefined) ?? L.models[th];
       const m = ms?.[h % ms.length], n = m && this.pools.swap(live.obj, m), fl = L.float?.[th], tt = L.tints?.[th];

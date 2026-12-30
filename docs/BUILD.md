@@ -47,6 +47,8 @@ Pick a ride from the menu in the bar (or `/minterator`, `?minterator` or `?pack=
 
 Keys: space play/pause, drag or arrow keys to look around, C centre the view, D debug overlay, G wandering-viewer test, S refocusing on/off, F fullscreen, N next song (shuffle), T tuning screen, P frame analyser, X force an effects look. Drop a `pack.json` on the page to load a pack at runtime; drop a `.mid` with the audio to use it instead of note analysis.
 
+**Eyes apart from the head (`?eyes`, the first step of the VR version).** Opened with `?eyes`, the mouse pointer stands in for your eyes (E switches it off and on; `?eyes=show` draws a ring where the ride thinks they have settled). Without it, every ride is exactly as it was. `src/ui/eyes.ts` turns the raw gaze into a *settled* one, the middle of the last second or so, because eyes at a train window keep following things and flicking back. The rides get it as `GazeSource.eye`: the spawner lands the notes there instead of by the head's `hitCurve`, the branch lines lay a crossing whose middle passes there on every other bar line (in towns and yards, where there is a branch to cross to), and the Minterator centres on it, with its glitterball hanging still, winking and swinging a beam through your gaze on each snare. A headset's eye tracker will feed the same `SettledGaze.feed()`.
+
 Hosting: `wrangler.jsonc` serves `dist/` as Cloudflare Workers static assets (build `npm run build`, deploy `npx wrangler deploy`). Any static host works: it is just the files in `dist/`.
 
 ## The rides

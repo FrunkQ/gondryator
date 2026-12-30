@@ -6,6 +6,8 @@
 // it before the next change; each section nudges the lines across a little, and when someone sings
 // (envelopes.voice) the branches weave. Instanced segments laid each frame around the train, like the
 // ghost train's coaster track.
+// When the eyes are known (ui/eyes.ts), crossings are laid for them: on every other bar line a track
+// runs over from the next line to the branch, its middle passing where you look exactly on the downbeat.
 
 import * as THREE from 'three/webgpu';
 import { positionWorld, normalWorld, vec3, float, mix, step, smoothstep, mx_noise_float, hash, floor, fwidth, length, clamp, bumpMap, positionLocal, positionGeometry, normalGeometry, abs } from 'three/tsl';
@@ -13,6 +15,7 @@ import { nearCell } from './noise';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sampleEnvelope, sectionAt, type Score } from '../score/types';
 import type { CameraRig } from './rig';
+import type { EyeRest } from '../ui/eyes';
 
 interface Lane {
   /** Resting distance from our track (negative: the main window's side). */
@@ -35,6 +38,8 @@ const LANES: Lane[] = [
 /** Segment length (m), how far the lines are laid behind and ahead of the train, and the peel-off length. */
 const SEG = 1.3, BEHIND = 90, AHEAD = 240, PEEL = 60;
 const GAUGE = 0.72;
+/** How long a crossing is, from one track to the next (m). */
+const CROSS = 30;
 
 export class BranchLines {
   readonly group = new THREE.Group();
@@ -46,7 +51,7 @@ export class BranchLines {
   private readonly margin = Math.ceil(PEEL / SEG);
 
   constructor(private themeForX: (x: number) => string) {
-    const per = this.n * LANES.length;
+    const per = this.n * (LANES.length + 1); // (one more lane's worth, for the crossings)
     this.rails = new THREE.InstancedMesh(railGeometry(SEG + 0.03), makeRailMaterial(), 2 * per);
     this.ties = new THREE.InstancedMesh(sleepers(), makeSleeperMaterial(), per);
     this.bed = new THREE.InstancedMesh(bedGeometry(SEG + 0.04), makeBallastMaterial(), per);
@@ -82,11 +87,28 @@ export class BranchLines {
   /** Do any of the branches run here (as well as the line beside ours)? */
   runsAt(x: number) { const th = this.themeForX(x); return LANES.some(l => !l.main && l.z < 0 && l.themes.includes(th)); }
 
+  /** Crossings laid for the eyes: where the middle of each one stands, and which way it goes over. */
+  private points: { x: number; bar: number; out: boolean }[] = [];
+  private lastBar = -1;
+  private layPoints(s: number, trainX: number, rig: CameraRig, eye: EyeRest | null) {
+    const beats = this.score?.beats;
+    this.points = this.points.filter(p => p.x > trainX - BEHIND && p.x < trainX + AHEAD);
+    if (!beats?.length || !eye || eye.w < 0.5) return;
+    // The next even bar line far enough off to be laid out of sight, and near enough to know where you look.
+    const b = beats.find(q => q.downbeat && q.bar % 2 === 0 && q.t > s + 1.6);
+    if (!b || b.t > s + 2.2 || b.bar === this.lastBar || b.t > (this.score!.frontierSec ?? 0)) return;
+    this.lastBar = b.bar;
+    const deep = -(LANES[0].z + LANES[1].z) / 2, x = rig.travel(b.t) + deep * Math.tan(Math.max(-1.2, Math.min(1.2, eye.yaw)));
+    if (this.points.some(p => Math.abs(p.x - x) < CROSS * 1.1)) return;
+    this.points.push({ x, bar: b.bar, out: (b.bar >> 1) % 2 === 0 });
+  }
+
   private laid = '';
-  update(trainX: number, rig: CameraRig) {
+  update(trainX: number, rig: CameraRig, s = 0, eye: EyeRest | null = null) {
+    this.layPoints(s, trainX, rig, eye);
     // Laid afresh only every few metres, or when the analysis has more to say about what is ahead.
     const n = this.n, mg = this.margin, k0 = Math.floor((trainX - BEHIND) / SEG / 8) * 8 - mg, total = n + 2 * mg;
-    const now = `${k0} ${this.score?.track.hash} ${this.score?.frontierSec} ${this.score?.sections.length}`;
+    const now = `${k0} ${this.score?.track.hash} ${this.score?.frontierSec} ${this.score?.sections.length} ${this.points.map(p => p.bar).join()}`;
     if (now === this.laid) return;
     this.laid = now;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -96,6 +118,20 @@ export class BranchLines {
     const themes = Array.from({ length: total }, (_, i) => this.themeForX((k0 + i) * SEG));
     let nr = 0, nt = 0;
     const zs = new Float32Array(n + 1);
+    const lines = [new Float32Array(n + 1), new Float32Array(n + 1)];
+    const run = (zs: Float32Array, lift: number) => {
+      for (let j = 0; j < n; j++) {
+        const z0 = zs[j], z1 = zs[j + 1];
+        if (Number.isNaN(z0) || Number.isNaN(z1)) continue;
+        const xa = (k0 + j + mg) * SEG, ang = Math.atan2(z1 - z0, SEG), c = Math.cos(ang);
+        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -ang);
+        const zm = (z0 + z1) / 2, xm = xa + SEG / 2;
+        this.bed.setMatrixAt(nt, m4.compose(p.set(xm, lift, zm), q, one));
+        this.ties.setMatrixAt(nt++, m4.compose(p.set(xm, 0.26, zm), q, one));
+        for (const g of [-GAUGE, GAUGE]) this.rails.setMatrixAt(nr++, m4.compose(p.set(xm - g * Math.sin(ang), 0.32, zm + g * c), q, one.set(1 / c, 1, 1)));
+        one.set(1, 1, 1);
+      }
+    };
     LANES.forEach((lane, li) => {
       for (let i = 0; i < total; i++) on[i] = lane.main || lane.themes.includes(themes[i]) ? 1 : 0;
       // Peel off after the change, run back in before the next one (stable in the world, not the screen).
@@ -108,18 +144,23 @@ export class BranchLines {
         const z = lane.main ? lane.z : lane.z + (li === 2 ? 0.5 : 1) * (this.shiftAt(t, x, rig, li) + this.weaveAt(t, x, li));
         zs[j] = pres > 0 ? lane.from + (z - lane.from) * e : NaN;
       }
-      for (let j = 0; j < n; j++) {
-        const z0 = zs[j], z1 = zs[j + 1];
-        if (Number.isNaN(z0) || Number.isNaN(z1)) continue;
-        const xa = (k0 + j + mg) * SEG, ang = Math.atan2(z1 - z0, SEG), c = Math.cos(ang);
-        q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -ang);
-        const zm = (z0 + z1) / 2, xm = xa + SEG / 2;
-        this.bed.setMatrixAt(nt, m4.compose(p.set(xm, li * 0.004, zm), q, one));
-        this.ties.setMatrixAt(nt++, m4.compose(p.set(xm, 0.26, zm), q, one));
-        for (const g of [-GAUGE, GAUGE]) this.rails.setMatrixAt(nr++, m4.compose(p.set(xm - g * Math.sin(ang), 0.32, zm + g * c), q, one.set(1 / c, 1, 1)));
-        one.set(1, 1, 1);
-      }
+      if (li < 2) lines[li].set(zs);
+      run(zs, li * 0.004);
     });
+    // The crossings, from the next line over to the first branch, where both are there to be joined.
+    for (const c of this.points) {
+      const a = lines[0], b = lines[1], at = (j: number) => ((k0 + j + mg) * SEG - c.x) / CROSS + 0.5;
+      zs.fill(NaN);
+      let whole = true;
+      for (let j = 0; j <= n; j++) {
+        const k = at(j);
+        if (k < -0.02 || k > 1.02) continue;
+        const u = Math.min(1, Math.max(0, k)), e = u * u * (3 - 2 * u), over = c.out ? e : 1 - e;
+        if (Number.isNaN(b[j]) || a[j] - b[j] < 4) whole = false;
+        zs[j] = a[j] + (b[j] - a[j]) * over;
+      }
+      if (whole) run(zs, 0.01);
+    }
     this.rails.count = nr; this.ties.count = this.bed.count = nt;
     for (const m of [this.bed, this.ties, this.rails]) m.instanceMatrix.needsUpdate = true;
   }
