@@ -1343,7 +1343,7 @@ function moreElementsBody(V: any, g: any) {
   // spot on the wall, which way would a mirror have to face to send each lamp here, and is there one that does?
   on(41, () => {
     // The room: a round hall with a floor and a ceiling, the ball hanging in the middle of it.
-    const across = float(24.0).div(max(length(d.xz), 0.02)), up = select(d.y.lessThan(0.0), float(-5.5), float(13.0)).div(select(abs(d.y).lessThan(1e-3), float(1e-3), d.y));
+    const across = float(24.0).div(max(length(d.xz), 0.02)), up = select(d.y.lessThan(0.0), float(5.5), float(13.0)).div(max(abs(d.y), 1e-3));
     const far = min(across, up), P = d.mul(far), out41 = vec3(0.0).toVar(), to = P.sub(V.ball), away = length(to), w0 = to.div(away).toVar();
     GLITTER_LAMPS.forEach((l, i) => {
       const L = normalize(vec3(...l)), h = normalize(w0.add(L).add(1e-4)), t = mirrorTile(spinY(h, V.glitter.x.negate())), n = spinY(t.n, V.glitter.x);
@@ -1357,7 +1357,7 @@ function moreElementsBody(V: any, g: any) {
     const bd = normalize(V.ball), side = normalize(cross(bd, vec3(0.0, 1.0, 0.0))), top = cross(side, bd), q2 = vec2(dot(d, side), dot(d, top)), an = atan(q2.y, q2.x), rr = length(q2);
     const ray = softSharp(vec2(an.div(6.28318).mul(3.0).add(V.glitter.x.mul(0.16)), 0.37)).r.mul(softSharp(vec2(an.div(6.28318).mul(5.0).sub(V.glitter.x.mul(0.11)), 0.71)).g);
     const shafts = smoothstep(0.22, 0.5, ray).mul(exp(rr.mul(-2.6))).mul(step(0.0, dot(d, bd))).mul(0.3);
-    const wall = paletteAt(U.hue.add(0.15)).mul(exp(away.mul(-0.09)).mul(0.22).add(0.012));
+    const wall = mix(paletteAt(U.hue.add(0.15)), vec3(1.0, 0.72, 0.42), smoothstep(1.2, 3.0, V.glitter.w).mul(0.8)).mul(exp(away.mul(-0.09)).mul(0.22).add(0.012));
     return out41.mul(float(1.5).add(V.glitter.y.mul(0.9))).mul(float(30.0).div(away.add(12.0))).add(wall.add(paletteAt(U.hue.add(0.3)).mul(shafts)).mul(V.glitter.w));
   });
   return out;

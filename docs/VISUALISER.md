@@ -111,6 +111,21 @@ None of them flashes: they ease in and out, and none follows the kick with its b
 
 The **glitterball** works backwards from the walls: for each spot of the room, the shader asks which way a mirror would have to face to send a lamp there, and whether the ball has one. So the spots come off the very mirrors you see, and go round twice as fast as the ball, as real ones do.
 
+## The endings
+
+Because the last note is known long before it comes, the show can close on it. Three songs in four get a **curtain** (`render/curtains.ts`), each timed backwards from that note and leaving a clean, dark screen:
+
+| Curtain | What happens | On the last note |
+|---|---|---|
+| lava | a lava lamp: each of the last notes sends up a blob of wax | the lamp clicks off; the wax cools and sinks |
+| tv | the picture settles into an old tube | it falls to a line, then a dot that lingers |
+| burn | the film jams in the gate and melts from the middle | nothing left but white, and the loose end flapping on the reel |
+| llama | a llama strolls into the sunset, a step to a beat, as the iris closes | it puts its head back in |
+| ball | the glitterball after the party: slower, its spots going out one by one | it stops, and the house lights nearly come up |
+| tape | the batteries go: colours drag, the picture sags, two reels wind down | the key pops up and the screen is clean |
+
+The rest go out the older ways (drifting into the stars, sinking under water, the oil wheel flickering out).
+
 ## The solos
 
 Now and then a **solo** leads instead (`render/homage.ts`): one big idea, each a bow to someone who got there first. The part of the song decides who is asked, and whoever has rested longest goes on. A solo is a guest: it stays for a phrase or two (11 to 22 seconds, longer only if it is about to carry the song into a drop) with a couple of layers in front of it, then hands back to the part's own layered picture, and the next one waits at least 26 seconds. Over a whole song that comes to about a fifth of the time.
@@ -294,6 +309,7 @@ Ask it to explain first if you are curious; it can read the whole thing faster t
 | `&bass=3` | pin a bass style |
 | `&tilt=0.8,1` | pin the horizon's lean in radians (and, with `,1`, the ceiling) |
 | `&ink=oil` | hold one ink (`oil`, `overburn`, `solarise`, `thin-film`, `misprint`, `heat`, `one-colour`, `shards`, or `none`) |
+| `&end=lava` | choose the ending (`lava`, `tv`, `burn`, `llama`, `ball`, `tape`; anything else for the older ways) |
 | `&solo=flame` | hold one solo (by name without "the", or 0 to 6) |
 | `&weave=2` | pin how the trails flow (0 to 7) |
 | `&fb=0` | turn the feedback trails off |

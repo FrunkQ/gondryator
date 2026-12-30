@@ -1103,7 +1103,7 @@ class App {
       this.driver.update(s, dt, this.mainGaze, frontier, running);
       if (this.driver instanceof Visualiser) {
         // The visualiser picks the post-effects look per scene, and crashes the picture on a change.
-        this.fx.override = this.driver.waiting ? 'clean' : this.driver.look;
+        this.fx.override = this.driver.waiting || this.driver.curtained ? 'clean' : this.driver.look;
         this.fx.weave = this.driver.weaveNow;
         this.fx.glowAll = true;
         this.driver.paintTrails();

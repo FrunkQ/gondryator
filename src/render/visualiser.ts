@@ -39,6 +39,7 @@ import { QUALITY } from './quality';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Stage, SOLOS, type Solo } from './homage';
+import { Curtain, CURTAINS } from './curtains';
 import { INKS, Inks, type Ink } from './inks';
 import { LOOM, NO_WEAVE, type Weave } from './loom';
 import { makeGlitterMaterial, makeSpriteMaterial, makeVisualiserMaterial, PALETTES as PALETTES_BY_NAME, SHELL_RISE } from './shaders';
@@ -756,6 +757,8 @@ export class Visualiser implements ShowDriver {
   private leadHue = 0;
   /** Everything about the inks, once a frame. */
   stir(s: number, dt: number, aspect: number) {
+    const g = gridAt(this.score, Math.max(0, s));
+    this.curtain.update({ s, dt, bow: this.bow, aspect, beat: g ? g.bar * 4 + g.beat + g.beatFrac : s * 2, notes: this.played, energy: 0.5 });
     let top = 0, note = -1;
     for (let i = 0; i < 12; i++) if (this.noteAct[i] > top) { top = this.noteAct[i]; note = i; }
     // (The hue eases round the short way: a run of notes is a sweep of colour, not a flicker.)
@@ -998,7 +1001,9 @@ export class Visualiser implements ShowDriver {
 
     // The outro: the song's last stretch gets a calm scene of its own, then fades to black.
     const D = sc.final ? sc.track.durationSec : Infinity;
-    const fade = running ? THREE.MathUtils.clamp((s - (D - OUTRO_FADE)) / OUTRO_FADE, 0, 1) : 0;
+    if (sc.final && !this.planned) this.planEnding();
+    // (An ending with a curtain of its own needs no fade: only a clean screen once it is done.)
+    const fade = !running ? 0 : this.curtain.name ? THREE.MathUtils.clamp((s - this.curtain.ends(this.bow) + 0.6) / 0.6, 0, 1) : THREE.MathUtils.clamp((s - (D - OUTRO_FADE)) / OUTRO_FADE, 0, 1);
     this.fade = fade;
     if (running && sc.final && s >= this.outroStart && !this.outroOn) this.startOutro(s);
     if (running) {
@@ -1033,6 +1038,7 @@ export class Visualiser implements ShowDriver {
       const ev = sc.events;
       while (this.ptr < ev.length && ev[this.ptr].t <= s && ev[this.ptr].t < frontier) {
         const e = ev[this.ptr++];
+        if (e.kind === 'note') this.played++;
         if (s - e.t > 0.3 || fade > 0) continue; // (no new sparks once the lights are going down)
         if (e.kind === 'kick') this.lastKick = e.t;
         else if (e.kind === 'snare') {
@@ -1380,14 +1386,40 @@ export class Visualiser implements ShowDriver {
   private get outroStart() {
     const sc = this.score;
     if (!sc.final) return Infinity;
+    if (this.curtain.name) return this.curtain.name === 'ball' ? this.curtain.starts(this.bow) : Infinity;
     const D = sc.track.durationSec, last = sc.sections[sc.sections.length - 1];
     const own = last?.label === 'outro' && last.t > D - 75 ? last.t : Infinity;
     return Math.max(0, Math.min(D - OUTRO_LEN, own));
   }
 
   /** The outro scene: one of OUTROS (seeded), calm, with no trails, and nothing new thrown in. */
+  private curtain = new Curtain();
+  private planned = false;
+  private played = 0;
+  /** The song's last note: every curtain is timed backwards from it. */
+  private bow = Infinity;
+  private planEnding() {
+    this.planned = true;
+    if (this.far) return;
+    const sc = this.score, D = sc.track.durationSec;
+    let bow = 0;
+    for (const e of sc.events) if (e.t <= D && e.vel > 0.12) bow = Math.max(bow, e.t);
+    this.bow = bow > D - 12 ? bow : D - 1;
+    const pin = new URLSearchParams(location.search).get('end'), r = rng(this.seed ^ 0x2f6b11);
+    // Three songs in four get a curtain; the rest go out the older ways.
+    const n = Math.floor(r() * CURTAINS.length * 4 / 3);
+    this.curtain.name = pin !== null ? CURTAINS.find(c => c === pin) ?? null : CURTAINS[n] ?? null;
+  }
+  /** The curtain covers the show: leave its colours alone. */
+  get curtained() { return this.curtain.covers; }
+
   private startOutro(s: number) {
     this.outroOn = true;
+    if (this.curtain.name === 'ball') {
+      this.applyScene({ ...(this.current ?? this.makeScene()), elements: [41], solo: null, look: 'clean', layers: [0, 0, 0, 0], weave: NO_WEAVE, ink: null });
+      this.lastSceneAt = s;
+      return;
+    }
     const r = rng(this.seed ^ 0x51ed270b);
     const o = OUTROS[Math.floor(r() * OUTROS.length)];
     const cur = this.current ?? this.makeScene();
@@ -1870,7 +1902,11 @@ export class Visualiser implements ShowDriver {
     ball.visible = w > 0.02;
     if (!ball.visible) return;
     const energy = sectionAt(this.score, s).section?.energy ?? 0.5;
-    const speed = 0.3 + energy * 1.4 + this.tensionLvl * 2 + this.V.release.value * 3;
+    // After the party: slower and slower, the spots going out one by one, until the last note stops it and somebody finds the house lights.
+    const end = this.curtain.name === 'ball' && this.outroOn ? this.bow - s : 99, party = THREE.MathUtils.clamp(end / 11, 0, 1), house = end < 0 ? Math.min(1, -end / 0.5) * THREE.MathUtils.clamp((3 + end) / 1.6, 0, 1) : 0;
+    this.V.glitter.value.z = end < 99 ? party ** 0.8 : 1; this.V.glitter.value.w = end < 99 ? 0.25 + party * 0.75 + house * 5 : 1;
+    this.V.ballLit.value = end < 0 ? 0.3 + house * 0.5 : 0.45 + 0.55 * party;
+    const speed = (0.3 + energy * 1.4 + this.tensionLvl * 2 + this.V.release.value * 3) * party ** 0.7;
     // (A real one turns slowly: the spots go round twice as fast as the ball does.)
     this.turnBall(this.spinU.value + dt * speed * 0.45);
     this.V.glitter.value.y = this.V.release.value;

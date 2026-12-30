@@ -17,6 +17,7 @@
 
 import { Vector3, Vector4 } from 'three/webgpu';
 import { Fn, If, Loop, abs, clamp, cos, cross, dot, exp, float, fract, length, max, min, mix, normalize, pow, screenCoordinate, screenUV, select, sin, smoothstep, sqrt, uniform, uniformArray, vec2, vec3, vec4 } from 'three/tsl';
+import { bendCurtain, drawCurtain } from './curtains';
 import { LOOM } from './loom';
 import { U } from './shaders';
 
@@ -54,6 +55,8 @@ export function inks(look, heat, kal) {
   return Fn(() => {
     const u = screenUV.toVar(), shade = vec3(1).toVar(), shine = vec3(0).toVar();
     const p = vec2(u.x.sub(0.5).mul(2).mul(INK.aspect), float(0.5).sub(u.y).mul(2)).toVar();
+    const p1 = p.toVar();
+    bendCurtain(u);
     // Shards: true flat mirrors. The line of sight meets each one, and what it shows is where that line bounces to.
     If(INK.shards.greaterThan(0.002), () => {
       const d = vec3(p, -1.7), near = float(1e3).toVar(), rd = vec3(0, 0, -1).toVar(), rim = float(0).toVar(), lit = float(0).toVar(), hue = float(0).toVar();
@@ -147,7 +150,9 @@ export function inks(look, heat, kal) {
       });
       c.assign(mix(c, paper, INK.misprint));
     });
-    return vec4(max(c.add(shine), 0), 1);
+    c.addAssign(shine);
+    drawCurtain(c, p1, u, look);
+    return vec4(max(c, 0), 1);
   })();
 }
 const step01 = (x) => select(x.greaterThan(0), float(1), float(0));
