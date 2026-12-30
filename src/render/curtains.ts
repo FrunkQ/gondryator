@@ -26,7 +26,7 @@ const AFTER: Record<CurtainName, number> = { lava: 5, tv: 3, burn: 3.2, llama: 2
 const NB = 12;
 const END = {
   wax: uniform(new Vector3()), water: uniform(new Vector3()),
-  kind: uniform(-1), on: uniform(0), left: uniform(99), t: uniform(0), aspect: uniform(16 / 9), light: uniform(1), step: uniform(0), walk: uniform(-9), iris: uniform(9), poke: uniform(0), reel: uniform(0), key: uniform(0), melt: uniform(0), slip: uniform(0), drag: uniform(0),
+  kind: uniform(-1), on: uniform(0), left: uniform(99), t: uniform(0), aspect: uniform(16 / 9), light: uniform(1), step: uniform(0), walk: uniform(-9), sway: uniform(0.08), iris: uniform(9), poke: uniform(0), reel: uniform(0), key: uniform(0), melt: uniform(0), slip: uniform(0), drag: uniform(0),
   blobs: uniformArray(Array.from({ length: NB }, () => new Vector4(0, -3, 0.01, 0))),
 };
 const TAU = 6.28318;
@@ -147,7 +147,8 @@ export const drawCurtain = (c, p, u, again) => If(END.on.greaterThan(0.001), () 
       d = min(d, seg(q, top.add(vec2(-0.014, 0.04)), top.add(vec2(-0.03, 0.095))).sub(0.011)); d = min(d, seg(q, top.add(vec2(0.012, 0.042)), top.add(vec2(0.008, 0.1))).sub(0.011));
       d = min(d, length(q.sub(vec2(-0.245, 0.315)).mul(vec2(1, 0.75))).sub(0.034).add(wool));
       if (walking) [[-0.15, 0], [-0.11, 1], [0.09, 1], [0.13, 0]].forEach(([x, ph]) => {
-        const a = END.step.add(ph).mul(3.14159), sw = sin(a).mul(0.055), lift = max(cos(a), 0).mul(0.022), knee = vec2(sw.mul(0.45).add(x), 0.12), foot = vec2(sw.add(x), lift.add(0.012));
+        // (On the ground a foot goes back as fast as the llama goes forward; then it swings through, off the ground.)
+        const f = fract(END.step.add(ph).mul(0.5)), down = step(f, 0.5), sw = mix(f.mul(4).sub(3), f.mul(-4).add(1), down).mul(END.sway), lift = max(sin(f.mul(6.28318)).negate(), 0).mul(0.024), knee = vec2(sw.mul(0.45).add(x), 0.12), foot = vec2(sw.add(x), lift.add(0.012));
         d = min(d, min(seg(q, vec2(x, 0.23), knee).sub(0.03), seg(q, knee, foot).sub(0.018)));
       });
       return d;
@@ -200,7 +201,7 @@ export const drawCurtain = (c, p, u, again) => If(END.on.greaterThan(0.001), () 
   });
 });
 
-export interface CurtainState { s: number; dt: number; bow: number; aspect: number; beat: number; notes: number; energy: number }
+export interface CurtainState { s: number; dt: number; bow: number; aspect: number; beat: number; beatLen: number; notes: number; energy: number }
 /** Moves an ending along. */
 export class Curtain {
   /** Set when the outro is planned; null leaves it to the older endings. */
@@ -242,8 +243,10 @@ export class Curtain {
       if (left < 0) E.melt.value = 3.2;
       E.light.value = v > 2.2 ? Math.max(0, 1 - (v - 2.2) / 0.8) : 1;
     } else if (name === 'llama') {
-      E.step.value = n.beat; // (a step to a beat)
-      E.walk.value = -n.aspect - 0.3 + (2 * n.aspect + 0.75) * u(13, 2.6);
+      // A step to a beat (two, if the song is so slow that they would be too long), each as long as the ground it covers.
+      const way = 2 * n.aspect + 0.75, go = way / (13 - 2.6) * n.beatLen / 1.28 / 2, twice = go > 0.13 ? 2 : 1;
+      E.step.value = n.beat * twice; E.sway.value = go / twice;
+      E.walk.value = -n.aspect - 0.3 + way * u(13, 2.6);
       const shut = ease(u(6.5, 1)), open = 2.6 * (1 - shut) + 0.36 * shut;
       E.iris.value = v < 1.5 ? open : 0.36 * Math.max(-0.2, 1 - ((v - 1.5) / 0.35) ** 2);
       E.poke.value = v < 0 ? ease(u(0.14, 0)) * 0.6 : Math.min(1, 0.6 + v / 0.12) * (1 + 0.12 * Math.exp(-v / 0.12) * Math.sin(v * 26)) * (v > 1.3 ? Math.max(0, 1 - (v - 1.3) / 0.25) : 1);

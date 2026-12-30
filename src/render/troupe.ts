@@ -311,7 +311,8 @@ export class Troupe {
       const ang = THREE.MathUtils.degToRad(this.spec.at.angle) + prog + (i * 2 * Math.PI) / this.spec.count, odd = (n + i) % 2 === 1, f = odd ? 1 : -1;
       p.x = Math.sin(ang) * r; p.z = Math.cos(ang) * r; p.rotY = ang + Math.PI / 2;
       // Stride: one leg swings through while the other carries.
-      const sw = 0.42 * (1 - 2 * u) * f;
+      // (As wide as the half metre it covers, so the standing foot stays put.)
+      const sw = 0.3 * (1 - 2 * u) * f;
       p.legL = sw - 0.35 * air * (odd ? 1 : 0); p.legR = -sw - 0.35 * air * (odd ? 0 : 1); p.kneeL = 0.05 + 0.8 * air * (odd ? 1 : 0); p.kneeR = 0.05 + 0.8 * air * (odd ? 0 : 1);
       p.roll = 0.07 * f * (1 - 2 * u); p.lean = 0.02; p.twist = 0.12 * f * (1 - 2 * u);
       // Heads snap round to the audience on every other note.

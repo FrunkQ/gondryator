@@ -363,10 +363,11 @@ const R_SPRITE = 60;
  * (vAz, vEl) radians a second, pops open over `pop` seconds, grows by `grow` per second and fades
  * out over its last `fadeOut` seconds. Hue and saturation colour it; vel scales its brightness.
  */
+/** We are inside the sphere, so a shape's +x is on our LEFT: a sprite drawn facing +x and travelling to our right (+az) wants `flip`. */
 /** How far ahead of a note its sprite may start opening, so it is full on the beat (s). */
 const PREROLL = 0.35;
 
-interface Sprite { t0: number; life: number; az: number; el: number; size: number; vAz: number; vEl: number; spin: number; hue: number; sat: number; vel: number; pop: number; grow: number; fadeOut: number; wobble: number }
+interface Sprite { t0: number; life: number; az: number; el: number; size: number; vAz: number; vEl: number; spin: number; hue: number; sat: number; vel: number; pop: number; grow: number; fadeOut: number; wobble: number; flip?: boolean }
 
 /** An instanced mesh plus a ring buffer of sprites: the flowers, bubbles, starbursts... all use one. */
 class SpritePool {
@@ -415,8 +416,9 @@ class SpritePool {
       const f = this.items[i];
       if (!f) continue;
       const age = s - f.t0;
+      // (Handed over ahead of its note: out of sight until its time, not thrown away.)
       if (age < 0 || age > f.life) {
-        this.items[i] = null;
+        if (age > 0 || age < -2) this.items[i] = null;
         mesh.setMatrixAt(i, this.m4.makeScale(0, 0, 0));
         continue;
       }
@@ -432,7 +434,7 @@ class SpritePool {
       this.qSpin.setFromAxisAngle(SpritePool.Z, f.spin * age);
       this.q.multiply(this.qSpin);
       const sz = f.size * k * pop * (1 + f.grow * age);
-      this.scl.set(sz, sz, sz);
+      this.scl.set(f.flip ? -sz : sz, sz, sz);
       mesh.setMatrixAt(i, this.m4.compose(this.pos, this.q, this.scl));
       this.col.setHSL(f.hue, f.sat, 0.55).multiplyScalar(fade * (0.6 + f.vel * 0.7) * light);
       mesh.setColorAt(i, this.col);
@@ -504,15 +506,15 @@ export class Visualiser implements ShowDriver {
   private confetti = new SpritePool(polarShape(a => 1 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a)) * 1.8), 8), makeSpriteMaterial('flat'), 400);
   private flakes = new SpritePool(polarShape(a => 0.18 + 0.62 * Math.abs(Math.cos(6 * a)) ** 10 + 0.2 * Math.abs(Math.cos(18 * a)) ** 6, 384), makeSpriteMaterial('petal'), 40);
   /** A comet: a long teardrop, head at +x, streaking across the sky. */
-  private comets = new SpritePool(polarShape(a => (Math.cos(a) > 0 ? 0.3 + 0.7 * Math.cos(a) ** 0.5 : 0.3 * (1 + Math.cos(a)) + 0.02) * (Math.abs(Math.sin(a)) < 0.2 || Math.cos(a) > 0 ? 1 : 0.6), 96), makeSpriteMaterial('spike'), 60);
+  private comets = new SpritePool(polarShape(a => Math.cos(a) > 0 ? 0.13 / (Math.abs(Math.sin(a)) + 0.13 * Math.cos(a)) : 0.13, 192), makeSpriteMaterial('spike'), 60);
   private fireflies = new SpritePool(polarShape(() => 1, 16), makeSpriteMaterial('spike'), 200);
   /** One petal: a narrow ellipse. */
   private petals = new SpritePool(polarShape(a => 1 / Math.sqrt(Math.cos(a) ** 2 + (2.6 * Math.sin(a)) ** 2), 32), makeSpriteMaterial('petal'), 240);
   private rings = new SpritePool(polarShape(a => 1 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a)) * 1.8), 8), makeSpriteMaterial('flat'), 600);
   private stars = new SpritePool(polarShape(a => 0.4 + 0.6 * ((Math.cos(5 * a) + 1) / 2) ** 4, 160), makeSpriteMaterial('spike'), 200);
   private frost = new SpritePool(polarShape(a => 0.15 + 0.7 * Math.abs(Math.cos(3 * a)) ** 12 + 0.15 * Math.abs(Math.cos(9 * a)) ** 4, 288), makeSpriteMaterial('petal'), 200);
-  /** The camels: [walking right, walking left] x [legs apart, legs together]. */
-  private camels = [camelGeometry(false, 0), camelGeometry(false, 1), camelGeometry(true, 0), camelGeometry(true, 1)].map(g => new SpritePool(g, makeSpriteMaterial('flat'), 24));
+  /** The camels: the four moments of a step. */
+  private camels = [0, 1, 2, 3].map(k => new SpritePool(camelGeometry(k), makeSpriteMaterial('flat'), 24));
   private pools = [this.flowers, this.bubbles, this.bursts, this.confetti, this.flakes, this.comets, this.fireflies, this.petals, this.rings, this.stars, this.frost, ...this.camels];
   /** The beats as they pass (camel steps and the bar-by-bar palette swaps). */
   private beatPtr = 0;
@@ -775,7 +777,7 @@ export class Visualiser implements ShowDriver {
   /** Everything about the inks, once a frame. */
   stir(s: number, dt: number, aspect: number) {
     const g = gridAt(this.score, Math.max(0, s));
-    this.curtain.update({ s, dt, bow: this.bow, aspect, beat: g ? g.bar * 4 + g.beat + g.beatFrac : s * 2, notes: this.played, energy: 0.5 });
+    this.curtain.update({ s, dt, bow: this.bow, aspect, beat: g ? g.bar * 4 + g.beat + g.beatFrac : s * 2, beatLen: g?.beatSec ?? 0.5, notes: this.played, energy: 0.5 });
     let top = 0, note = -1;
     for (let i = 0; i < 12; i++) if (this.noteAct[i] > top) { top = this.noteAct[i]; note = i; }
     // (The hue eases round the short way: a run of notes is a sweep of colour, not a flicker.)
@@ -1544,7 +1546,7 @@ export class Visualiser implements ShowDriver {
         // A little flock flies across.
         const dir = r() < 0.5 ? -1 : 1, el = 0.2 + r() * 0.4;
         for (let i = 0; i < 4; i++) this.comets.add({ ...base, t0: t + i * 0.12, life: 2.4, fadeOut: 0.6, wobble: 0.06, az: gazeAz - dir * (0.9 + i * 0.07), vAz: dir * 0.6,
-          el: el + (i % 2) * 0.05, vEl: 0.02, size: 1.2, hue: 0.12, sat: 0.3 });
+          el: el + (i % 2) * 0.05, vEl: 0.02, flip: dir < 0, size: 1.2, hue: 0.12, sat: 0.3 });
         break;
       }
       case 'nature':
@@ -1560,7 +1562,7 @@ export class Visualiser implements ShowDriver {
       }
       case 'engine': {
         const dir = r() < 0.5 ? -1 : 1;
-        this.comets.add({ ...base, life: 1.6, fadeOut: 0.5, az: gazeAz - dir * 1.0, vAz: dir * 1.3, el: -0.2 + r() * 0.1, vEl: 0, size: 3 + v * 2, hue: 0.07, sat: 0.8 });
+        this.comets.add({ ...base, life: 1.6, fadeOut: 0.5, az: gazeAz - dir * 1.0, vAz: dir * 1.3, el: -0.2 + r() * 0.1, vEl: 0, flip: dir < 0, size: 3 + v * 2, hue: 0.07, sat: 0.8 });
         break;
       }
       case 'impact':
@@ -1575,7 +1577,7 @@ export class Visualiser implements ShowDriver {
       case 'whoosh':
         for (let i = 0; i < 3; i++) {
           const dir = r() < 0.5 ? -1 : 1;
-          this.comets.add({ ...base, t0: t + i * 0.05, life: 0.9, fadeOut: 0.4, az: gazeAz - dir * 1.2, vAz: dir * 2.6, el: (r() - 0.3) * 0.6, vEl: 0, size: 4, hue: 0.55, sat: 0.2, vel: 0.9 });
+          this.comets.add({ ...base, t0: t + i * 0.05, life: 0.9, fadeOut: 0.4, az: gazeAz - dir * 1.2, vAz: dir * 2.6, el: (r() - 0.3) * 0.6, vEl: 0, flip: dir < 0, size: 4, hue: 0.55, sat: 0.2, vel: 0.9 });
         }
         break;
       case 'tick':
@@ -1642,24 +1644,23 @@ export class Visualiser implements ShowDriver {
 
   /**
    * The camels: now and then, on a bar, a caravan of one to three blocky camels sets off along the
-   * bottom of the view, and every beat they take a step (the legs swap). In memory of every
+   * bottom of the view, and take a step to a beat. In memory of every
    * mutant camel that ever marched across a home computer.
    */
   private camelStep(t: number, len: number, downbeat: boolean, gazeAz: number) {
     const r = this.rand;
     if (!this.caravan && downbeat && this.target[53] > 0 && r() < 0.6) {
       const dir = r() < 0.5 ? 1 : -1;
-      this.caravan = { dir, az: gazeAz - dir * 1.1, el: -0.32 + r() * 0.12, step: 0, steps: 32, n: 1 + Math.floor(r() * 3), hue: this.palHue().hue };
+      this.caravan = { dir, az: gazeAz - dir * 1.1, el: -0.32 + r() * 0.12, step: 0, steps: 44, n: 1 + Math.floor(r() * 3), hue: this.palHue().hue };
     }
     const c = this.caravan;
     if (!c) return;
-    const stride = 0.07;
-    for (let i = 0; i < c.n; i++) {
-      const pool = this.camels[(c.dir > 0 ? 0 : 2) + ((c.step + i) % 2)];
-      pool.add({ t0: t, life: len + 0.03, pop: 0.001, fadeOut: 0.001, grow: 0, wobble: 0,
-        az: c.az + c.dir * (c.step * stride - i * 0.3), vAz: c.dir * stride / Math.max(0.15, len), el: c.el + ((c.step + i) % 2) * 0.008, vEl: 0,
-        size: 7 - i * 0.6, spin: 0, hue: c.hue + i * 0.05, sat: 0.85, vel: 0.9 });
-    }
+    // Four frames to a beat, a pixel each: the body hops along with them, 8-bit fashion, so a planted foot never slides.
+    const size = 7, stride = CAMEL_STEP * size / (R_SPRITE * Math.cos(c.el)), q = len / 4;
+    for (let i = 0; i < c.n; i++) for (let k = 0; k < 4; k++)
+      this.camels[k].add({ t0: t + k * q, life: q + 0.001, pop: 0.001, fadeOut: 0.001, grow: 0, wobble: 0,
+        az: c.az + c.dir * ((c.step + k / 4) * stride - i * 0.3), vAz: 0, el: c.el, vEl: 0,
+        size, spin: 0, hue: c.hue + i * 0.05, sat: 0.85, vel: 0.9, flip: c.dir > 0 });
     if (++c.step >= c.steps) this.caravan = null;
   }
 
@@ -1717,7 +1718,7 @@ export class Visualiser implements ShowDriver {
       t0: t, life: 1.8, pop: 0.08, fadeOut: 0.8, grow: 0, wobble: 0,
       az: gazeAz - dir * (0.6 + r() * 0.5), vAz: dir * (0.7 + r() * 0.4),
       el: THREE.MathUtils.clamp((pitch - 62) / 30, -0.3, 0.9) + (r() - 0.5) * 0.1, vEl: -0.05,
-      size: 3 + vel * 3, spin: 0, hue: (((pitch % 12) + 12) % 12) / 12, sat: 0.6, vel: 0.6 + vel * 0.5,
+      size: 3 + vel * 3, spin: 0, flip: dir < 0, hue: (((pitch % 12) + 12) % 12) / 12, sat: 0.6, vel: 0.6 + vel * 0.5,
     });
   }
 
@@ -1994,11 +1995,14 @@ function polarShape(radius: (a: number) => number, N = 96) {
   return new THREE.ShapeGeometry(shape, 1);
 }
 
+/** How far a camel goes in a beat: four of its pixels, in its own size. */
+const CAMEL_STEP = 0.5;
 /**
- * A camel in big pixels, side on and facing +x (or -x), with its legs apart (frame 0) or together
- * (frame 1): two frames make a walk. Crude on purpose.
+ * A camel in big pixels, side on and facing +x, at one of the four moments of a step. A foot on the ground
+ * goes back one pixel a frame while the camel goes forward one, so it stays where it was put; the other
+ * swings through off the ground, and lands on frame 0. Crude on purpose.
  */
-function camelGeometry(left: boolean, frame: number) {
+function camelGeometry(frame: number) {
   const body = [
     '.............XX.',
     '............XXXX',
@@ -2009,18 +2013,15 @@ function camelGeometry(left: boolean, frame: number) {
     'XXXXXXXXXXX.....',
     'X.XXXXXXXX......',
   ];
-  const legs = frame === 0
-    ? ['..XX.....XX.....', '..X.X....X.X....', '.X...X..X...X...', '.X...X..X...X...']
-    : ['..XX.....XX.....', '..XX.....XX.....', '..XX.....XX.....', '..XX.....XX.....'];
-  const rows = [...body, ...legs], W = 16, H = rows.length, px = 2 / W;
+  const W = 16, LEGS = 4, H = body.length + LEGS, px = 2 / W, on = new Set<number>();
+  body.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'X') on.add(y * W + x); }));
+  for (const hip of [2, 8]) for (const [foot, up] of [[2 - frame, 0], [frame - 2, frame ? 1 : 0]])
+    for (let r = 0; r < LEGS - up; r++) for (const w of [0, 1]) on.add((body.length + r) * W + hip + w + Math.round(foot * r / (LEGS - 1 - up)));
   const pos: number[] = [];
-  rows.forEach((row, y) => [...row].forEach((ch, x) => {
-    if (ch !== 'X') return;
-    let x0 = (x - W / 2) * px, x1 = x0 + px;
-    const y1 = (H / 2 - y) * px, y0 = y1 - px;
-    if (left) [x0, x1] = [-x1, -x0];
+  for (const i of on) {
+    const x0 = (i % W - W / 2) * px, x1 = x0 + px, y1 = (H / 2 - Math.floor(i / W)) * px, y0 = y1 - px;
     pos.push(x0, y0, 0, x1, y0, 0, x1, y1, 0, x0, y0, 0, x1, y1, 0, x0, y1, 0);
-  }));
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
