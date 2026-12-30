@@ -14,6 +14,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { U, palette, PALETTES, DEFAULT_PALETTES } from './shaders';
 import { blueNoise } from './grain';
 import { clean, loom, LOOM, NO_WEAVE, type Weave } from './loom';
+import { inks } from './inks';
 import { gridAt, sampleEnvelope, subPartAt, type Score } from '../score/types';
 
 export type FxLook = 'clean' | 'prism' | 'trip' | 'kaleido' | 'liquid' | 'thermal' | 'echo' | 'fold' | 'hyper' | 'tunnel' | 'crt' | 'film' | 'glitch';
@@ -72,7 +73,7 @@ const farSide = Fn(() => {
 /** Builds the post pipeline for a scene + camera. Returns null if the backend cannot do it. */
 export const FX_UNIFORMS = W;
 
-export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, opts: { ao?: boolean } = {}) {
+export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene, camera: THREE.Camera, opts: { ao?: boolean; inks?: boolean } = {}) {
   const pipe = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   // Emissive gets its own target so only lights, lit windows and trip glows bloom (not the bright sky).
@@ -259,8 +260,15 @@ export function makePipeline(renderer: THREE.WebGPURenderer, scene: THREE.Scene,
   // for good, which showed as a blob stuck in the middle of the screen on WebGPU.
   const trails = loom(vec4(clean(bloomed.rgb), 1), camera, farSide());
 
+  // The Minterator's inks (render/inks.ts) lie over the finished picture, folded with it when the kaleidoscope is on.
+  const inFold = (p: any) => {
+    const seg = float(6.28318).div(W.segments), a = abs(mod(atan(p.y.negate(), p.x).add(W.kalRot), seg).sub(seg.mul(0.5)));
+    return mix(p, vec2(cos(a), sin(a)).mul(length(p)), W.kal);
+  };
+  const inked = opts.inks ? inks(trails.at, trails.heat, inFold) : null;
+
   const graded = Fn(() => {
-    let c = trails.rgb;
+    let c = inked ? inked.rgb : trails.at(screenUV);
     // False colour: luminance through the cosine palette, posterised a little.
     const l = luminance(c);
     const th = palette(floor(l.mul(7.0)).div(7.0).mul(1.1).add(U.hue));

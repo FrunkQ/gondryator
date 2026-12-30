@@ -1313,7 +1313,7 @@ export class World {
     return this.opened = true;
   }
   private makePipeline() {
-    try { this.pipeline = makePipeline(this.renderer, this.scene, this.camera, { ao: FLAGS.ao ?? false }); } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; }
+    try { this.pipeline = makePipeline(this.renderer, this.scene, this.camera, { ao: FLAGS.ao ?? false, inks: this.pack.spawnMode === 'visualise' }); } catch (e) { console.warn('effects off:', e); this.pipelineFailed = true; }
   }
   /** A warm-up build in progress has the renderer pointed at its own targets: step round it to draw. */
   private toScreen(f: () => void) {

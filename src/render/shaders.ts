@@ -15,7 +15,7 @@ import {
   mx_noise_float, hash, cameraPosition, pow, atan, acos, materialColor, viewportSharedTexture, screenUV, uv, positionLocal, normalLocal,
   asin, texture, exp, normalize, cross, If, Discard, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
 import { instancePosition, instanceTint, instanceSeed, instanceSize } from './instancing';
-import { nearCell } from './noise';
+import { nearCell, softSharp } from './noise';
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
@@ -1339,35 +1339,66 @@ function moreElementsBody(V: any, g: any) {
     });
     return col.mul(front);
   });
-  // 41 Glitterball: spots of light swept round the room by the ball (the ball itself is a mesh).
+  // 41 Glitterball: the light its mirrors throw round the room (the ball itself is a mesh). Worked backwards: for this
+  // spot on the wall, which way would a mirror have to face to send each lamp here, and is there one that does?
   on(41, () => {
-    const rot = T.mul(V.glitter.x);
-    const rd = vec3(d.x.mul(cos(rot)).sub(d.z.mul(sin(rot))), d.y, d.x.mul(sin(rot)).add(d.z.mul(cos(rot))));
-    const cell = floor(rd.mul(18.0));
-    const lit = step(0.9, hash(cell.dot(vec3(1.0, 57.0, 113.0))));
-    const spot = smoothstep(0.42, 0.1, length(fract(rd.mul(18.0)).sub(0.5)));
-    return paletteAt(hash(cell.dot(vec3(5.0, 1.0, 3.0))).add(U.hue)).mul(lit.mul(spot)).mul(float(0.6).add(U.kick.mul(0.8)).add(V.glitter.y));
+    // The room: a round hall with a floor and a ceiling, the ball hanging in the middle of it.
+    const across = float(24.0).div(max(length(d.xz), 0.02)), up = select(d.y.lessThan(0.0), float(-5.5), float(13.0)).div(select(abs(d.y).lessThan(1e-3), float(1e-3), d.y));
+    const far = min(across, up), P = d.mul(far), out41 = vec3(0.0).toVar(), to = P.sub(V.ball), away = length(to), w0 = to.div(away).toVar();
+    GLITTER_LAMPS.forEach((l, i) => {
+      const L = normalize(vec3(...l)), h = normalize(w0.add(L).add(1e-4)), t = mirrorTile(spinY(h, V.glitter.x.negate())), n = spinY(t.n, V.glitter.x);
+      const r = n.mul(dot(n, L).mul(2.0)).sub(L), e = w0.sub(r), size = float(0.027);
+      const spot = smoothstep(size, size.mul(0.45), length(e)).add(exp(dot(e, e).div(size.mul(size)).mul(-0.5)).mul(0.25));
+      // (Not every mirror is clean enough to throw one, or the walls would be nothing but spots.)
+      const lit = smoothstep(-0.02, 0.02, V.glitter.z.mul(i ? 0.34 : 0.75).sub(fract(t.id.mul(7.3))));
+      out41.addAssign(mix(vec3(1.0), paletteAt(float(i * 0.27).add(U.hue)), i ? 0.8 : 0.25).mul(spot).mul(lit).mul(fract(t.id.mul(13.7)).mul(0.9).add(0.45)));
+    });
+    // Haze: faint shafts fanning out from the ball, turning with it.
+    const bd = normalize(V.ball), side = normalize(cross(bd, vec3(0.0, 1.0, 0.0))), top = cross(side, bd), q2 = vec2(dot(d, side), dot(d, top)), an = atan(q2.y, q2.x), rr = length(q2);
+    const ray = softSharp(vec2(an.div(6.28318).mul(3.0).add(V.glitter.x.mul(0.16)), 0.37)).r.mul(softSharp(vec2(an.div(6.28318).mul(5.0).sub(V.glitter.x.mul(0.11)), 0.71)).g);
+    const shafts = smoothstep(0.22, 0.5, ray).mul(exp(rr.mul(-2.6))).mul(step(0.0, dot(d, bd))).mul(0.3);
+    const wall = paletteAt(U.hue.add(0.15)).mul(exp(away.mul(-0.09)).mul(0.22).add(0.012));
+    return out41.mul(float(1.5).add(V.glitter.y.mul(0.9))).mul(float(30.0).div(away.add(12.0))).add(wall.add(paletteAt(U.hue.add(0.3)).mul(shafts)).mul(V.glitter.w));
   });
   return out;
 }
 
+/** Where the glitterball's lamps are, seen from the ball. */
+const GLITTER_LAMPS = [[0.55, 0.45, 0.7], [-0.85, 0.2, 0.45], [-0.2, 0.75, 0.6], [0.9, -0.15, -0.4]];
+/** `v` turned about the upright by `a`, as an object's rotation.y does. */
+const spinY = (v: any, a: any) => vec3(v.x.mul(cos(a)).add(v.z.mul(sin(a))), v.y, v.z.mul(cos(a)).sub(v.x.mul(sin(a))));
+/** The little square mirror on the glitterball that `v` falls on: which way it faces (none are set quite true), where on it, and its number. */
+const mirrorTile = (v0: any) => {
+  const v = normalize(v0).toVar(), ROWS = 26.0;
+  const la = asin(clamp(v.y, -1.0, 1.0)).div(3.14159).add(0.5).mul(ROWS), row = floor(min(la, ROWS - 0.01)).toVar(), lat = row.add(0.5).div(ROWS).sub(0.5).mul(3.14159);
+  const cols = max(floor(cos(lat).mul(ROWS * 2.0)), 5.0).toVar(), lo = atan(v.z, v.x).div(6.28318).add(0.5).mul(cols), col = floor(min(lo, cols.sub(0.01))), lon = col.add(0.5).div(cols).sub(0.5).mul(6.28318);
+  const id = hash(row.mul(131.0).add(col)).toVar(), j = vec3(id, fract(id.mul(57.31)), fract(id.mul(113.7))).sub(0.5).mul(0.055);
+  return { n: normalize(vec3(cos(lat).mul(cos(lon)), sin(lat), cos(lat).mul(sin(lon))).add(j)).toVar(), at: vec2(fract(lo), fract(la)).sub(0.5), id };
+};
+
 /**
- * A glitterball: flat mirror facets that flash white as they catch a few lights circling round,
- * and otherwise show a dim, tinted reflection of the room.
+ * The glitterball: rows of small flat mirrors, each showing its own scrap of a dark room full of lamps, so that
+ * as it turns they flash one after another. `spin` is how far it has turned: the spots on the walls (element 41)
+ * come off these same mirrors.
  */
-export function makeGlitterMaterial(opts: { tint?: any; flash?: any } = {}): THREE.MeshBasicNodeMaterial {
+export function makeGlitterMaterial(opts: { tint?: any; flash?: any; spin?: any; lit?: any } = {}): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
-  const tintU = opts.tint ?? vec3(0.35, 0.3, 0.5), flashU = opts.flash ?? float(0.0);
-  const n = normalize(normalWorld);
-  const v = normalize(positionWorld.sub(cameraPosition));
-  const r = v.sub(n.mul(dot(v, n).mul(2.0)));
-  const t = time.mul(0.9);
-  const lamp = (a: any, b: any, c: any) => pow(max(dot(r, normalize(vec3(a, b, c))), 0.0), 60.0);
-  const glint = lamp(cos(t), 0.5, sin(t)).add(lamp(cos(t.mul(1.3).add(2.1)), -0.2, sin(t.mul(1.3).add(2.1)))).add(lamp(cos(t.mul(0.7).add(4.0)), 0.8, sin(t.mul(0.7).add(4.0))));
-  const tint = vec3(tintU).add(vec3(0.25, 0.1, 0.35).mul(r.y.mul(0.5).add(0.5)));
-  // A sparkle per facet: hash of the facet's (flat) normal, twinkling with time.
-  const tw = smoothstep(0.93, 1.0, fract(hash(floor(n.mul(40.0)).dot(vec3(1.0, 57.0, 113.0))).add(time.mul(0.4))));
-  m.colorNode = tint.mul(0.5).add(glint.mul(vec3(1.0).add(vec3(tintU).mul(2.0))).mul(float(3.0).add(flashU.mul(4.0)))).add(tw.mul(1.4));
+  const tintU = opts.tint ?? vec3(0.35, 0.3, 0.5), flashU = opts.flash ?? float(0.0), spin = opts.spin ?? float(0.0), litU = opts.lit ?? float(1.0);
+  m.colorNode = Fn(() => {
+    const t = mirrorTile(positionGeometry), n = spinY(t.n, spin), v = normalize(positionWorld.sub(cameraPosition));
+    const r = v.sub(n.mul(dot(v, n).mul(2.0))).toVar(), up = r.y.mul(0.5).add(0.5);
+    // The room in the mirror: dark below, tinted above, with a crowd of small lamps in it.
+    const room = vec3(tintU).mul(up.mul(up).mul(0.5).add(0.05)).add(vec3(0.25, 0.1, 0.35).mul(up).mul(0.12)).add(softSharp(r.xy.mul(0.4)).r.sub(0.45).max(0.0).mul(vec3(tintU)).mul(0.9)).toVar();
+    const rc = r.mul(7.0), cell = floor(rc), k = hash(dot(cell, vec3(1.0, 57.0, 113.0))), dotLamp = smoothstep(0.42, 0.12, length(fract(rc).sub(0.5))).mul(step(0.8, k));
+    room.addAssign(mix(vec3(1.0, 0.92, 0.8), vec3(tintU).mul(2.2), fract(k.mul(31.0))).mul(dotLamp).mul(1.7));
+    GLITTER_LAMPS.forEach((l, i) => {
+      const a = max(dot(r, normalize(vec3(...l))), 0.0);
+      room.addAssign(mix(vec3(1.0, 0.97, 0.92), vec3(tintU).mul(2.5), i ? 0.35 : 0.0).mul(pow(a, 220.0).mul(float(7.0).add(flashU.mul(5.0))).add(pow(a, 24.0).mul(0.35))));
+    });
+    // Each mirror is a little silvered cushion with a dark line round it; those at the edge face away and dim.
+    const e = max(abs(t.at.x), abs(t.at.y)), glue = smoothstep(0.47, 0.42, e), rim = smoothstep(0.34, 0.42, e).mul(glue);
+    return room.mul(litU).mul(fract(t.id.mul(91.7)).mul(0.35).add(0.75)).mul(glue.mul(0.94).add(0.06)).add(vec3(tintU).mul(rim).mul(0.12).mul(litU));
+  })();
   return m;
 }
 

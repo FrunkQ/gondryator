@@ -39,6 +39,7 @@ import { QUALITY } from './quality';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
 import { Stage, SOLOS, type Solo } from './homage';
+import { INKS, Inks, type Ink } from './inks';
 import { LOOM, NO_WEAVE, type Weave } from './loom';
 import { makeGlitterMaterial, makeSpriteMaterial, makeVisualiserMaterial, PALETTES as PALETTES_BY_NAME, SHELL_RISE } from './shaders';
 import { fireworkCues } from './cues';
@@ -206,6 +207,8 @@ interface Scene {
   solo?: Solo | null;
   /** While a solo is on: the part's own layered picture, which it hands back to. */
   own?: Scene;
+  /** What the finished picture is coloured or bent with (render/inks.ts), if anything. */
+  ink?: Ink | null;
   /** The horizon: lean (radians), how fast its axis turns (radians/s), and a ceiling (0 or 1). */
   tilt?: [number, number, number];
 }
@@ -471,8 +474,8 @@ export class Visualiser implements ShowDriver {
     twPhase: uniform(0),
     /** The horizon's lean (radians), the turn of the axis it leans about, and floor-to-ceiling mirror (0..1). */
     tilt: uniform(new THREE.Vector3()),
-    /** The glitterball: spin speed (radians/s), flash, and its tint. */
-    glitter: uniform(new THREE.Vector2(0.6, 0)), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
+    /** The glitterball: how far it has turned, flash, how many of its spots are lit (0..1), the haze; where it hangs; its tint. */
+    glitter: uniform(new THREE.Vector4(0, 0, 1, 1)), ball: uniform(new THREE.Vector3(0, 2, -14)), ballLit: uniform(1), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
     fold: uniform(new THREE.Vector4(0, 0.6, 1.3, 0.5)), frac: uniform(new THREE.Vector4(6, 1.2, 0.7, 0.5)),
     kickT: uniform(99), pad: uniform(0), dim: uniform(0), pulseShape: uniform(new THREE.Vector4()), bassMode: uniform(new THREE.Vector2()),
     arc: uniform(0.3), tension: uniform(0), release: uniform(0), releaseT: uniform(99), phase: uniform(0), journey: uniform(new THREE.Vector3(1, 0, 0)),
@@ -656,6 +659,7 @@ export class Visualiser implements ShowDriver {
     const w = [r(), r() * 0.8, r() < 0.33 ? r() * 0.35 : 0];
     const sum = w[0] + w[1] + w[2] || 1;
     return {
+      ink: this.pickInk(),
       palette: Math.floor(r() * PALETTES.length),
       shape: [1.5 + r() * 4.5, r() < 0.4 ? 0 : r() * 2.2, segChoices[Math.floor(r() * segChoices.length)], 0.25 + r() * 0.8],
       mixes: [w[0] / sum * 1.6, w[1] / sum * 1.2, w[2] / sum * 1.2, r() * 6],
@@ -675,7 +679,7 @@ export class Visualiser implements ShowDriver {
 
   private applyScene(sc: Scene) {
     // All round the Needle's breakdowns there are no sprites and only one part to play: something that fills the sky, and a figure in front of it.
-    if (this.far?.round) sc = { ...sc, solo: null, elements: [ROUND[0][this.seed % ROUND[0].length], ROUND[1][(this.seed >> 5) % ROUND[1].length]] };
+    if (this.far?.round) sc = { ...sc, solo: null, ink: null, elements: [ROUND[0][this.seed % ROUND[0].length], ROUND[1][(this.seed >> 5) % ROUND[1].length]] };
     // The complexity bloom: early in the arc a scene shows one element and shallow mirrors; by the
     // climax it shows everything it picked, folded deep.
     if (this.journey === 1) {
@@ -714,6 +718,17 @@ export class Visualiser implements ShowDriver {
     const els = pinned?.length ? pinned : sc.elements;
     this.target.fill(0);
     for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.35 : 1;
+    // ?ink=oil holds one ink on (or ?ink=none).
+    const inkPin = q.get('ink');
+    if (inkPin !== null) sc = { ...sc, ink: INKS.find(i => i === inkPin.replace('-', ' ')) ?? null };
+    if (sc.ink) {
+      this.inkUsed.set(sc.ink, this.lastS);
+      // Some looks recolour the picture themselves: one or the other. And warmth has to be left somewhere: in the trails.
+      if (sc.look !== 'kaleido' && sc.look !== 'echo' && sc.look !== 'fold') sc = { ...sc, look: 'clean' };
+      if (sc.ink === 'heat') sc = { ...sc, weave: { ...sc.weave, field: 4, amp: 0.35, tau: 1.6, ink: 0.03, map: 0, veil: 0, zoom: 0.04, spin: 0 } };
+    }
+    // The glitterball wants a dark room and nothing smeared: its spots do the moving.
+    if ((pinned?.length ? pinned : sc.elements).includes(41)) sc = { ...sc, look: 'clean', weave: NO_WEAVE, ink: null };
     if (q.get('fb') === '0') sc = { ...sc, weave: NO_WEAVE };
     const pinWeave = q.get('weave')?.split(',').map(Number);
     if (pinWeave) sc = { ...sc, weave: { ...weaveOf(pinWeave[0], this.rand), map: pinWeave[1] ?? 0 } };
@@ -725,6 +740,29 @@ export class Visualiser implements ShowDriver {
     this.V.frac.value.set(...sc.frac);
     this.weave = sc.weave;
     this.look = sc.look;
+  }
+
+  private inkUsed = new Map<Ink, number>();
+  /** An ink in four scenes out of ten, the one that has rested longest or the next; a drawn-out scene can change it. */
+  private pickInk(odds = 0.4): Ink | null {
+    if (this.far || this.rand() > odds) return null;
+    const by = INKS.slice().sort((a, b) => (this.inkUsed.get(a) ?? this.inkRest(a)) - (this.inkUsed.get(b) ?? this.inkRest(b)));
+    return by[Math.floor(this.rand() * 2)];
+  }
+  /** Before any has been seen, an order of the song's own. */
+  private inkRest(i: Ink) { return -1e6 - ((INKS.indexOf(i) + 1) * 7919 * ((this.seed >>> 4) % 97 + 1)) % 1009; }
+  private inks = new Inks();
+  private snares = 0;
+  private leadHue = 0;
+  /** Everything about the inks, once a frame. */
+  stir(s: number, dt: number, aspect: number) {
+    let top = 0, note = -1;
+    for (let i = 0; i < 12; i++) if (this.noteAct[i] > top) { top = this.noteAct[i]; note = i; }
+    // (The hue eases round the short way: a run of notes is a sweep of colour, not a flicker.)
+    if (note >= 0 && top > 0.25) { let d = note / 12 - this.leadHue; d -= Math.round(d); this.leadHue += d * (1 - Math.exp(-dt / 0.3)); }
+    const cur = this.current, on = this.outroOn || this.fade > 0 || this.waiting ? null : cur?.ink ?? null;
+    this.inks.update({ s, dt, ink: on, stretch: on === 'oil' && this.target[42] > 0 ? 1 : 0, energy: sectionAt(this.score, s).section?.energy ?? 0.5, bass: this.V.bands.value.y, snares: this.snares,
+      lead: this.leadHue, tension: this.tensionLvl, release: this.V.release.value, seed: ((this.seed >>> 5) % 1000) / 1000, aspect });
   }
 
   private stage: Stage | null = null;
@@ -806,6 +844,7 @@ export class Visualiser implements ShowDriver {
           const parts = [...DEMO_PARTS].sort(() => cr() - 0.5);
           sc.elements = [42, parts[0], parts[1]];
         }
+        sc.ink = null; // (a showpiece is shown as it is)
         if (pick === ATOMIC) Object.assign(sc, { look: 'film', layers: [0, 0, 0, 0], weave: { ...NO_WEAVE, tau: 0.2 } });
         if (pick === LIQUID_LIGHT) Object.assign(sc, { look: 'liquid', palette: [3, 5, 7, 10][Math.floor(r() * 4)], weave: { ...NO_WEAVE, field: 3, amp: 0.7, tau: 1.6, hue: 0.03, ink: 0.35, veil: 0.35 } });
         if (pick === RAVE) Object.assign(sc, { look: 'hyper', bassMode: [3, 1] });
@@ -880,7 +919,7 @@ export class Visualiser implements ShowDriver {
   /** One line for the debug overlay and tests: era, journey, arc, tension, elements. */
   get status() {
     const e = this.eras[this.eraIdx];
-    return `era ${this.eraIdx + 1}/${this.eras.length} ${e?.kind ?? '-'} · ${JOURNEYS[this.journey]} · arc ${this.arcLvl.toFixed(2)} tension ${this.tensionLvl.toFixed(2)} · ${[this.current?.solo, ...this.showing].filter(Boolean).join(', ')}${this.cuesOn.length ? ` · hearing ${this.cuesOn.map(o => o.c.kind).join(', ')}` : ''}${this.outroOn ? ' · outro' : ''}`;
+    return `era ${this.eraIdx + 1}/${this.eras.length} ${e?.kind ?? '-'} · ${JOURNEYS[this.journey]} · arc ${this.arcLvl.toFixed(2)} tension ${this.tensionLvl.toFixed(2)} · ${[this.current?.ink && `[${this.current.ink}]`, this.current?.solo, ...this.showing].filter(Boolean).join(', ')}${this.cuesOn.length ? ` · hearing ${this.cuesOn.map(o => o.c.kind).join(', ')}` : ''}${this.outroOn ? ' · outro' : ''}`;
   }
 
   /** Of these elements, one of the two shown least recently (so everything gets its turn). */
@@ -923,6 +962,7 @@ export class Visualiser implements ShowDriver {
       const segChoices = [0, 3, 4, 5, 6, 8, 12];
       sc = {
         ...sc,
+        ink: this.pickInk(0.55),
         palette: (cur.palette + 1 + Math.floor(r() * (PALETTES.length - 1))) % PALETTES.length,
         shape: [cur.shape[0] * (0.7 + r() * 0.6), cur.shape[1], segChoices[Math.floor(r() * segChoices.length)], cur.shape[3]],
         mixes: [cur.mixes[0], cur.mixes[1], cur.mixes[2], r() * 6],
@@ -996,6 +1036,7 @@ export class Visualiser implements ShowDriver {
         if (s - e.t > 0.3 || fade > 0) continue; // (no new sparks once the lights are going down)
         if (e.kind === 'kick') this.lastKick = e.t;
         else if (e.kind === 'snare') {
+          this.snares++;
           this.V.boltAz.value = gazeAz + (this.rand() - 0.5) * 1.6;
           this.V.boltT.value = s - e.t;
           this.V.boltSeed.value = this.rand() * 100;
@@ -1053,7 +1094,9 @@ export class Visualiser implements ShowDriver {
     for (let i = 0; i < NE; i++) this.weights[i] += (this.target[i] * (1 - fade) - this.weights[i]) * kw;
     // Sprites are added light, so on a bright backdrop they vanish: dim it while any are on.
     this.V.dim.value = this.far ? 0 : 0.55 * Math.max(...SPRITE_ELEMENTS.map(i => this.weights[i]));
-    const w = this.weights;
+    // While the name waits under the ball, the ball lights the room and the rest keeps well back.
+    const hall = this.ball?.visible && !this.far ? THREE.MathUtils.clamp((3 - s) / 2, 0, 1) : 0;
+    const w = hall > 0 ? this.weights.map((x, i) => i === 41 ? Math.max(x, hall * 0.8) : x * (1 - hall * 0.92)) : this.weights;
     this.V.E0.value.set(w[0], w[1], w[2], w[3]); this.V.E1.value.set(w[4], w[5], w[6], w[7]);
     this.V.E2.value.set(w[8], w[9], w[10], w[11]); this.V.E3.value.set(w[12], w[13], w[14], w[15]);
     this.V.E4.value.set(w[16], w[17], w[18], w[19]);
@@ -1307,7 +1350,10 @@ export class Visualiser implements ShowDriver {
    * inwards and winds up, the last of it goes into a single point just before the beat, and on the beat
    * that point bursts into everything.
    */
+  /** The glitterball is hanging over the song's name (and until it has been hauled up). */
+  get waiting() { return !!this.ball?.visible && this.lastS < 3 && this.weights[41] < 0.02; }
   get weaveNow() {
+    if (this.waiting || this.target[41] > 0) return NO_WEAVE;
     const w = this.weave, s = this.lastS;
     if (this.fade > 0) return { ...w, amount: (1 - this.fade) ** 2 }; // (nothing left smeared on the screen)
     // (Some solos have their own way into a drop: the gate, the fold, the focus. Trails would only bury it.)
@@ -1692,16 +1738,16 @@ export class Visualiser implements ShowDriver {
     const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
     this.card3d = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), m);
     this.drawCard();
-    this.card3d.position.set(0, 0.5, -22);
+    this.card3d.position.set(0, -8.6, -22);
     // The glitterball, hung above the name while the show gets ready.
     if (!this.ball) {
-      const geo = new THREE.IcosahedronGeometry(3, 3).toNonIndexed();
-      geo.computeVertexNormals();
+      const geo = new THREE.SphereGeometry(3, 72, 48);
       const flash = uniform(0);
-      const mat = makeGlitterMaterial({ tint: this.V.glitterTint, flash });
+      const mat = makeGlitterMaterial({ tint: this.V.glitterTint, flash, spin: this.spinU, lit: this.V.ballLit });
       mat.userData.flash = flash;
       this.ball = new THREE.Mesh(geo, mat);
-      this.ball.position.set(0, 7.8, -22);
+      this.ball.position.set(0, 6.2, -22);
+      this.ball.scale.setScalar(3.1);
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 20, 6), new THREE.MeshBasicMaterial({ color: 0x777788 }));
       cord.position.y = 12;
       this.ball.add(cord);
@@ -1783,7 +1829,8 @@ export class Visualiser implements ShowDriver {
    * The glitterball as a scene of its own (element 41): it hangs in front of you, spins faster with
    * the energy, flashes on the kick, takes the scene's colours, and swings in closer on the drops.
    */
-  private glitterSpin = 0;
+  private spinU = uniform(0);
+  private ballAt = new THREE.Vector3();
   private glitterDone = false;
   private outroOn = false;
   /** 0 until the last OUTRO_FADE seconds of the song, then rising to 1: the lights going down. */
@@ -1824,18 +1871,25 @@ export class Visualiser implements ShowDriver {
     if (!ball.visible) return;
     const energy = sectionAt(this.score, s).section?.energy ?? 0.5;
     const speed = 0.3 + energy * 1.4 + this.tensionLvl * 2 + this.V.release.value * 3;
-    this.glitterSpin += dt * speed;
-    ball.rotation.y = this.glitterSpin;
-    this.V.glitter.value.set(speed, this.V.release.value);
+    // (A real one turns slowly: the spots go round twice as fast as the ball does.)
+    this.turnBall(this.spinU.value + dt * speed * 0.45);
+    this.V.glitter.value.y = this.V.release.value;
     (ball.material as any).userData.flash.value = Math.max(this.kickLvl(s), this.V.release.value);
     const p = this.V.pa.value, b = this.V.pb.value;
     this.V.glitterTint.value.set(p.x + b.x * 0.5, p.y + b.y * 0.2, p.z - b.z * 0.3);
     // In front of your gaze, closer (bigger) as the arc climbs and on a drop.
     const dist = 15 - 5 * this.arcLvl - 4 * this.V.release.value;
     const g = this.V.gaze.value;
-    ball.position.set(g.x * dist, g.y * dist + 1.2, g.z * dist);
-    ball.scale.setScalar(w * 1.6 * (1 + 0.06 * this.kickLvl(s)));
+    // It hangs in the room, and only drifts after your gaze. Over half the height of the picture, and lowered in on its cord.
+    const at = this.ballAt, flat = Math.hypot(g.x, g.z) || 1, k = at.lengthSq() ? 1 - Math.exp(-dt / 2.5) : 1;
+    at.x += (g.x / flat - at.x) * k; at.z += (g.z / flat - at.z) * k;
+    const drop = (1 - THREE.MathUtils.smoothstep(w, 0, 1)) * 14;
+    ball.position.set(at.x * dist, 0.8 + drop, at.z * dist);
+    ball.scale.setScalar(dist * 0.158);
+    this.V.ball.value.copy(ball.position);
   }
+
+  private turnBall(a: number) { this.spinU.value = this.V.glitter.value.x = this.ball!.rotation.y = a % (Math.PI * 2); }
 
   private kickLvl(s: number) { return Math.exp(-(s - this.lastKick) / 0.15); }
 
@@ -1843,7 +1897,7 @@ export class Visualiser implements ShowDriver {
     if (!this.card3d) return;
     // A slow breath and sway while it waits.
     const tt = performance.now() / 1000;
-    this.card3d.scale.setScalar(1 + Math.sin(tt * 1.7) * 0.02);
+    this.card3d.scale.setScalar(1.45 + Math.sin(tt * 1.7) * 0.02);
     this.card3d.rotation.z = Math.sin(tt * 0.6) * 0.02;
     // The name hangs in the air until the music has played for a few seconds.
     const m = this.card3d.material as THREE.MeshBasicMaterial;
@@ -1851,9 +1905,10 @@ export class Visualiser implements ShowDriver {
     this.card3d.visible = m.opacity > 0.01;
     const ball = this.ball;
     if (ball && ball.visible && (!running || s < 6)) {
-      ball.rotation.y = tt * 0.8;
+      this.turnBall(tt * 0.35);
+      this.V.ball.value.copy(ball.position);
       // Once the music starts, the ball is hauled up out of sight.
-      ball.position.y = 7.8 + (running ? Math.max(0, s - 1) ** 2 * 3 : 0);
+      ball.position.y = 6.2 + (running ? Math.max(0, s - 1) ** 2 * 3 : 0);
       // Spots of light thrown round the room while it waits.
       if (!running && tt - this.lastSparkle > 0.12) {
         this.lastSparkle = tt;

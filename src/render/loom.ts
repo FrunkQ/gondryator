@@ -265,23 +265,25 @@ class LoomNode extends TempNode {
   }
 }
 
-/** The live picture with its trails, as a colour. `mask`: where trails may show, 0..1 per pixel. */
+/** The live picture with its trails, as a colour: `at(uv)`, wherever you ask; `heat(uv)` is how bright it was there, fading. `mask`: where trails may show, 0..1 per pixel. */
 export function loom(node, camera, mask) {
   const live = convertToTexture(node);
   const n = nodeObject(new LoomNode(live, camera, mask));
   const history = n.getTextureNode();
-  return Fn(() => {
-    const now = clean(live.sample(screenUV).rgb).toVar();
+  const at = Fn(([u]) => {
+    const now = clean(live.sample(u).level(0).rgb).toVar();
     If(LOOM.amount.greaterThan(0.001), () => {
       // Between steps the trails carry on moving by the time left over, and by however far you turned.
-      const p = toP(screenUV);
-      const was = reproject(p.sub(n._fieldTex.sample(screenUV).xy.mul(U.rest)));
-      const h = history.sample(clamp(toUV(was.p), 0, 1));
+      const p = toP(u);
+      const was = reproject(p.sub(n._fieldTex.sample(u).level(0).xy.mul(U.rest)));
+      const h = history.sample(clamp(toUV(was.p), 0, 1)).level(0);
       const a = clamp(h.a, 0, 2);
       const mapped = paint(a.mul(LOOM.span).add(LOOM.phase)).mul(pow(a, 1.4)).mul(1.3);
       const k = LOOM.amount.mul(mask);
       now.assign(max(now.mul(float(1).sub(LOOM.veil.mul(k))), mix(clean(h.rgb), mapped, LOOM.map).mul(k)));
     });
-    return vec4(now, 1);
-  })();
+    return now;
+  });
+  const heat = Fn(([u]) => clamp(history.sample(clamp(toUV(reproject(toP(u)).p), 0, 1)).level(0).a, 0, 2).mul(LOOM.amount).mul(mask));
+  return { at, heat };
 }

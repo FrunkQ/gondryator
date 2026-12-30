@@ -92,6 +92,25 @@ mindmap
 
 Over all of that sits a **post-effects look** per scene (clean, echo, liquid, kaleido, fold, tunnel, prism, hyper, trip, thermal, CRT, film, glitch), plus folding mirrors, fractal depth and feedback trails. The trails are **the Loom** (`render/loom.ts`): what was on screen is carried along by one of eight flows (flight, ripple, petals, whirlpools, silk, taffy, cells, two poles) before the next frame is laid over it.
 
+## The inks
+
+About four scenes in ten wear an **ink** (`render/inks.ts`): something done to the finished picture, so any ink works with any element. Whichever has rested longest goes on next, and showpieces are left alone.
+
+| Ink | What it does | What moves it |
+|---|---|---|
+| oil | a liquid light show poured over the scene, bending what is under it; no fixed bands or shares, the colours run with how thick the oil is | the bass presses on it, energy stirs it |
+| overburn | highlights go past white and come back the wrong colour | a build pushes it, the drop snaps it clean |
+| solarise | bright parts turn negative, with a glowing line where they turn | the bass moves the turning point |
+| thin film | petrol on a puddle: rainbows that follow the shapes | they slide with the bass |
+| misprint | three inks on paper, slightly out of line | each snare knocks them further out |
+| heat | whatever moves leaves warmth that cools | read from the trails |
+| one colour | grey but for one colour | the note the tune is on; a drop floods the rest back |
+| shards | broken mirror turning in front of the scene, each piece a true reflection of another part of it | energy spins them, a drop throws them outwards |
+
+None of them flashes: they ease in and out, and none follows the kick with its brightness.
+
+The **glitterball** works backwards from the walls: for each spot of the room, the shader asks which way a mirror would have to face to send a lamp there, and whether the ball has one. So the spots come off the very mirrors you see, and go round twice as fast as the ball, as real ones do.
+
 ## The solos
 
 Now and then a **solo** leads instead (`render/homage.ts`): one big idea, each a bow to someone who got there first. The part of the song decides who is asked, and whoever has rested longest goes on. A solo is a guest: it stays for a phrase or two (11 to 22 seconds, longer only if it is about to carry the song into a drop) with a couple of layers in front of it, then hands back to the part's own layered picture, and the next one waits at least 26 seconds. Over a whole song that comes to about a fifth of the time.
@@ -274,6 +293,7 @@ Ask it to explain first if you are curious; it can read the whole thing faster t
 | `&decade=1980` | pin a decade's closer |
 | `&bass=3` | pin a bass style |
 | `&tilt=0.8,1` | pin the horizon's lean in radians (and, with `,1`, the ceiling) |
+| `&ink=oil` | hold one ink (`oil`, `overburn`, `solarise`, `thin-film`, `misprint`, `heat`, `one-colour`, `shards`, or `none`) |
 | `&solo=flame` | hold one solo (by name without "the", or 0 to 6) |
 | `&weave=2` | pin how the trails flow (0 to 7) |
 | `&fb=0` | turn the feedback trails off |

@@ -108,6 +108,8 @@ src/
               sky.ts, horizon.ts, meadow.ts, wires.ts  the train's outdoors: air, sun and painted clouds; far hills; grass and flowers; wires that
                            peak on every kick
               carriage.ts  the inside of the carriage, its glass and the rain on it
+              inks.ts      what the Minterator does to its finished picture: an oil wheel, overburn, solarise, petrol rainbows, misprint, heat,
+                           one colour only, spinning mirror shards (`?ink=oil` holds one). A new one is a block here and a name in INKS
               loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time
               noise.ts, grain.ts  soft noise and blue noise, made once: look noise up here, because working it out in a big shader is slow to run
                            and can freeze the page while it builds
