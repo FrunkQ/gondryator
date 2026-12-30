@@ -1,0 +1,22 @@
+{
+  "name": "gondryator-vr",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "esbuild": "^0.28.2",
+    "node-web-audio-api": "^2.3.0",
+    "webgpu": "^0.6.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12"
+  },
+  "license": "Unlicense",
+  "scripts": {
+    "build": "node build.mjs",
+    "native": "cargo build --release --manifest-path native/Cargo.toml && node -e \"process.getBuiltinModule('fs').copyFileSync('native/target/release/gondryator_xr.dll','native/gondryator-xr.node')\"",
+    "mock": "cargo build --release --manifest-path mock/Cargo.toml",
+    "start": "node dist/app.mjs",
+    "typecheck": "tsc -p ."
+  }
+}
