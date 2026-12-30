@@ -1,0 +1,304 @@
+// The Minterator in a headset: the website's own effects, run by Node on Dawn (WebGPU), handed to OpenXR by native/.
+//
+//   node dist/app.mjs [song.mp3]                     in the headset (the demo song without one)
+//   node dist/app.mjs --shots 20,40 [--mode 1]       no headset: pictures of those moments, in shots/
+//   node dist/app.mjs --bench [--size 2000]          no headset: how long a frame takes on this card
+//   node dist/app.mjs --skycheck [--elements 45]     no headset: is the shared sky where each eye would have drawn it?
+//   --elements 45,12 holds some elements on; --run 20 stops after that many seconds; --from 60 starts there
+import './shims';
+import { acceptCanvases } from './shims';
+import { createRequire } from 'node:module';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { create } from 'webgpu';
+import { createCanvas } from '@napi-rs/canvas';
+import * as THREE from 'three/webgpu';
+import '../../src/render/models-paper'; // (first: it and shaders.ts need each other, and only this way round works)
+import { SettledGaze } from '../../src/ui/eyes';
+import { tuneRenderer } from '../../src/render/three-tuning';
+import { CalmShow, TESTS, type Look } from './calm';
+import { Glass } from './glass';
+import { Song } from './song';
+
+const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
+const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky'];
+const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
+const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
+const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+const LOG = here('last-run.log');
+writeFileSync(LOG, '');
+const say = (x: string) => { console.log(x); appendFileSync(LOG, x + '\n'); };
+
+const xr = createRequire(import.meta.url)('../native/gondryator-xr.node');
+const flat = flag('--bench') || flag('--skycheck') || !!value('--shots');
+const WANT_HZ = 120, LEAD = 0.02;
+
+async function main() {
+  // The graphics card first, before Dawn: the native side has to be watching when Dawn opens it.
+  const o = xr.open(flat);
+  if (o.problem) { say(`\n  ${o.problem}\n`); process.exitCode = 2; return; }
+  say(flat ? `Drawing on ${o.adapter}, no headset` : `${o.headset} on ${o.runtime}, drawing on ${o.adapter}. Eye tracking: ${o.gaze ? 'yes' : 'not offered (see README.md: the Steam Link setting)'}`);
+  const gpu = create(['backend=d3d12', 'adapter=' + o.adapter]);
+  const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('Dawn could not open ' + o.adapter);
+  const device: any = await adapter.requestDevice({ requiredFeatures: [...adapter.features] as any, requiredLimits: { maxStorageBuffersPerShaderStage: 8 } });
+  const seen = new Set<string>();
+  device.onuncapturederror = (e: any) => { const m = String(e.error.message).slice(0, 700); if (!seen.has(m)) { seen.add(m); say('Dawn: ' + m); } };
+  acceptCanvases(device);
+
+  // Each eye's picture, and the one texture both go into, side by side (its odd size is how the native side knows it).
+  let [w, h] = flat ? [Number(value('--size') ?? 2000), Number(value('--size') ?? 2000)] : xr.eyeSize();
+  const shrink = Math.min(1, 4000 / w, 4000 / h);
+  w = Math.round(w * shrink / 2) * 2; h = Math.round(h * shrink / 2) * 2;
+  const G = globalThis as any;
+  xr.expect(w * 2, h);
+  const both = device.createTexture({ size: [w * 2, h], format: 'rgba8unorm', usage: G.GPUTextureUsage.RENDER_ATTACHMENT | G.GPUTextureUsage.COPY_SRC });
+  const shown = xr.caught(), out = both.createView();
+
+  const canvas: any = { width: 16, height: 16, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => ({ configure() {}, getCurrentTexture: () => both }) };
+  const renderer = new THREE.WebGPURenderer({ canvas, device, antialias: false } as any);
+  await renderer.init();
+  tuneRenderer(renderer);
+  renderer.toneMapping = THREE.NoToneMapping;
+  const eyes = [0, 1].map(() => {
+    const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
+    const cam = new THREE.PerspectiveCamera(); cam.near = 0.1; cam.far = 1000; cam.coordinateSystem = THREE.WebGPUCoordinateSystem;
+    renderer.initRenderTarget(rt);
+    return { rt, cam };
+  });
+  // The sky's picture takes in what both eyes see together. It is soft stuff, so it needs fewer pixels.
+  const SKY = Number(value('--sky') ?? 0.8), skyW = Math.round(w * 1.15 * SKY), skyH = Math.round(h * SKY);
+  const skyRT = new THREE.RenderTarget(skyW, skyH, { type: THREE.HalfFloatType, depthBuffer: false }), skyCam = new THREE.PerspectiveCamera();
+  skyCam.near = 0.1; skyCam.far = 1000; skyCam.coordinateSystem = THREE.WebGPUCoordinateSystem;
+  renderer.initRenderTarget(skyRT);
+  const gpuOf = (rt: THREE.RenderTarget) => (renderer.backend as any).get(rt.texture).texture;
+  const glass = new Glass(device, eyes.map(e => gpuOf(e.rt)), gpuOf(skyRT), w, h);
+
+  let show: CalmShow | null = null;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+  const sign = new Sign(); scene.add(sign.mesh);
+
+  // How the show stands in your room: turned to face you, and centred on your head.
+  const face = new THREE.Matrix4(), faceInv = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
+  const nothing = new THREE.Scene(), m3 = new THREE.Matrix3(), m3b = new THREE.Matrix3();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), eul = new THREE.Euler();
+  let faced = false;
+  const faceFront = (head: number[]) => {
+    q.set(head[3], head[4], head[5], head[6]); eul.setFromQuaternion(q, 'YXZ');
+    face.makeRotationY(eul.y).setPosition(head[0], head[1], head[2]); faceInv.copy(face).invert(); faced = true;
+  };
+  /** Draw both eyes for a frame of the headset's; `part` of each picture's width and height. */
+  const draw = (f: any, part: number) => {
+    // (three.js sends the sprites' new places to the card once a frame, and only its own animation loop, which we don't use, counts frames.)
+    const nf = (renderer as any)._nodes.nodeFrame; nf.update(); (renderer.info as any).frame = nf.frameId;
+    for (let k = 0; k < 2; k++) {
+      const e = f.eyes.slice(k * 11, k * 11 + 11), { rt, cam } = eyes[k], n = cam.near;
+      m4.compose(p.set(e[0], e[1], e[2]), q.set(e[3], e[4], e[5], e[6]), one).premultiply(faceInv).decompose(cam.position, cam.quaternion, cam.scale);
+      cam.projectionMatrix.makePerspective(e[7] * n, e[8] * n, e[9] * n, e[10] * n, n, cam.far, THREE.WebGPUCoordinateSystem);
+      cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+      rt.viewport.set(0, 0, Math.round(w * part), Math.round(h * part));
+      renderer.setRenderTarget(rt); renderer.render(scene, cam);
+    }
+    // The sky: facing halfway between the eyes, as wide as the two together. Then where each eye finds it: from a place
+    // in its own picture (0..1), to a direction, turned to the sky's camera, to a place in the sky's picture.
+    skyCam.quaternion.copy(eyes[0].cam.quaternion).slerp(eyes[1].cam.quaternion, 0.5);
+    const rays = eyes.map(({ cam }, k) => {
+      const [l, r, u, d] = f.eyes.slice(k * 11 + 7, k * 11 + 11);
+      return m3.setFromMatrix4(m4.makeRotationFromQuaternion(q.copy(skyCam.quaternion).invert().multiply(cam.quaternion))).multiply(m3b.set(r - l, 0, l, 0, d - u, u, 0, 0, -1)).clone();
+    });
+    let [l, r, u, d] = [9, -9, -9, 9];
+    for (const M of rays) for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const c = p.set(x, y, 1).applyMatrix3(M), tx = -c.x / c.z, ty = -c.y / c.z; l = Math.min(l, tx); r = Math.max(r, tx); u = Math.max(u, ty); d = Math.min(d, ty); }
+    const n = skyCam.near;
+    skyCam.projectionMatrix.makePerspective(l * n, r * n, u * n, d * n, n, skyCam.far, THREE.WebGPUCoordinateSystem);
+    skyCam.projectionMatrixInverse.copy(skyCam.projectionMatrix).invert();
+    const k = Math.min(1, part);
+    skyRT.viewport.set(0, 0, Math.round(skyW * k), Math.round(skyH * k));
+    renderer.setRenderTarget(skyRT); renderer.render(show ? show.sky : nothing, skyCam);
+    renderer.setRenderTarget(null);
+    const kx = Math.round(skyW * k) / skyW, ky = Math.round(skyH * k) / skyH;
+    glass.draw(out, part, rays.map(M => m3b.set(kx / (r - l), 0, (kx * l) / (r - l), 0, ky / (d - u), (ky * u) / (d - u), 0, 0, -1).multiply(M).toArray()));
+  };
+
+  const song = await Song.open(file), title = [song.score.track.title, song.score.track.artist].filter(Boolean).join(' · ');
+  say(`Song: ${title} (${Math.round(song.seconds)} s)`);
+  const settled = new SettledGaze();
+  let eyesOn = true;
+  const lookOf = (f: any, dt: number): Look => {
+    q.set(f.head[3], f.head[4], f.head[5], f.head[6]); m4.makeRotationFromQuaternion(q).premultiply(faceInv); eul.setFromRotationMatrix(m4, 'YXZ');
+    let raw: Look['raw'] = null;
+    if (f.gaze.length) { p.set(f.gaze[0], f.gaze[1], f.gaze[2]).transformDirection(faceInv); raw = { yaw: Math.atan2(p.x, -p.z), pitch: Math.asin(Math.max(-1, Math.min(1, p.y))) }; }
+    settled.feed(raw, dt);
+    return { yaw: -eul.y, pitch: eul.x, eye: eyesOn ? { yaw: settled.yaw, pitch: settled.pitch, w: settled.w } : null, raw };
+  };
+  const prepare = async () => {
+    const t = performance.now();
+    await Promise.race([song.heard, (async () => { while (song.score.frontierSec < Math.min(25, song.seconds)) await wait(20); })()]);
+    const s = new CalmShow(song.score);
+    if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
+    s.vis.applyScene(s.vis.makeScene());
+    s.mode = Number(value('--mode') ?? 0);
+    const t1 = performance.now();
+    s.group.updateMatrixWorld(true);
+    renderer.setRenderTarget(eyes[0].rt);
+    const ready = renderer.compileAsync(s.group, eyes[0].cam, scene);
+    renderer.setRenderTarget(skyRT);
+    // (It takes the renderer's word, not the target's, for whether there is depth: the sky has none.)
+    renderer.depth = false; const sky = renderer.compileAsync(s.sky, skyCam); renderer.depth = true;
+    renderer.setRenderTarget(null);
+    await ready; await sky;
+    say(`Listened ahead in ${Math.round(t1 - t)} ms, built the shaders in ${Math.round(performance.now() - t1)} ms`);
+    scene.add(s.group); show = s;
+  };
+
+  if (flat) {
+    await song.heard; await prepare();
+    await rehearse({ draw, song, show: show!, lookOf, sign, device, both, w, h, faceFront });
+    xr.close(); return;
+  }
+
+  // ------------------------------------------------------------------ in the headset
+  const st = xr.start(w * 2, h, WANT_HZ);
+  say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
+  say('Keys in this window: N next test, E eyes on or off, F face forward, Q quit.\n');
+  sign.write(title, 'Getting ready');
+  let quit = false, next = 0, front = false;
+  const keys = process.stdin;
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; } }); }
+  process.on('SIGINT', () => { quit = true; });
+  let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
+  const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
+  for (;;) {
+    const f = xr.frame(), t0 = performance.now();
+    if (f.state === 'over') break;
+    if (failed) throw failed;
+    if ((quit || (runFor && t0 - began > runFor)) && !left) { left = t0; xr.leave(); }
+    if (left && t0 - left > 4000) break;
+    if (f.state === 'idle') { if (!idle) say('Waiting for the headset to be put on...'); idle = true; await wait(20); last = 0; continue; }
+    if (idle) { idle = false; stats.skip(); }
+    if (f.state === 'skip') { xr.show(undefined); await tick(); last = 0; continue; }
+    const dt = last ? Math.min(0.1, (t0 - last) / 1000) : f.period; last = t0;
+    if (!faced || front || f.pressed[2]) { faceFront(f.head); front = false; }
+    if (f.pressed[0]) next++;
+    if (f.pressed[1]) eyesOn = !eyesOn;
+    const look = lookOf(f, dt), wall = t0 / 1000;
+    if (!preparing) { preparing = prepare(); preparing.catch(e => { failed = e; }); }
+    // (A few frames with everything in them first, so the slow first drawing of each thing is over before the music.)
+    if (show && !playing && warm-- > 0) { (show as CalmShow).warming = true; (show as CalmShow).update(-0.1, dt, look, false); sign.fade(1); draw(f, part); xr.show(shown); stats.skip(); await tick(); continue; }
+    if (show) (show as CalmShow).warming = false;
+    if (show && !playing) { song.play(Number(value('--from') ?? 0)); playing = true; signUntil = wall + 4; busyUntil = t0 + 1500; sign.write(title, eyesOn && look.eye!.w > 0 ? 'following your eyes' : 'following your head'); }
+    if (show) {
+      let s = song.now() + LEAD;
+      if (s > song.seconds + 1.5) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
+      if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); signUntil = wall + 3.5; next = 0; }
+      (show as CalmShow).update(s, dt, look, s >= 0);
+    } else next = 0;
+    sign.fade(signUntil - wall);
+    draw(f, part);
+    const mine = performance.now() - t0;
+    xr.show(shown);
+    // Short of time: draw fewer pixels, a little at a time. Time to spare for a while: draw more.
+    const verdict = stats.frame(t0, f.period, mine, !!look.raw, part, playing && t0 > busyUntil);
+    if (verdict < 0) part = Math.max(0.5, part * 0.9); else if (verdict > 0) part = Math.min(1, part * 1.05);
+    await tick();
+  }
+  await song.close(); await device.queue.onSubmittedWorkDone();
+  xr.close();
+}
+
+/** Counts what the headset got, says so every ten seconds, and judges whether the pictures are too big. */
+class Stats {
+  private last = 0; private from = 0; private n = 0; private late = 0; private js = 0; private worst = 0; private eyes = 0;
+  private wn = 0; private wl = 0; private good = 0;
+  skip() { this.last = 0; }
+  frame(t: number, period: number, mine: number, eye: boolean, part: number, judge: boolean) {
+    if (!this.from) this.from = t;
+    const missed = this.last && period ? Math.max(0, Math.round((t - this.last) / 1000 / period) - 1) : 0;
+    this.last = t; this.n++; this.late += missed; this.js += mine; this.worst = Math.max(this.worst, mine); if (eye) this.eyes++;
+    if (t - this.from > 10000) {
+      say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed; my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time`);
+      this.from = t; this.n = this.late = this.js = this.worst = this.eyes = 0;
+    }
+    if (!judge) { this.wn = this.wl = 0; return 0; }
+    this.wn++; this.wl += missed;
+    if (this.wn < 90) return 0;
+    const bad = this.wl / this.wn; this.wn = this.wl = 0;
+    if (bad > 0.04) { this.good = 0; return -1; }
+    this.good = bad === 0 ? this.good + 1 : 0;
+    if (this.good >= 14) { this.good = 0; return 1; }
+    return 0;
+  }
+}
+
+/** A few words hung in front of you. */
+class Sign {
+  private c = createCanvas(1024, 256) as any;
+  private tex = new THREE.CanvasTexture(this.c);
+  readonly mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }));
+  constructor() { this.tex.colorSpace = THREE.SRGBColorSpace; this.mesh.position.set(0, -0.35, -3.2); this.mesh.renderOrder = 10; this.mesh.frustumCulled = false; }
+  write(a: string, b: string) {
+    const g = this.c.getContext('2d');
+    g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff4ff';
+    let size = 76; do { g.font = `700 ${size}px "Segoe UI"`; size -= 4; } while (g.measureText(a).width > 980 && size > 24);
+    g.fillText(a, 512, 95); g.font = '400 40px "Segoe UI"'; g.fillStyle = '#9fd8ff'; g.fillText(b, 512, 185);
+    this.tex.needsUpdate = true;
+  }
+  fade(left: number) { const o = Math.max(0, Math.min(1, left)); (this.mesh.material as any).opacity = o; this.mesh.visible = o > 0.01; }
+}
+
+/** Without a headset: still pictures of some moments, or the time a frame takes. */
+async function rehearse(x: any) {
+  const { draw, song, show, lookOf, device, both, w, h } = x, G = globalThis as any, t = Math.tan(0.87);
+  const frame = (yaw = 0) => {
+    const q = [0, Math.sin(-yaw / 2), 0, Math.cos(yaw / 2)], eye = (d: number) => [d * Math.cos(yaw), 0, d * Math.sin(yaw), ...q, -t, t, t, -t];
+    return { eyes: [...eye(-0.032), ...eye(0.032)], head: [0, 0, 0, ...q], gaze: [Math.sin(yaw + 0.1), 0.05, -Math.cos(yaw + 0.1)] };
+  };
+  x.sign.fade(0); x.faceFront([0, 0, 0, 0, 0, 0, 1]);
+  show.warming = true; for (let i = 0; i < 4; i++) { show.update(-0.1, 1 / 120, lookOf(frame(), 1 / 120), false); draw(frame(), 1); } show.warming = false;
+  const run = async (from: number, to: number, each?: () => Promise<void> | void) => { show.vis.reset(from); for (let s = from; s < to; s += 1 / 120) { show.update(s, 1 / 120, lookOf(frame(), 1 / 120), true); if (each) await each(); } };
+  if (flag('--bench')) {
+    const times: number[] = [], js: number[] = [];
+    let n = 0;
+    await run(0, song.seconds, async () => {
+      if (n++ % 720 >= 120) return; // (a second in every six, frame after frame, so the card runs at its real speed)
+      const t0 = performance.now(); draw(frame(), 1); js.push(performance.now() - t0);
+      await device.queue.onSubmittedWorkDone(); times.push(performance.now() - t0);
+      if (n % 720 === 120) say(`  ${(n / 120).toFixed(0)} s: ${(times.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)} ms (mine ${(js.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)})  ${show.vis.showing.join(', ')}`);
+    });
+    const q = (a: number[], f: number) => a.slice().sort((p, q) => p - q)[Math.floor(a.length * f)].toFixed(1);
+    say(`Whole frame at ${w} x ${h} an eye: middle ${q(times, 0.5)} ms, slowest tenth ${q(times, 0.9)} ms, worst ${q(times, 0.999)} ms; of it my part ${q(js, 0.5)} ms. (120 Hz allows 8.3.)`);
+    return;
+  }
+  const pixels = async (): Promise<{ px: Uint8Array; row: number }> => {
+    const row = Math.ceil((w * 8) / 256) * 256, buf = device.createBuffer({ size: row * h, usage: G.GPUBufferUsage.COPY_DST | G.GPUBufferUsage.MAP_READ }), e = device.createCommandEncoder();
+    e.copyTextureToBuffer({ texture: both }, { buffer: buf, bytesPerRow: row }, [w * 2, h]); device.queue.submit([e.finish()]);
+    await buf.mapAsync(G.GPUMapMode.READ);
+    const px = new Uint8Array(buf.getMappedRange()).slice(); buf.destroy();
+    return { px, row };
+  };
+  if (flag('--skycheck')) {
+    // Eyes tilted out and looking up, with lopsided pictures: the hardest case. Drawn as usual, then with the sky in each eye's own picture.
+    await run(29, 35);
+    const lean = (d: number, yaw: number) => { const a = -yaw / 2, b = 0.1; return [d, 0, 0, Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b)]; };
+    const f = { eyes: [...lean(-0.032, 0.2), -1.1, 0.9, 1, -1.05, ...lean(0.032, 0.4), -0.9, 1.1, 1, -1.05] };
+    show.spot.visible = false; draw(f, 1); const a = await pixels();
+    show.vis.dome.renderOrder = -20; show.group.add(show.vis.dome); draw(f, 1); const b = await pixels();
+    for (const eye of [0, 1]) {
+      const off = (dx: number, dy: number) => { let sum = 0, n = 0; for (let y = 8; y < h - 8; y += 3) for (let i = 8; i < w - 8; i += 3) for (let c = 0; c < 3; c++) { sum += Math.abs(a.px[y * a.row + (i + eye * w) * 4 + c] - b.px[(y + dy) * b.row + (i + dx + eye * w) * 4 + c]); n++; } return sum / n; };
+      say(`${eye ? 'Right' : 'Left'} eye, average difference of 255: in place ${off(0, 0).toFixed(3)}; moved one pixel left ${off(-1, 0).toFixed(3)}, right ${off(1, 0).toFixed(3)}, up ${off(0, -1).toFixed(3)}, down ${off(0, 1).toFixed(3)}`);
+    }
+    return;
+  }
+  mkdirSync(here('shots/'), { recursive: true });
+  for (const at of value('--shots')!.split(',').map(Number)) {
+    await run(Math.max(0, at - 6), at);
+    draw(frame(), 1); draw(frame(), 1);
+    const { px, row } = await pixels(), c = createCanvas(w * 2, h), g = c.getContext('2d'), im = g.createImageData(w * 2, h);
+    for (let y = 0; y < h; y++) im.data.set(px.subarray(y * row, y * row + w * 8), y * w * 8);
+    g.putImageData(im, 0, 0);
+    const name = `shots/mode${show.mode}-${at}s.png`; writeFileSync(here(name), c.toBuffer('image/png'));
+    say(`${name}  ${show.vis.showing.join(', ')}`);
+  }
+}
+
+setInterval(() => {}, 4); // (Dawn's work in the background doesn't count as something to wait for: without this Node would leave)
+main().then(() => process.exit(), e => { say(String(e?.stack ?? e)); try { xr.close(); } catch { /* it is going anyway */ } process.exit(1); });
