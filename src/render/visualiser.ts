@@ -754,6 +754,9 @@ export class Visualiser implements ShowDriver {
     this.look = sc.look;
   }
 
+  /** Nothing chosen yet: the name glows over a quiet picture, with no ink and nothing smeared, however long that takes. */
+  private opening = false;
+  private cardScale = 1;
   private inkUsed = new Map<Ink, number>();
   /** An ink in four scenes out of ten, the one that has rested longest or the next; a drawn-out scene can change it. */
   private pickInk(odds = 0.4): Ink | null {
@@ -1377,7 +1380,7 @@ export class Visualiser implements ShowDriver {
    * that point bursts into everything.
    */
   /** The glitterball is hanging over the song's name (and until it has been hauled up). */
-  get waiting() { return !!this.ball?.visible && this.lastS < 3 && this.weights[41] < 0.02; }
+  get waiting() { return this.opening || !!this.ball?.visible && this.lastS < 3 && this.weights[41] < 0.02; }
   get weaveNow() {
     if (this.waiting || this.target[41] > 0) return NO_WEAVE;
     const w = this.weave, s = this.lastS;
@@ -1790,7 +1793,10 @@ export class Visualiser implements ShowDriver {
     const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
     this.card3d = new THREE.Mesh(new THREE.PlaneGeometry(16, 9), m);
     this.drawCard();
-    this.card3d.position.set(0, -8.6, -22);
+    // Under the glitterball while a song gets ready; on its own (nothing chosen yet, or the end), in the middle, clear of the panel below.
+    this.opening = kind === 'landing';
+    this.card3d.position.set(0, kind === 'title' ? -8.6 : 0.5, -22);
+    this.cardScale = kind === 'title' ? 1.45 : 1;
     // The glitterball, hung above the name while the show gets ready.
     if (!this.ball) {
       const geo = new THREE.SphereGeometry(3, 72, 48);
@@ -1953,7 +1959,7 @@ export class Visualiser implements ShowDriver {
     if (!this.card3d) return;
     // A slow breath and sway while it waits.
     const tt = performance.now() / 1000;
-    this.card3d.scale.setScalar(1.45 + Math.sin(tt * 1.7) * 0.02);
+    this.card3d.scale.setScalar(this.cardScale + Math.sin(tt * 1.7) * 0.02);
     this.card3d.rotation.z = Math.sin(tt * 0.6) * 0.02;
     // The name hangs in the air until the music has played for a few seconds.
     const m = this.card3d.material as THREE.MeshBasicMaterial;
