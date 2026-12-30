@@ -41,6 +41,7 @@ import { uniform } from 'three/tsl';
 import { Stage, SOLOS, type Solo } from './homage';
 import { Curtain, CURTAINS } from './curtains';
 import { INKS, Inks, type Ink } from './inks';
+import { SIDE } from './sides';
 import { LOOM, NO_WEAVE, type Weave } from './loom';
 import { makeGlitterMaterial, makeSpriteMaterial, makeVisualiserMaterial, PALETTES as PALETTES_BY_NAME, SHELL_RISE } from './shaders';
 import { fireworkCues } from './cues';
@@ -266,6 +267,8 @@ const OUTRUN = [24, 7, 8];
 const MEGADEMO = [42, 23, 36, 3];
 /** The other Amiga classics the megademo draws two of, so no two demos are the same. */
 const DEMO_PARTS = [23, 36, 3, 47, 48, 49, 50];
+/** Elements that fill the view by themselves: what shows on the other side when there are two scenes at once (sides.ts). */
+const FIELDS_B = [23, 25, 26, 27, 28, 30, 35, 44];
 /** The 50s: an atom, atomic starbursts, all on flickering old film. */
 const ATOMIC = [43, 18, 3];
 /** The 60s: an oil-wheel light show, op-art moire, blobs. */
@@ -716,9 +719,6 @@ export class Visualiser implements ShowDriver {
     this.stage?.show(sc.solo ?? null, ((this.seed >>> 3) % 1000) / 1000 + sc.palette * 0.13);
     if (sc.solo) { this.soloUsed.set(sc.solo, this.lastS); if (this.current?.solo !== sc.solo) this.soloAt = this.lastS; }
     else if (this.current?.solo) this.soloOff = this.lastS;
-    const els = pinned?.length ? pinned : sc.elements;
-    this.target.fill(0);
-    for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.35 : 1;
     // ?ink=oil holds one ink on (or ?ink=none).
     const inkPin = q.get('ink');
     if (inkPin !== null) sc = { ...sc, ink: INKS.find(i => i === inkPin.replace('-', ' ')) ?? null };
@@ -726,6 +726,13 @@ export class Visualiser implements ShowDriver {
       this.inkUsed.set(sc.ink, this.lastS);
       // Some looks recolour the picture themselves: one or the other. And warmth has to be left somewhere: in the trails.
       if (sc.look !== 'kaleido' && sc.look !== 'echo' && sc.look !== 'fold') sc = { ...sc, look: 'clean' };
+      // Mashups: the oil inside the kaleidoscope, or a scroller printed on the oil so that its words stretch and split.
+      if (sc.ink === 'oil' && sc.elements.length) { const m = this.rand(); if (m < 0.35) sc = { ...sc, look: 'kaleido' }; else if (m < 0.65 && !sc.solo && !sc.elements.includes(42)) sc = { ...sc, elements: [42, ...sc.elements.slice(0, 1)] }; }
+      if ((sc.ink === 'burning' || sc.ink === 'swap') && !pinned?.length) {
+        // Two scenes: the second is one big field with a side of its own.
+        const other = FIELDS_B.filter(e => !sc.elements.includes(e)).sort((a, b) => this.lastUsed[a] - this.lastUsed[b])[Math.floor(this.rand() * 4)];
+        SIDE.other.value = other; sc = { ...sc, elements: [...sc.elements.filter(e => !GROUNDS.has(e)).slice(0, 2), other] };
+      }
       if (sc.ink === 'heat') sc = { ...sc, weave: { ...sc.weave, field: 4, amp: 0.35, tau: 1.6, ink: 0.03, map: 0, veil: 0, zoom: 0.04, spin: 0 } };
     }
     // The glitterball wants a dark room and nothing smeared: its spots do the moving.
@@ -733,6 +740,9 @@ export class Visualiser implements ShowDriver {
     if (q.get('fb') === '0') sc = { ...sc, weave: NO_WEAVE };
     const pinWeave = q.get('weave')?.split(',').map(Number);
     if (pinWeave) sc = { ...sc, weave: { ...weaveOf(pinWeave[0], this.rand), map: pinWeave[1] ?? 0 } };
+    const els = pinned?.length ? pinned : sc.elements;
+    this.target.fill(0);
+    for (const e of els) this.target[e] = e === 0 && els.length > 1 ? 0.35 : 1;
     this.current = sc;
     for (const e of els) this.lastUsed[e] = this.lastS;
     this.lastChange = this.lastS;
@@ -747,13 +757,16 @@ export class Visualiser implements ShowDriver {
   /** An ink in four scenes out of ten, the one that has rested longest or the next; a drawn-out scene can change it. */
   private pickInk(odds = 0.4): Ink | null {
     if (this.far || this.rand() > odds) return null;
-    const by = INKS.slice().sort((a, b) => (this.inkUsed.get(a) ?? this.inkRest(a)) - (this.inkUsed.get(b) ?? this.inkRest(b)));
-    return by[Math.floor(this.rand() * 2)];
+    // (The oil and the burning line are worth waiting less for.)
+    const due = (i: Ink) => (this.inkUsed.get(i) ?? this.inkRest(i)) - (i === 'oil' || i === 'burning' ? (this.inkUsed.has(i) ? 60 : 500) : 0);
+    const by = INKS.slice().sort((a, b) => due(a) - due(b));
+    return by[Math.floor(this.rand() * 3)];
   }
   /** Before any has been seen, an order of the song's own. */
-  private inkRest(i: Ink) { return -1e6 - ((INKS.indexOf(i) + 1) * 7919 * ((this.seed >>> 4) % 97 + 1)) % 1009; }
+  private inkRest(i: Ink) { return -1e6 - rng(this.seed ^ ((INKS.indexOf(i) + 1) * 0x9e3779b1))() * 1000; }
   private inks = new Inks();
   private snares = 0;
+  private hats = 0;
   private leadHue = 0;
   /** Everything about the inks, once a frame. */
   stir(s: number, dt: number, aspect: number) {
@@ -763,8 +776,10 @@ export class Visualiser implements ShowDriver {
     for (let i = 0; i < 12; i++) if (this.noteAct[i] > top) { top = this.noteAct[i]; note = i; }
     // (The hue eases round the short way: a run of notes is a sweep of colour, not a flicker.)
     if (note >= 0 && top > 0.25) { let d = note / 12 - this.leadHue; d -= Math.round(d); this.leadHue += d * (1 - Math.exp(-dt / 0.3)); }
+    let bassAt = -1, bassNote = 0;
+    for (let i = this.ptr - 1; i >= Math.max(0, this.ptr - 24); i--) { const e = this.score.events[i]; if (e.stem === 'bass' && e.kind === 'note') { bassAt = e.t; bassNote = Math.round(e.pitch ?? 0) % 12; break; } }
     const cur = this.current, on = this.outroOn || this.fade > 0 || this.waiting ? null : cur?.ink ?? null;
-    this.inks.update({ s, dt, ink: on, stretch: on === 'oil' && this.target[42] > 0 ? 1 : 0, energy: sectionAt(this.score, s).section?.energy ?? 0.5, bass: this.V.bands.value.y, snares: this.snares,
+    this.inks.update({ s, dt, ink: on, stretch: on === 'oil' && this.target[42] > 0 ? 1 : 0, energy: sectionAt(this.score, s).section?.energy ?? 0.5, bass: this.V.bands.value.y, snares: this.snares, kicks: this.lastKick, hats: this.hats, bassAt, bassNote, tune: this.V.bands.value.z, drums: this.V.bands.value.x,
       lead: this.leadHue, tension: this.tensionLvl, release: this.V.release.value, seed: ((this.seed >>> 5) % 1000) / 1000, aspect });
   }
 
@@ -1038,7 +1053,7 @@ export class Visualiser implements ShowDriver {
       const ev = sc.events;
       while (this.ptr < ev.length && ev[this.ptr].t <= s && ev[this.ptr].t < frontier) {
         const e = ev[this.ptr++];
-        if (e.kind === 'note') this.played++;
+        if (e.kind === 'note') this.played++; else if (e.kind === 'hat') this.hats++;
         if (s - e.t > 0.3 || fade > 0) continue; // (no new sparks once the lights are going down)
         if (e.kind === 'kick') this.lastKick = e.t;
         else if (e.kind === 'snare') {

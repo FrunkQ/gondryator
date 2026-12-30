@@ -109,7 +109,8 @@ src/
                            peak on every kick
               carriage.ts  the inside of the carriage, its glass and the rain on it
               inks.ts      what the Minterator does to its finished picture: an oil wheel, overburn, solarise, petrol rainbows, misprint, heat,
-                           one colour only, spinning mirror shards (`?ink=oil` holds one). A new one is a block here and a name in INKS
+                           one colour only, mirror shards, ink in water, stained glass, knitting, and two that show two scenes at once
+                           (sides.ts says where the border runs). `?ink=oil` holds one. A new one is a block here and a name in INKS
               curtains.ts  the Minterator's endings, each timed backwards from the song's last note: lava lamp, TV switch-off, film burn, llama
                            sunset, the glitterball after the party, a tape running down (`?end=lava` picks one)
               loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time

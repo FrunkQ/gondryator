@@ -105,7 +105,14 @@ About four scenes in ten wear an **ink** (`render/inks.ts`): something done to t
 | misprint | three inks on paper, slightly out of line | each snare knocks them further out |
 | heat | whatever moves leaves warmth that cools | read from the trails |
 | one colour | grey but for one colour | the note the tune is on; a drop floods the rest back |
+| burning | an oscilloscope's line burns holes that open and heal, with another scene showing through | bass, tune and drums bend the line |
+| swap | two scenes at once, one in dark ink on lit paper, one glowing in the dark | every kick steps the swirl round a notch, so light becomes shadow |
+| tank | the scene under water | each bass note drops ink, coloured by the note; hi-hats are bubbles |
+| leaded | a leaded window, each pane one piece of glass | |
+| knitted | the picture in wool, a V for each stitch | the bass tugs at it |
 | shards | broken mirror turning in front of the scene, each piece a true reflection of another part of it | energy spins them, a drop throws them outwards |
+
+Some mix with more than colour: oil may be poured inside the kaleidoscope, or have the song's name scroll across it and stretch. *Burning* and *swap* put two scenes in one picture for real: one element gets a side of its own (`render/sides.ts`), and the big shader draws each only where it shows.
 
 None of them flashes: they ease in and out, and none follows the kick with its brightness.
 
@@ -308,7 +315,7 @@ Ask it to explain first if you are curious; it can read the whole thing faster t
 | `&decade=1980` | pin a decade's closer |
 | `&bass=3` | pin a bass style |
 | `&tilt=0.8,1` | pin the horizon's lean in radians (and, with `,1`, the ceiling) |
-| `&ink=oil` | hold one ink (`oil`, `overburn`, `solarise`, `thin-film`, `misprint`, `heat`, `one-colour`, `shards`, or `none`) |
+| `&ink=oil` | hold one ink (`oil`, `overburn`, `solarise`, `thin-film`, `misprint`, `heat`, `one-colour`, `shards`, `burning`, `swap`, `tank`, `leaded`, `knitted`, or `none`) |
 | `&end=lava` | choose the ending (`lava`, `tv`, `burn`, `llama`, `ball`, `tape`; anything else for the older ways) |
 | `&solo=flame` | hold one solo (by name without "the", or 0 to 6) |
 | `&weave=2` | pin how the trails flow (0 to 7) |

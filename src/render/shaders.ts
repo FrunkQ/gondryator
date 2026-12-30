@@ -16,6 +16,7 @@ import {
   asin, texture, exp, normalize, cross, If, Discard, Loop, mod, log2, sqrt, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, varying } from 'three/tsl';
 import { instancePosition, instanceTint, instanceSeed, instanceSize } from './instancing';
 import { nearCell, softSharp } from './noise';
+import { SIDE, aside } from './sides';
 import { AIR, leafLit } from './sky';
 import { meadow, LUSH, DRY } from './meadow';
 import { hillside } from './horizon';
@@ -771,13 +772,15 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
     If(wt.greaterThan(0.001), () => { o.assign(node().mul(wt)); });
     return o;
   })();
+  // (Two scenes at once: one element may have a side of its own, sides.ts, and everything else keeps to the other.)
+  const there = aside().toVar();
   const col = base.mul(V.E0.x).add(shapeCol.mul(V.E0.y)).add(ribbons.mul(V.E0.z)).add(stars.mul(V.E0.w))
     .add(kickCol.mul(V.E1.x)).add(gated(V.E1.y, () => vec3(0.85, 0.9, 1.0).mul(bolt))).add(vec3(sparks).mul(V.E1.z)).add(floorCol.mul(V.E1.w))
     .add(gated(V.E2.x, () => bassCol)).add(gated(V.E2.y, () => mountains))
     .add(waveCol.mul(V.E2.w)).add(circle.mul(V.E3.y))
     .add(gated(V.E3.z, () => aurora)).add(gated(V.E3.w, () => nebula))
-    .add(gated(V.E4.x, () => fractCol))
-    .add(moreElements(V, { d, az, azP, el, q, qa, qr, paletteAt, front: step(0.0, dot(d, V.gaze)) }));
+    .add(gated(V.E4.x, () => fractCol)).mul(there.oneMinus())
+    .add(moreElements(V, { there, d, az, azP, el, q, qa, qr, paletteAt, front: step(0.0, dot(d, V.gaze)) }));
   // The song's arc (visualiser.ts updateArc): muted and dim early on, full colour at the climax;
   // greyer and darker while it holds its breath before a drop, then a burst of light as it lets go.
   // Three journeys, one per era (journey = weights of colour rise, complexity bloom, thaw):
@@ -873,12 +876,13 @@ function moreElementsBody(V: any, g: any) {
   // only be computed there, and every later branch would read it as zero.
   const { paletteAt } = g;
   const d = g.d.toVar(), azP = g.azP.toVar(), el = g.el.toVar(), q = g.q.toVar(), qa = g.qa.toVar(), qr = g.qr.toVar(), front = g.front.toVar();
-  const az = g.az.toVar();
+  const az = g.az.toVar(), there = g.there.toVar();
   const out = vec3(0.0).toVar();
   const E = [V.E0, V.E1, V.E2, V.E3, V.E4, V.E5, V.E6, V.E7, V.E8, V.E9, V.E10, V.E11, V.E12];
   const w = (i: number) => E[i >> 2][['x', 'y', 'z', 'w'][i & 3]];
   const on = (i: number, build: () => any) => {
-    If(w(i).greaterThan(0.001), () => { out.addAssign(build().mul(w(i))); });
+    const part = w(i).mul(select(abs(SIDE.other.sub(i)).lessThan(0.5), mix(float(1.0), there, step(0.5, SIDE.kind)), there.oneMinus()));
+    If(part.greaterThan(0.001), () => { out.addAssign(build().mul(part)); });
   };
   const T = U.showTime;
   // 42 Scroller: the song's name in chrome. Six ways, as every demo had its own: 0 the sine wave round the
