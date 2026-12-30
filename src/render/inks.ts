@@ -169,11 +169,11 @@ export function inks(look, heat, kal) {
     });
     If(INK.solarise.greaterThan(0.002), () => {
       c.mulAssign(1.7);
-      const l = clamp(max(max(c.r, c.g), c.b), 0, 1.3).toVar(), turn = INK.press.mul(0.12).add(0.26);
-      const up = l.div(turn), down = clamp(float(1.15).sub(l).div(float(1.15).sub(turn)), 0, 1), past = smoothstep(turn.sub(0.03), turn.add(0.03), l);
+      const l = clamp(max(max(c.r, c.g), c.b), 0, 1.3).toVar(), turn = sin(INK.t.mul(0.25)).mul(0.05).add(0.3);
+      const up = l.div(turn), down = clamp(float(1.15).sub(l).div(float(1.15).sub(turn)), 0, 1), past = smoothstep(turn.sub(0.08), turn.add(0.08), l);
       // Past the turn the colour goes to its opposite as well.
       const flip = vec3(l.add(min(min(c.r, c.g), c.b))).sub(c);
-      const v = mix(c.div(max(l, 0.02)).mul(up).mul(0.72), max(flip, 0).div(max(l, 0.02)).mul(down).mul(0.8), past);
+      const v = mix(c.div(max(l, 0.02)).mul(up).mul(0.5), max(flip, 0).div(max(l, 0.02)).mul(down).mul(0.55), past);
       const x = l.sub(turn).div(l.fwidth().mul(1.4).add(0.022)), line = exp(x.mul(x).negate());
       c.assign(mix(c, v.add(paint(INK.slide.mul(0.2).add(0.1)).add(0.25).mul(line).mul(1.1)), INK.solarise));
     });
@@ -246,6 +246,7 @@ export class Inks {
     for (const name of INKS) { const u = INK[name]; u.value += ((name === n.ink ? 1 : 0) - u.value) * k; if (u.value < 0.002 && name !== n.ink) u.value = 0; any = Math.max(any, u.value); }
     // A drop snaps the overburn clean and floods the grey with colour; both creep back.
     this.held = Math.max(n.release, this.held * Math.exp(-n.dt / 2.5));
+    if (n.ink === 'solarise') INK.solarise.value = Math.min(INK.solarise.value, 1 - this.held);
     if (n.ink === 'one colour') INK['one colour'].value = Math.min(INK['one colour'].value, 1 - this.held);
     INK.any.value = any; INK.aspect.value = n.aspect; INK.t.value += n.dt * (0.55 + n.energy * 0.6 + n.release * 1.5); INK.seed.value = n.seed;
     INK.press.value += (n.bass - INK.press.value) * (1 - Math.exp(-n.dt / 0.18));

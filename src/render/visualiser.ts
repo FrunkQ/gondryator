@@ -479,7 +479,7 @@ export class Visualiser implements ShowDriver {
     /** The horizon's lean (radians), the turn of the axis it leans about, and floor-to-ceiling mirror (0..1). */
     tilt: uniform(new THREE.Vector3()),
     /** The glitterball: how far it has turned, flash, how many of its spots are lit (0..1), the haze; where it hangs; its tint. */
-    glitter: uniform(new THREE.Vector4(0, 0, 1, 1)), ball: uniform(new THREE.Vector3(0, 2, -14)), ballLit: uniform(1), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
+    glitter: uniform(new THREE.Vector4(0, 0, 1, 1)), ball: uniform(new THREE.Vector3(0, 2, -14)), ballLit: uniform(1), steady: uniform(0), glitterTint: uniform(new THREE.Vector3(0.35, 0.3, 0.5)),
     fold: uniform(new THREE.Vector4(0, 0.6, 1.3, 0.5)), frac: uniform(new THREE.Vector4(6, 1.2, 0.7, 0.5)),
     kickT: uniform(99), pad: uniform(0), dim: uniform(0), pulseShape: uniform(new THREE.Vector4()), bassMode: uniform(new THREE.Vector2()),
     arc: uniform(0.3), tension: uniform(0), release: uniform(0), releaseT: uniform(99), phase: uniform(0), journey: uniform(new THREE.Vector3(1, 0, 0)),
@@ -731,7 +731,8 @@ export class Visualiser implements ShowDriver {
       if ((sc.ink === 'burning' || sc.ink === 'swap') && !pinned?.length) {
         // Two scenes: the second is one big field with a side of its own.
         const other = FIELDS_B.filter(e => !sc.elements.includes(e)).sort((a, b) => this.lastUsed[a] - this.lastUsed[b])[Math.floor(this.rand() * 4)];
-        SIDE.other.value = other; sc = { ...sc, elements: [...sc.elements.filter(e => !GROUNDS.has(e)).slice(0, 2), other] };
+        // (Unfolded: a kaleidoscope would tear the border away from the scenes it divides, and it flickered.)
+        SIDE.other.value = other; sc = { ...sc, look: 'clean', elements: [...sc.elements.filter(e => !GROUNDS.has(e)).slice(0, 2), other] };
       }
       if (sc.ink === 'heat') sc = { ...sc, weave: { ...sc.weave, field: 4, amp: 0.35, tau: 1.6, ink: 0.03, map: 0, veil: 0, zoom: 0.04, spin: 0 } };
     }
@@ -779,6 +780,10 @@ export class Visualiser implements ShowDriver {
     let bassAt = -1, bassNote = 0;
     for (let i = this.ptr - 1; i >= Math.max(0, this.ptr - 24); i--) { const e = this.score.events[i]; if (e.stem === 'bass' && e.kind === 'note') { bassAt = e.t; bassNote = Math.round(e.pitch ?? 0) % 12; break; } }
     const cur = this.current, on = this.outroOn || this.fade > 0 || this.waiting ? null : cur?.ink ?? null;
+    // Inks turn light into something else, and most magnify every pulse: under them the wind-up's racing rings and its dimming on the beat
+    // stand down, or the whole picture flashes (measured: more than three times a second is not safe to watch).
+    const loud = on ? 1 : 0;
+    this.V.steady.value += (loud - this.V.steady.value) * (1 - Math.exp(-dt / 0.25));
     this.inks.update({ s, dt, ink: on, stretch: on === 'oil' && this.target[42] > 0 ? 1 : 0, energy: sectionAt(this.score, s).section?.energy ?? 0.5, bass: this.V.bands.value.y, snares: this.snares, kicks: this.lastKick, hats: this.hats, bassAt, bassNote, tune: this.V.bands.value.z, drums: this.V.bands.value.x,
       lead: this.leadHue, tension: this.tensionLvl, release: this.V.release.value, seed: ((this.seed >>> 5) % 1000) / 1000, aspect });
   }

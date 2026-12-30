@@ -100,7 +100,7 @@ About four scenes in ten wear an **ink** (`render/inks.ts`): something done to t
 |---|---|---|
 | oil | a liquid light show poured over the scene, bending what is under it; no fixed bands or shares, the colours run with how thick the oil is | the bass presses on it, energy stirs it |
 | overburn | highlights go past white and come back the wrong colour | a build pushes it, the drop snaps it clean |
-| solarise | bright parts turn negative, with a glowing line where they turn | the bass moves the turning point |
+| solarise | bright parts turn negative, with a glowing line where they turn | the turning point drifts |
 | thin film | petrol on a puddle: rainbows that follow the shapes | they slide with the bass |
 | misprint | three inks on paper, slightly out of line | each snare knocks them further out |
 | heat | whatever moves leaves warmth that cools | read from the trails |

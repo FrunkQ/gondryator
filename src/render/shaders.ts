@@ -817,11 +817,11 @@ export function makeVisualiserMaterial(V: any, far?: { reveal: any; floor?: bool
   const conv = pow(fract(angT.mul(2.5).add(U.showTime.mul(float(0.6).add(V.tension.mul(3.0))))), 18.0);
   // (One soft dip a beat. It was a strobe of eighths, then sixteenths: over a whole window, more than three
   // flashes a second can bring on a seizure.)
-  const strobe = U.beatPhase.mul(6.28318).cos().oneMinus().mul(0.5).mul(smoothstep(0.35, 0.9, V.tension));
+  const strobe = U.beatPhase.mul(6.28318).cos().oneMinus().mul(0.5).mul(smoothstep(0.35, 0.9, V.tension)).mul(V.steady.oneMinus());
   // The lift lands (V.releaseT seconds ago): a shockwave out of your gaze.
   const shockX = angS.sub(V.releaseT.mul(2.6)).div(0.09);
   const shock = exp(shockX.mul(shockX).negate()).mul(exp(V.releaseT.mul(-1.2)));
-  const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9)).add(paletteAt(angS.mul(0.3).add(V.mixes.w).add(0.5)).mul(0.5).add(0.08).mul(shock));
+  const windUp = paletteAt(angS.mul(0.3).add(V.mixes.w)).mul(conv.mul(V.tension).mul(0.9).mul(V.steady.oneMinus())).add(paletteAt(angS.mul(0.3).add(V.mixes.w).add(0.5)).mul(0.5).add(0.08).mul(shock));
   arcCol = arcCol.mul(float(1.0).sub(strobe.mul(0.25))).add(windUp);
   // The crash: a flash in the new scene's own colours, bursting from your gaze, that hides the old one going.
   // (It was the picture inverted: on a dark stage, a white screen going grey for half a second.)
