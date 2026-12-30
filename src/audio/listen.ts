@@ -27,11 +27,15 @@ const MAX_SONG = 12 * 60;
 const LONG_SONG = 8 * 60;
 
 /**
- * The recorder, on the browser's audio thread: it gathers the sound into blocks and posts them. It used
- * to run on the page's own thread, where every hitch in the picture (a shader building, a ride being set
- * up) lost a bite of the song being recorded.
+ * The sound is read straight off the shared tab (MediaStreamTrackProcessor), which keeps every sample and
+ * holds on to them while the page is busy. The usual way, through the audio context, runs on a second clock
+ * and now and then skips ten milliseconds to keep up, so the recorder below, on the browser's audio thread, is
+ * only for browsers without the other. (tools/listen-tab.mjs hears the difference.)
  */
 const BLOCK = 4096;
+/** How far reading may fall behind while the page is busy, in pieces of about 10 ms. */
+const SPARE = 3000;
+type TrackReader = new (o: { track: MediaStreamTrack; maxBufferSize: number }) => { readable: ReadableStream<AudioData> };
 const RECORDER = `registerProcessor('tab-recorder', class extends AudioWorkletProcessor {
   constructor() { super(); this.n = 0; this.L = new Float32Array(${BLOCK}); this.R = new Float32Array(${BLOCK}); }
   process(inputs) {
@@ -58,6 +62,8 @@ export class ListenAlong {
   private recorded = 0;
   private played = 0;
   private reel: TapeReel;
+  private rate: number;
+  private reader: ReadableStreamDefaultReader<AudioData> | null = null;
   private silentRun = 0;
   private stopped = false;
   private proc: AudioNode | null = null;
@@ -72,7 +78,7 @@ export class ListenAlong {
   private startedAt = 0;
   private monitor: GainNode | null = null;
 
-  private constructor(private ctx: AudioContext, private stream: MediaStream) { this.reel = new TapeReel(ctx.sampleRate); }
+  private constructor(private ctx: AudioContext, private stream: MediaStream) { this.rate = ctx.sampleRate; this.reel = new TapeReel(this.rate); }
 
   /** Asks the browser for a tab's sound. Returns the listener, or why it could not start. */
   static async start(ctx: AudioContext): Promise<ListenAlong | string> {
@@ -99,13 +105,12 @@ export class ListenAlong {
     const ctx = this.ctx;
     void ctx.resume();
     const src = ctx.createMediaStreamSource(new MediaStream(this.stream.getAudioTracks()));
-    const proc = await this.recorder();
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    src.connect(proc);
-    proc.connect(mute);
-    mute.connect(ctx.destination); // a processor only runs when it leads somewhere
-    this.proc = proc;
+    const Reader = (globalThis as { MediaStreamTrackProcessor?: TrackReader }).MediaStreamTrackProcessor;
+    if (Reader) {
+      try { this.reader = new Reader({ track: this.stream.getAudioTracks()[0], maxBufferSize: SPARE }).readable.getReader(); }
+      catch (e) { console.warn('listen along: could not read the tab directly', e); }
+    }
+    if (this.reader) void this.read(this.reader, src); else await this.record(src);
     // While you wait, you hear the tab faintly and muffled, like music from someone else's
     // headphones: proof it is coming through, without giving the song away.
     const muffle = ctx.createBiquadFilter();
@@ -116,6 +121,62 @@ export class ListenAlong {
     this.monitor = mon;
     this.startedAt = this.lastLoudAt = ctx.currentTime;
     for (const t of this.stream.getTracks()) t.addEventListener('ended', () => this.stop());
+  }
+
+  /** Reads the tab's sound as it comes, gathered into blocks of about a tenth of a second. */
+  private async read(from: ReadableStreamDefaultReader<AudioData>, src: AudioNode) {
+    const L = new Float32Array(BLOCK), R = new Float32Array(BLOCK);
+    let n = 0, heard = 0, seen = 0, idle = 0, at = performance.now();
+    // A silent track may send nothing at all rather than silence, and then a song would never end: fill in
+    // the quiet. (Only after a few looks with nothing new: after a busy spell the sound is there, just not read yet.)
+    const fill = setInterval(() => {
+      const now = performance.now(), sec = Math.min(2, (now - at) / 1000);
+      at = now;
+      idle = heard === seen ? idle + 1 : 0;
+      seen = heard;
+      if (idle < 3) return;
+      if (n) { this.block(L.fill(0, n), R.fill(0, n)); n = 0; }
+      const quiet = new Float32Array(BLOCK);
+      for (let k = Math.round(sec * this.rate / BLOCK); k > 0; k--) this.block(quiet, quiet);
+    }, 400);
+    try {
+      for (;;) {
+        const { value: d, done } = await from.read();
+        if (done || this.stopped) { d?.close(); return; }
+        heard++;
+        // (The tab has a sample rate of its own, often not the sound card's.)
+        if (d.sampleRate !== this.rate) { this.rate = d.sampleRate; this.clear(); n = 0; }
+        const l = new Float32Array(d.numberOfFrames), r = d.numberOfChannels > 1 ? new Float32Array(d.numberOfFrames) : l;
+        d.copyTo(l, { planeIndex: 0, format: 'f32-planar' });
+        if (r !== l) d.copyTo(r, { planeIndex: 1, format: 'f32-planar' });
+        d.close();
+        for (let i = 0; i < l.length;) {
+          const k = Math.min(BLOCK - n, l.length - i);
+          L.set(l.subarray(i, i + k), n); R.set(r.subarray(i, i + k), n);
+          n += k; i += k;
+          if (n === BLOCK) { this.block(L, R); n = 0; }
+        }
+      }
+    } catch (e) {
+      clearInterval(fill);
+      if (this.stopped) return;
+      console.warn('listen along: reading the tab stopped, recording it instead', e);
+      void from.cancel().catch(() => { /* already over */ });
+      this.reader = null;
+      this.rate = this.ctx.sampleRate;
+      this.clear();
+      await this.record(src);
+    } finally { clearInterval(fill); }
+  }
+
+  /** The other way: record it through the audio context. */
+  private async record(src: AudioNode) {
+    const proc = await this.recorder(), mute = this.ctx.createGain();
+    mute.gain.value = 0;
+    src.connect(proc);
+    proc.connect(mute);
+    mute.connect(this.ctx.destination); // a processor only runs when it leads somewhere
+    this.proc = proc;
   }
 
   private async recorder(): Promise<AudioNode> {
@@ -140,7 +201,7 @@ export class ListenAlong {
     for (let i = 0; i < L.length; i += 4) sum += L[i] * L[i] + R[i] * R[i];
     const rms = Math.sqrt(sum / (L.length / 2));
     const loud = rms > SILENCE;
-    const blockSec = L.length / this.ctx.sampleRate;
+    const blockSec = L.length / this.rate;
     // The meter (scaled so ordinary music sits around the middle) and the signal checks.
     let pk = 0;
     for (let i = 0; i < L.length; i += 2) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
@@ -193,7 +254,7 @@ export class ListenAlong {
   peek(): TabSong | null { return this.songs[0] ?? null; }
 
   private finish() {
-    const rate = this.ctx.sampleRate;
+    const rate = this.rate;
     // Keep a little of the silence at the end, so the song does not stop dead.
     const keep = Math.max(0, this.reel.samples - Math.max(0, Math.round((this.silentRun - 0.3) * rate)));
     if (keep / rate >= MIN_SONG) {
@@ -204,13 +265,14 @@ export class ListenAlong {
     this.clear();
   }
 
-  private clear() { this.reel = new TapeReel(this.ctx.sampleRate); this.silentRun = 0; }
+  private clear() { this.reel = new TapeReel(this.rate); this.silentRun = 0; }
 
   stop() {
     if (this.stopped) return;
     if (this.reel.sec >= MIN_SONG) this.finish();
     this.stopped = true;
     this.proc?.disconnect();
+    void this.reader?.cancel().catch(() => { /* already over */ });
     this.monitor?.disconnect();
     this.stream.getTracks().forEach(t => t.stop());
     this.onStop?.();

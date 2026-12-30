@@ -60,7 +60,7 @@ src/
               breaks.ts    finds the long stretches without drums (the lake, the haunted house and the black hole use it)
               synth.ts     a made-up busy song, for testing the machine
               midi.ts      MIDI in (sharper sync) and out (with a structure track); cache.ts stores parsed scores
-  audio/      player.ts, tags.ts (title, artist, cover), demo.ts (the generated demo song), listen.ts (listen along to a tab; it records on the audio thread), reel.ts (a song that can be read ahead of its ride, even while it is still recording)
+  audio/      player.ts, tags.ts (title, artist, cover), demo.ts (the generated demo song), listen.ts (listen along to a tab; it reads the shared tab directly, off the page's own clock), reel.ts (a song that can be read ahead of its ride, even while it is still recording)
   packs/      a "pack" is a vehicle or show, written entirely as data:
               star-guitar.ts  the train (homage to the video)
               starship.ts     an open cockpit in space; ship-other-side.ts its far side, a space reef and a crystal canyon
