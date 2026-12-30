@@ -129,7 +129,7 @@ Because the last note is known long before it comes, the show can close on it. T
 | burn | the film jams in the gate and melts from the middle | nothing left but white, and the loose end flapping on the reel |
 | llama | a llama strolls into the sunset, a step to a beat, as the iris closes | it puts its head back in |
 | ball | the glitterball after the party: slower, its spots going out one by one | it stops, and the house lights nearly come up |
-| tape | the batteries go: colours drag, the picture sags, two reels wind down | the key pops up and the screen is clean |
+| tape | we pull back, and the show was in the window of a cassette that fills the screen, its tape nearly all on the right-hand reel; the hubs slow, and the picture drags and sags with them | the hubs stop, the last of the tape has left the left one, and the lights go down |
 
 The rest go out the older ways (drifting into the stars, sinking under water, the oil wheel flickering out).
 

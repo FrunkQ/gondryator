@@ -8,11 +8,11 @@
 //   burn    the film jams in the gate and melts; a white screen, and the loose end flapping on the reel
 //   llama   a llama strolls off into the sunset as the iris closes, then puts its head back in
 //   ball    the glitterball after the party: slower and slower, its spots going out one by one (element 41)
-//   tape    the batteries go: colours drag, the picture sags, two reels wind down, and the key pops up
+//   tape    we pull back, and the show was in the window of a cassette: its hubs slow, the picture drags and sags with them, and all stops
 //
 // They are drawn last of all, over the finished picture, so the show plays on underneath until it is covered.
 
-import { Vector3, Vector4 } from 'three/webgpu';
+import { Vector2, Vector3, Vector4 } from 'three/webgpu';
 import { Fn, If, Loop, abs, atan, clamp, cos, dot, exp, float, floor, fract, hash, length, max, min, mix, mod, normalize, pow, select, sin, smoothstep, sqrt, step, uniform, uniformArray, vec2, vec3 } from 'three/tsl';
 import { LOOM } from './loom';
 import { softSharp } from './noise';
@@ -26,7 +26,7 @@ const AFTER: Record<CurtainName, number> = { lava: 5, tv: 3, burn: 3.2, llama: 2
 const NB = 12;
 const END = {
   wax: uniform(new Vector3()), water: uniform(new Vector3()),
-  kind: uniform(-1), on: uniform(0), left: uniform(99), t: uniform(0), aspect: uniform(16 / 9), light: uniform(1), step: uniform(0), walk: uniform(-9), sway: uniform(0.08), iris: uniform(9), poke: uniform(0), reel: uniform(0), key: uniform(0), melt: uniform(0), slip: uniform(0), drag: uniform(0),
+  kind: uniform(-1), on: uniform(0), left: uniform(99), t: uniform(0), aspect: uniform(16 / 9), light: uniform(1), step: uniform(0), walk: uniform(-9), sway: uniform(0.08), iris: uniform(9), poke: uniform(0), reel: uniform(new Vector2()), packs: uniform(new Vector2(0.5, 0.66)), back: uniform(1), fit: uniform(2.94), shell: uniform(new Vector2(1.78, 1)), key: uniform(0), melt: uniform(0), slip: uniform(0), drag: uniform(0),
   blobs: uniformArray(Array.from({ length: NB }, () => new Vector4(0, -3, 0.01, 0))),
 };
 const TAU = 6.28318;
@@ -39,7 +39,7 @@ const LAMPS = [[[1.0, 0.2, 0.03], [0.32, 0.03, 0.42]], [[1.0, 0.12, 0.1], [0.75,
 /** Inside is 1, with a soft edge about a pixel and a half wide. */
 const fill = (d) => smoothstep(0.0025, -0.0025, d);
 const seg = (p, a, b) => { const pa = p.sub(a), ba = b.sub(a), h = clamp(dot(pa, ba).div(dot(ba, ba)), 0, 1); return length(pa.sub(ba.mul(h))); };
-const box = (p, w, h, r) => { const q = abs(p).sub(vec2(w - r, h - r)); return length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(r); };
+const box = (p, w, h, r) => { const q = abs(p).sub(vec2(float(w).sub(r), float(h).sub(r))); return length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(r); };
 const over = (c, col, a) => c.assign(mix(c, col, a));
 
 /** Where to look in the picture for this spot of the screen: a tube shrinking, a film slipping, a tape sagging. */
@@ -54,8 +54,10 @@ export const bendCurtain = (u) => If(END.on.greaterThan(0.001), () => {
     u.addAssign(vec2(softSharp(u.mul(1.3).add(END.t.mul(0.05))).r.sub(0.5), softSharp(u.mul(1.3).sub(END.t.mul(0.07))).g.sub(0.5)).mul(near.mul(0.12)));
     u.y.assign(fract(u.y.add(END.slip)));
   }).ElseIf(is('tape'), () => {
-    const k = END.drag, wow = softSharp(vec2(u.y.mul(0.35).add(END.t.mul(0.11)), END.t.mul(0.03))).r.sub(0.5);
-    u.assign(clamp(vec2(u.x.add(wow.mul(k).mul(0.16)).add(sin(u.y.mul(300)).mul(k).mul(0.0012)), u.y.sub(x.mul(x).oneMinus().mul(k).mul(k).mul(0.2))), 0.001, 0.999));
+    const k = END.drag, wow = softSharp(vec2(u.y.sub(0.5).mul(END.back).add(0.5).mul(0.35).add(END.t.mul(0.11)), END.t.mul(0.03))).r.sub(0.5);
+    // (END.back: we are pulling away from the picture, until it is only the window of the cassette it was on.)
+    const w = u.sub(0.5).mul(END.back).add(0.5).toVar(), wx = x.mul(END.back);
+    u.assign(clamp(vec2(w.x.add(wow.mul(k).mul(0.16)).add(sin(w.y.mul(300)).mul(k).mul(0.0012)), w.y.sub(wx.mul(wx).oneMinus().mul(k).mul(k).mul(0.2))), 0.001, 0.999));
   });
 });
 
@@ -174,30 +176,51 @@ export const drawCurtain = (c, p, u, again) => If(END.on.greaterThan(0.001), () 
     c.assign(mix(c, vec3(far.r, c.g, mid.b), smoothstep(0, 0.2, k)));
     const roll = smoothstep(0.09, 0, abs(fract(p.y.mul(0.5).add(END.t.mul(0.09))).sub(0.5))).mul(k), hiss = hash(floor(p.y.mul(190)).add(floor(p.x.mul(38)).mul(311)).add(floor(END.t.mul(20)).mul(7)));
     c.mulAssign(roll.mul(0.35).oneMinus()); c.addAssign(step(0.93, hiss).mul(roll).mul(0.28));
-    c.mulAssign(k.mul(-0.45).add(1).mul(smoothstep(0.14, 0.0, v)));
-    // The machine: a cassette behind a little window, and one key.
-    const up = smoothstep(0, 1, on), q = p.sub(vec2(0, mix(float(-1.55), float(-0.3), up))).div(1.3).toVar(), lit = END.light;
-    const shell = box(q, 0.56, 0.36, 0.035), ink = paint(0.35), hue2 = paint(0.7);
-    const body = vec3(0.055, 0.056, 0.064).mul(q.y.mul(0.9).add(1.15)).add(vec3(0.16).mul(smoothstep(-0.012, -0.002, shell))).toVar();
-    c.mulAssign(mix(float(1), smoothstep(-0.02, 0.16, shell).mul(0.6).add(0.4), up));
-    const label = box(q.sub(vec2(0, 0.06)), 0.5, 0.24, 0.025); over(body, vec3(0.8, 0.76, 0.66).mul(0.8), fill(label));
-    over(body, ink.mul(0.65).add(0.05), fill(label.max(abs(q.y.add(0.02)).sub(0.11)))); over(body, hue2.mul(0.65).add(0.05), fill(label.max(abs(q.y.add(0.145)).sub(0.022))));
-    for (const y of [0.245, 0.19]) over(body, vec3(0.25, 0.25, 0.35), fill(label.add(0.05).max(abs(q.y.sub(y)).sub(0.0016))).mul(0.7));
-    const win = box(q.sub(vec2(0, -0.02)), 0.315, 0.088, 0.085); over(body, vec3(0.03, 0.03, 0.035), fill(win.sub(0.012)));
-    const inner = vec3(0.012).toVar();
-    [[-0.2, 0.135, -0.05], [0.2, 0.08, 0.05]].forEach(([x, pack, more]) => {
-      const h = q.sub(vec2(x, -0.02)), r = length(h), wound = END.reel.mul(0.02).clamp(0, 1).mul(more).add(pack);
-      over(inner, vec3(0.13, 0.065, 0.035).mul(sin(r.mul(420)).mul(0.12).add(1)).mul(pow(abs(cos(atan(h.y, h.x))), 6).mul(1.3).add(0.6)), fill(r.sub(wound)));
-      const a = atan(h.y, h.x).add(END.reel), tooth = abs(fract(a.div(TAU).mul(6)).sub(0.5)), hub = r.sub(0.062); over(inner, vec3(0.82, 0.8, 0.76), fill(hub));
-      over(inner, vec3(0.02), fill(max(r.sub(0.046), select(tooth.greaterThan(0.36).and(r.greaterThan(0.028)), float(1), float(-1)))));
+    c.mulAssign(k.mul(-0.45).add(1).mul(smoothstep(0.5, 0.0, v)));
+    // The machine: we have been looking through the window of a cassette all along, and it fills the screen.
+    // `q`: the cassette's own measure, the window's middle at 0. (END.back: how far we have pulled away; END.fit: what the picture was shrunk by to go in the window.)
+    const q = p.mul(END.back).div(END.fit).toVar(), lit = END.light, W = END.shell.x, H = END.shell.y, ax = abs(q.x);
+    q.y.addAssign(END.key.mul(0.012));
+    const grain = softSharp(q.mul(9)).a.sub(0.5), ink = paint(0.35), hue2 = paint(0.7), lamp = vec2(-0.55, 0.83);
+    const win = box(q, 0.6, 0.34, 0.06).toVar(), band = box(q, 1.46, 0.45, 0.45).toVar(), shell = box(q, W.sub(0.015), H.sub(0.015), 0.09).toVar();
+    // Smoked plastic, with a soft sheen across it.
+    const plastic = mix(vec3(0.05, 0.051, 0.058), ink.mul(0.12).add(0.012), 0.35).mul(q.y.div(H).mul(0.4).add(1)).mul(grain.mul(0.14).add(1)).toVar();
+    plastic.addAssign(vec3(0.05).mul(exp(q.x.mul(0.55).add(q.y).sub(0.55).mul(2.4).pow(2).negate())));
+    const body = plastic.add(vec3(0.2).mul(smoothstep(-0.02, -0.003, shell)).mul(q.y.div(H).mul(0.5).add(0.5))).toVar();
+    // The label: paper, two stripes in the song's colours, lines to write on, and its side.
+    const label = box(q.sub(vec2(0, 0.17)), W.sub(0.17), float(0.69), 0.07).toVar(), paper = vec3(0.6, 0.57, 0.49).mul(grain.mul(0.1).add(1)).toVar();
+    over(paper, ink.mul(0.6).add(0.04), fill(abs(q.y.add(0.02)).sub(0.3))); over(paper, hue2.mul(0.6).add(0.04), fill(abs(q.y.add(0.375)).sub(0.035)));
+    for (const y of [0.52, 0.65]) over(paper, vec3(0.2, 0.2, 0.32), fill(max(abs(q.y.sub(y)).sub(0.0022), label.add(0.09))).mul(0.65).mul(fill(q.x.negate().sub(W.sub(0.52)))));
+    const aq = q.sub(vec2(W.negate().add(0.36), 0.66)); over(paper, vec3(0.07, 0.06, 0.08), fill(min(min(seg(aq, vec2(-0.075, -0.09), vec2(0, 0.095)), seg(aq, vec2(0.075, -0.09), vec2(0, 0.095))), seg(aq, vec2(-0.045, -0.03), vec2(0.045, -0.03))).sub(0.017)));
+    body.mulAssign(smoothstep(-0.01, 0.035, label).mul(0.45).add(0.55)); over(body, paper, fill(label));
+    // The thick part along the bottom, its holes, and the screws.
+    const foot = max(ax.sub(float(-0.62).sub(q.y).mul(0.22).add(0.98)), q.y.add(0.62)).toVar();
+    over(body, plastic.mul(1.25), fill(foot)); body.addAssign(vec3(0.16).mul(exp(abs(foot).mul(-130))).mul(0.6));
+    const holes = min(min(length(vec2(ax.sub(0.66), q.y.add(0.83))).sub(0.05), box(vec2(ax.sub(0.4), q.y.add(0.86)), 0.036, 0.036, 0.008)), length(q.add(vec2(0, 0.8))).sub(0.0)); over(body, vec3(0.004), fill(holes));
+    const sq = vec2(ax.sub(W.sub(0.095)), abs(q.y).sub(H.sub(0.095))), sr = length(sq), turn = sq.x.mul(0.8).add(sq.y.mul(0.6));
+    over(body, vec3(0.008), fill(sr.sub(0.05))); over(body, vec3(0.3).mul(dot(sq, lamp).mul(9).add(0.75)), fill(sr.sub(0.04))); over(body, vec3(0.02), fill(max(abs(turn).sub(0.006), sr.sub(0.034))));
+    // The recess with the reels in it: the wound tape shows darkly through the plastic, and clearly in the window.
+    const pit = plastic.mul(0.62).toVar(), seen = c.toVar();
+    [[-1.04, END.packs.x, END.reel.x], [1.04, END.packs.y, END.reel.y]].forEach(([x, pack, spun]) => {
+      const h = q.sub(vec2(x, 0)), r = length(h).toVar(), a = atan(h.y, h.x).toVar(), wound = fill(r.sub(pack));
+      const brown = vec3(0.105, 0.05, 0.028).mul(sin(r.mul(260)).mul(0.1).add(1)).mul(pow(abs(cos(a.sub(2.2))), 9).mul(2.2).add(0.55)).add(vec3(0.05, 0.03, 0.02).mul(smoothstep(-0.02, 0, r.sub(pack))));
+      over(seen, brown.add(seen.mul(vec3(0.34, 0.26, 0.22))), wound); over(pit, brown, wound.mul(0.42));
+      // The hole, and in it the hub: six teeth, on a spindle, lit from the upper left as it turns.
+      const side = dot(h.div(r.max(1e-3)), lamp), t = fract(a.sub(spun).div(TAU).mul(6)).sub(0.5).mul(TAU / 6), tooth = max(abs(r.mul(sin(t))).sub(r.mul(0.05).add(0.012)), float(0.115).sub(r)), white = vec3(0.7, 0.68, 0.63);
+      pit.addAssign(vec3(0.13).mul(exp(abs(r.sub(0.315)).mul(-110))).mul(side.mul(-0.5).add(0.6)));
+      over(pit, vec3(0.006), fill(r.sub(0.305)));
+      over(pit, white.mul(side.mul(0.16).add(0.72)).mul(smoothstep(0.3, 0.24, r.add(max(side, 0).mul(0.03))).mul(0.6).add(0.4)), fill(r.sub(0.285)));
+      pit.addAssign(white.mul(exp(abs(r.sub(0.272)).mul(-170))).mul(max(side, 0)).mul(0.35).mul(fill(r.sub(0.285))));
+      over(pit, vec3(0.008), fill(r.sub(0.205))); over(pit, white.mul(side.mul(0.1).add(0.62)).mul(smoothstep(0.1, 0.2, r).mul(0.35).add(0.65)), fill(max(r.sub(0.207), tooth)));
+      const fin = fract(a.sub(spun).div(TAU).mul(3)).sub(0.5).mul(TAU / 3); over(pit, vec3(0.17, 0.17, 0.18).mul(side.mul(0.6).add(0.8)), fill(min(r.sub(0.068), max(abs(r.mul(sin(fin))).sub(0.011), r.sub(0.105)))));
     });
-    over(body, inner, fill(win)); body.addAssign(fill(win).mul(smoothstep(0.03, 0, abs(q.x.add(q.y).add(0.14)).sub(0.03))).mul(0.05));
-    for (const [x, y] of [[-0.52, 0.32], [0.52, 0.32], [-0.52, -0.32], [0.52, -0.32]]) over(body, vec3(0.015), fill(length(q.sub(vec2(x, y))).sub(0.013)));
-    over(c, body.mul(lit), fill(shell).mul(up));
-    // The key: down while it plays, up with a clunk on the last note.
-    const kq = q.sub(vec2(0.76, -0.24)), rise = END.key.mul(0.075), kd = box(kq.sub(vec2(0, rise)), 0.1, 0.1, 0.018), side = box(kq.sub(vec2(0, rise.mul(0.5).sub(0.012))), 0.1, 0.13, 0.018);
-    over(c, vec3(0.012), fill(box(kq.sub(vec2(0, -0.004)), 0.118, 0.13, 0.024)).mul(up)); over(c, vec3(0.09).mul(lit), fill(side).mul(up)); over(c, mix(vec3(0.2), vec3(0.62, 0.6, 0.56), END.key).mul(kq.y.mul(1.3).add(0.95)).mul(lit), fill(kd).mul(up));
-    const tq = kq.sub(vec2(-0.008, rise)), tri = max(abs(tq.y).mul(0.866).add(tq.x.mul(0.5)).sub(0.022), tq.x.negate().sub(0.032)); over(c, mix(vec3(0.25, 1.0, 0.4), vec3(0.05), END.key).mul(lit), fill(tri).mul(up));
+    over(body, pit, fill(band)); body.addAssign(vec3(0.17).mul(exp(abs(band).mul(-120))).mul(q.y.negate().mul(0.9).add(0.45).max(0.05)));
+    // The window: the show itself, small now, behind a scale and a reflection. Its light falls on the plastic round it.
+    body.addAssign(ink.mul(0.1).add(0.012).mul(exp(max(win, 0).mul(-9))).mul(fill(band)).mul(smoothstep(0.5, 0, v)));
+    for (const [n, tall] of [[0.1, 0.022], [0.5, 0.045]]) seen.addAssign(vec3(0.5).mul(fill(max(max(abs(fract(q.x.div(n).add(0.5)).sub(0.5)).mul(n).sub(0.0022), abs(q.y.add(0.3)).sub(tall)), ax.sub(0.51)))).mul(0.8));
+    seen.addAssign(vec3(0.03, 0.033, 0.04).mul(fill(abs(q.x.add(q.y.mul(0.7)).add(0.2)).sub(0.09)).add(fill(abs(q.x.add(q.y.mul(0.7)).sub(0.02)).sub(0.025)))));
+    over(body, vec3(0.012), fill(win.sub(0.02))); over(body, seen, fill(win)); body.addAssign(vec3(0.12).mul(exp(abs(win.sub(0.02)).mul(-150))).mul(q.y.negate().add(0.5).max(0.1)));
+    over(c, mix(vec3(0.002), body, fill(shell)).mul(lit), smoothstep(0, 0.12, on));
   });
 });
 
@@ -252,8 +275,14 @@ export class Curtain {
       E.poke.value = v < 0 ? ease(u(0.14, 0)) * 0.6 : Math.min(1, 0.6 + v / 0.12) * (1 + 0.12 * Math.exp(-v / 0.12) * Math.sin(v * 26)) * (v > 1.3 ? Math.max(0, 1 - (v - 1.3) / 0.25) : 1);
     } else if (name === 'tape') {
       E.drag.value = left > 0 ? u(7, 0) ** 1.6 : 1;
-      this.reel += n.dt * 3.4 * (left > 0 ? 1 - 0.93 * u(6.5, 0) ** 1.5 : 0); E.reel.value = this.reel;
-      E.key.value = v < 0 ? 0 : 1 + Math.exp(-v / 0.09) * Math.sin(v * 40) * 0.35;
+      // The end of a side: the tape is nearly all on the right, and the last of it leaves the left hub bare. It runs at one speed, so the emptier reel turns the faster; both slow with the picture, and stop on the note.
+      const L = E.packs.value, tape = n.dt * 1.75 * (left > 0 ? 1 - 0.93 * u(6.5, 0) ** 1.5 : 0);
+      this.reel += tape; L.set(0.42 - 0.12 * u(9, 0), 1.1 + 0.04 * u(9, 0)); E.reel.value.x += tape / L.x; E.reel.value.y += tape / L.y;
+      E.key.value = v < 0 ? 0 : Math.exp(-v / 0.08) * Math.sin(v * 45); // (a jolt as it stops)
+      // The window takes the whole picture, whatever the shape of the screen; the cassette fills the screen.
+      const small = Math.min(1, n.aspect / 1.6), fit = Math.min(n.aspect / 0.6, 1 / 0.34);
+      E.fit.value = fit; E.shell.value.set(n.aspect / small, Math.min(1.08, 1 / small)); // (on a tall phone it keeps its own shape)
+      E.back.value = (fit / small) ** ease(u(8.9, 5.6));
       E.light.value = v < 0 ? 1 : Math.max(0, 1 - Math.max(0, v - 0.9) / 1.1);
     }
   }
