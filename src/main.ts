@@ -1224,6 +1224,9 @@ class App {
           departBtn.hidden = this.p < this.readyAt + DEPART_OFFER;
         }
       }
+      // No sound allowed until a click: departing now would leave the train standing with its clock
+      // stopped. Say so straight away, so the click can come while the line ahead is still being read.
+      if (this.player.muzzled) { ready = false; dep = 'Click anywhere to depart'; }
       if (ready) departBtn.hidden = true;
       dep ??= ready ? 'Departing' : this.departureText(ahead, need, warm);
       // While the line ahead is being read, the strip fills as a progress bar.

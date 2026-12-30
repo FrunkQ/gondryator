@@ -24,7 +24,15 @@ export class Player {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.gain = this.ctx.createGain();
     this.gain.connect(this.ctx.destination);
+    const wake = () => { if (this.ctx.state !== 'running') void this.ctx.resume(); };
+    for (const k of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(k, wake, { capture: true, passive: true });
   }
+
+  /**
+   * The browser is keeping the sound off until the page is clicked (or a key pressed), as it does when a
+   * link opens straight on a song: the clock everything follows stands still until then.
+   */
+  get muzzled() { return this.virtual === null && this.ctx.state !== 'running'; }
 
   /** Put a song on, at its start. */
   load(audio: AudioBuffer) { this.pause(); this.buffer = audio; this.offset = 0; }

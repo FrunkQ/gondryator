@@ -3,7 +3,7 @@
 //
 // Eyes at a train window never keep still: they follow a passing thing, flick back, and follow the
 // next. Placed by the raw gaze, the scenery would chase every flick. So the ride gets the *settled*
-// gaze: the middle of where the eyes have been over the last second or so. A saw-tooth of following
+// gaze: the middle of where the eyes have been over the last half second or so. A saw-tooth of following
 // and flicking back has a steady middle, a quick glance elsewhere doesn't move it, and a real change
 // of interest does, a moment later.
 
@@ -11,8 +11,8 @@
  * pitch), and how far to believe it (0: go by the head, 1: go by the eyes). */
 export interface EyeRest { yaw: number; pitch: number; w: number }
 
-const WINDOW = 1.1;   // seconds of gaze the middle is taken from
-const EASE = 0.22;    // how gently the settled gaze moves to a new middle (seconds)
+const WINDOW = 0.6;   // seconds of gaze the middle is taken from
+const EASE = 0.1;     // how gently the settled gaze moves to a new middle (seconds)
 const STILL = 0.02;   // it stays put for less than this (radians, about a degree)
 const HOLD = 0.4;     // a blink or a lost eye: keep the last spot this long...
 const LET_GO = 0.8;   // ...then drift back to the head over this long
