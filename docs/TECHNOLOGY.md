@@ -212,12 +212,29 @@ flowchart TB
 
 The train, the starship and the ghost train are scheduled scenery. The ghost train also moves up and down: its track's height follows the song's sections, plunging on the drop, and a storm (blood rain, lightning on the big hits, the sky throbbing on the kick) runs over both sides. The Minterator (in honour of Jeff Minter; it was the non-Gondry view) is a different kind of show, a director picking effects for each part of the song. It has its own guide: [VISUALISER.md](VISUALISER.md).
 
+Its picture is built in layers, each a file of its own:
+
+```mermaid
+flowchart LR
+    D[director<br/>visualiser.ts<br/>picks the scene ahead] --> E[elements and solos<br/>shaders.ts, homage.ts]
+    E --> L[trails<br/>loom.ts]
+    L --> K[look<br/>fx.ts]
+    K --> I[ink<br/>inks.ts]
+    I --> C[curtain, at the end<br/>curtains.ts]
+    C --> SC[🖥️ screen]
+    B[whose side is this?<br/>sides.ts] -.-> E
+    B -.-> I
+```
+
+An **ink** works on the finished picture (an oil wheel, stained glass, a tank of water), so each new one goes with every element there is. Two of them show two scenes at once: `sides.ts` answers "which scene is this pixel in?" for the elements that draw the scenes and the ink that dresses the border, so the two always agree. A **curtain** is timed backwards from the last note, which the score gives away long before it sounds.
+
 The Kitchen Kit remembers: the whole song so far stays laid on the table, and each hit runs back over it. The Needle is one mesh shaped by a strip of the song. [BUILD.md](BUILD.md#the-rides) says what each instrument does on each ride.
 
 The shows feed each other. The train's far window goes through seven worlds, a section at a time: a pop-up book, a colouring book, a comic, a cardboard town, the Underside (a village hanging from the land overhead), Cosmos and Provence. The first five have their own answer to a break or a drop. In Provence and Cosmos, on breakdowns and drops, **the disco** takes over that whole side: the Minterator's backdrops on the sky and the ground, with the scenery still passing in trippy paint. It never does in the intro or the last stretch (`?side=disco` holds it on). The starship's other side flies through its own invented worlds, a reef adrift in space and a crystal canyon, and the disco takes over there on breaks and drops too. It waits for launch beside a floating screen with a T-minus countdown, and turns up its own rare finds: a derelict, a listening post, a solar sail, a space whale. The main window stays the homage. Where the drums drop out the train crosses a lake with a harbour, a river with bridges runs beside one part, a quiet part may bring rain, and a tunnel leads into the biggest moment. Now and then it turns up a **rare find**: a windmill, a fairground big wheel, a ruined abbey, an observatory, a glasshouse, a dovecote or a radio mast. These are seeded by the song, so a song always shows its own (`?rare` makes every building one, to look at them). The main window hears the sound pass and the moments too, in ways that stay photographic: animals in the track startle the starlings, an impact or a cheering crowd sends up a firework, and a drop sends up a volley.
 
 ## Around the edges
 
+- **A page that fails to load tries again:** if the app's script does not arrive, the page asks for it up to three more times, then says so and suggests a reload, rather than sitting there.
 - **Score cache:** finished scores are kept in your browser (IndexedDB), keyed by a hash of the file, so a second ride on a song starts at once.
 - **Tags:** title, artist, album, year and cover art are read straight from the file (ID3, Vorbis, MP4) and drive the station boards and the decade closers.
 - **Shuffle a folder** plays a folder one song after another, parsing the next while this one plays. **Listen along** rides along to another browser tab, one song behind, so each song is read whole before it plays.

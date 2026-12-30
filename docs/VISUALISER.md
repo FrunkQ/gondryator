@@ -114,7 +114,7 @@ About four scenes in ten wear an **ink** (`render/inks.ts`): something done to t
 
 Some mix with more than colour: oil may be poured inside the kaleidoscope, or have the song's name scroll across it and stretch. *Burning* and *swap* put two scenes in one picture for real: one element gets a side of its own (`render/sides.ts`), and the big shader draws each only where it shows.
 
-None of them flashes: they ease in and out, and none follows the kick with its brightness.
+They ease in and out, and none follows the kick with its brightness. Most of them magnify a pulse in the picture underneath, so while one is on, the wind-up's racing rings and its dimming on the beat stand down (`V.steady`), and a drop washes solarise, overburn and one colour clean.
 
 The **glitterball** works backwards from the walls: for each spot of the room, the shader asks which way a mirror would have to face to send a lamp there, and whether the ball has one. So the spots come off the very mirrors you see, and go round twice as fast as the ball, as real ones do.
 
@@ -172,7 +172,7 @@ The debug overlay (D) shows each recognised sound as a labelled bar in the timel
 
 ## Scenes: who is on stage
 
-A *scene* is a handful of numbers: a palette, two to four elements (now and then led by a solo), a look, kaleidoscope folds, trails. They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
+A *scene* is a handful of numbers: a palette, two to four elements (now and then led by a solo), a look, kaleidoscope folds, trails, and in four scenes out of ten [an ink](#the-inks). They are drawn from a random generator seeded by the song, so **a song always looks like itself**, and R rerolls it.
 
 ```mermaid
 flowchart TB
@@ -223,7 +223,7 @@ flowchart LR
     V --> T[build<br/>holding its breath]
     T --> D[💥 drop<br/>shockwave, crash]
     D --> C[🎆 climax showpiece<br/>once per song]
-    C --> O[🌙 outro<br/>a calm scene, then<br/>fade to clean black]
+    C --> O[🌙 outro<br/>a curtain that closes on the last note,<br/>or a calm scene and a fade]
 ```
 
 **The climax showpiece** arrives once, in the section holding the song's peak. It is chosen per song, seeded so a song keeps its own:
@@ -232,7 +232,7 @@ flowchart LR
 
 **Fireworks land on cue.** Whenever the fireworks are in the scene, the show reads the score ahead: a rocket leaves the horizon 1.3 s before each section change, drop, lift, cheering crowd, big snare or loud downbeat, and bursts exactly on it (`render/cues.ts`). A drop gets five at once, fanned across your view. The rides' own fireworks do the same from the ground.
 
-**The outro** takes the last twelve seconds or so, or the closing outro section. It is a calm scene (stars and the galaxy, aurora and nebula, the oil wheel flickering out on film, sinking under water, the dot globe, or simply the scene as it was). It then fades to black over six seconds. No new sparks are thrown and the trails dry up, so the curtain comes down on a clean screen.
+**The outro** is one of [the endings](#the-endings), closing on the last note, in three songs out of four. In the rest it takes the last twelve seconds or so, or the closing outro section, and is a calm scene (stars and the galaxy, aurora and nebula, the oil wheel flickering out on film, sinking under water, the dot globe, or simply the scene as it was). It then fades to black over six seconds. No new sparks are thrown and the trails dry up, so the curtain comes down on a clean screen.
 
 ## What to react to, if you build your own
 
