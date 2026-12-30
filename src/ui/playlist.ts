@@ -11,8 +11,10 @@ export interface Track { name: string; get(): Promise<File> }
 export class Playlist {
   private order: number[] = [];
   private pos = -1;
+  /** The next round, once anyone has asked what comes after the last song of this one. */
+  private round: number[] | null = null;
 
-  constructor(readonly name: string, readonly tracks: Track[]) { this.reshuffle(); }
+  constructor(readonly name: string, readonly tracks: Track[]) { this.order = this.shuffled(); }
 
   get size() { return this.tracks.length; }
   /** 1-based position in this round of the shuffle. */
@@ -21,9 +23,8 @@ export class Playlist {
   /** The next track, reshuffling once every track has played (never the same one twice in a row). */
   next(): Track {
     if (++this.pos >= this.order.length) {
-      const last = this.order[this.order.length - 1];
-      this.reshuffle();
-      if (this.order.length > 1 && this.order[0] === last) [this.order[0], this.order[1]] = [this.order[1], this.order[0]];
+      this.order = this.nextRound();
+      this.round = null;
       this.pos = 0;
     }
     return this.tracks[this.order[this.pos]];
@@ -32,15 +33,23 @@ export class Playlist {
   /** What comes after the current track, without moving on. */
   peek(): Track | null {
     if (!this.tracks.length) return null;
-    return this.pos + 1 < this.order.length ? this.tracks[this.order[this.pos + 1]] : null;
+    return this.tracks[this.pos + 1 < this.order.length ? this.order[this.pos + 1] : this.nextRound()[0]];
   }
 
-  private reshuffle() {
-    this.order = this.tracks.map((_, i) => i);
-    for (let i = this.order.length - 1; i > 0; i--) {
+  private nextRound() {
+    if (this.round) return this.round;
+    const r = this.shuffled();
+    if (r.length > 1 && r[0] === this.order[this.order.length - 1]) [r[0], r[1]] = [r[1], r[0]];
+    return this.round = r;
+  }
+
+  private shuffled() {
+    const r = this.tracks.map((_, i) => i);
+    for (let i = r.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
-      [this.order[i], this.order[j]] = [this.order[j], this.order[i]];
+      [r[i], r[j]] = [r[j], r[i]];
     }
+    return r;
   }
 
   static fromFiles(files: File[], name = 'your files'): Playlist {

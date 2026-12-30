@@ -461,7 +461,7 @@ export class FxDirector {
       for (let i = 0; i < sc.sections.length; i++) if (sc.sections[i].t <= s) idx = i;
       const sec = sc.sections[idx];
       if (sec) { energy = sec.energy; label = sec.label; }
-      if (idx !== this.secIdx) {
+      if (sec && idx !== this.secIdx) { // (a very short song may have no sections yet)
         if (this.secIdx >= 0 && sec) { const late = s - sec.t; this.glitch = Math.exp(-late / 0.12); this.warp = Math.exp(-late / 0.55); }
         this.secIdx = idx;
         this.subIdx = 0;
@@ -471,7 +471,7 @@ export class FxDirector {
       // A long section changes as it goes (sub-parts of eight bars): new colours on each, and on
       // every other one the next look along as well, with a little glitch to mark it.
       const { sub } = subPartAt(sc, s);
-      if (sub !== this.subIdx) {
+      if (sec && sub !== this.subIdx) {
         this.subIdx = sub;
         this.palTarget = this.paletteFor(sc, idx, sub);
         if (sub % 2 === 0 && !this.bySection[label]) {
