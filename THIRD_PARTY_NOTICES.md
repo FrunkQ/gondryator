@@ -18,6 +18,17 @@ Deep listen's and the sound pass's code only load when they run, as separate fil
 
 The standalone build (one HTML file) carries both licence texts in a comment at the end of the file.
 
+## Used by the headset version (`vr/`) only
+
+The website includes none of these; `npm install` and `cargo` fetch them.
+
+| What | Used for | Licence |
+|---|---|---|
+| [Dawn](https://dawn.googlesource.com/dawn), as the [webgpu](https://www.npmjs.com/package/webgpu) package for Node | WebGPU without a browser | BSD 3-Clause (Dawn), MIT (package) |
+| [node-web-audio-api](https://github.com/ircam-ismm/node-web-audio-api) | Decodes and plays the song | BSD 3-Clause |
+| [@napi-rs/canvas](https://github.com/Brooooooklyn/canvas) | Draws the words on the sign | MIT |
+| [openxrs](https://github.com/Ralith/openxrs) (`openxr`, `openxr-sys`), [napi-rs](https://napi.rs), [windows-rs](https://github.com/microsoft/windows-rs), [libloading](https://github.com/nagisa/rust_libloading) | The native part: headset, Direct3D, Node | MIT or Apache 2.0, MIT, MIT or Apache 2.0, ISC |
+
 ## Tools used to build it (not shipped in the app)
 
 TypeScript (Apache 2.0), Vite (MIT), esbuild (MIT) and Playwright (Apache 2.0, for the headless tests).

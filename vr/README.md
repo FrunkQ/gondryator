@@ -1,0 +1,54 @@
+# The Minterator in a headset
+
+A test app for Windows: the website's own effects, drawn by Node on Dawn (Chrome's WebGPU, without Chrome) and handed to
+any OpenXR headset, following your real eyes where the headset shares them. The website doesn't use anything in this folder.
+
+## Try it
+
+1. Connect the headset to the PC with Steam Link, so that SteamVR is running.
+2. For your eyes to steer it: in SteamVR's Steam Link settings, turn on "Share eye tracking data to other apps on this PC"
+   (from a forum post, not yet tried here). Without it the show follows your head.
+3. Double-click `Minterator-VR.cmd`, or drop a song on it.
+
+| Do | Controller | Key in the black window |
+|---|---|---|
+| Next test | Right A (trigger on simple controllers) | N |
+| Eyes on or off | Left X | E |
+| Turn the show to face you | Right B | F |
+| Leave | | Q |
+
+The show comes first, then the comfort tests: **1** bursts everywhere, each with its own centre; **2** the same bursts from
+one centre; **3** test 2 with stars fixed to the room behind; and **an eye check** (yellow: where your eyes are now, blue:
+where the show thinks they have settled). Give each about a minute and score two things: did I feel I was moving, and do I
+feel ill? Take the headset off at the first sign of the second.
+
+`last-run.log` has the frame rate, missed frames and how often your eyes were seen, every ten seconds.
+
+## The rules it keeps
+
+Nothing may look like travel. `src/calm.ts` holds the show to that from outside, leaving `src/render/visualiser.ts` as it
+is: no tunnels, starfields, zooms or whole-sky turning; every burst has its own centre and fades in place; before a drop
+sparks gather at places all round you and burst there; faint stars stay fixed to the room. Left out for now: the solos, inks,
+trails and glitterball.
+
+## How a frame gets there
+
+`native/` (Rust) opens the graphics card before Dawn does, so it can see the texture Dawn makes for the picture and the queue
+Dawn works on. Each frame three.js draws both eyes and one shared sky, `src/glass.ts` puts them together, and native copies
+the picture into the headset's own on that same queue. Nothing passes through the processor. Frames that come late make the
+picture a little smaller until they stop.
+
+## Build and check
+
+Needs Node 22.12 or newer, Rust and the Visual Studio C++ build tools. Run `npm install` in the folder above, then here:
+
+```
+npm install
+npm run native && npm run build
+npm run typecheck
+node prove.mjs                       # does Dawn's picture cross over intact?
+node dist/app.mjs --shots 12,35      # pictures of those moments, in shots/ (--mode 1 for a test)
+node dist/app.mjs --skycheck         # is the shared sky where each eye would have drawn it?
+node dist/app.mjs --bench            # how long a frame takes on this card
+npm run mock && bash try-mock.sh full   # the whole headset path, with a stand-in for the headset (mock/)
+```

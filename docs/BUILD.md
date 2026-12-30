@@ -49,6 +49,8 @@ Keys: space play/pause, drag or arrow keys to look around, C centre the view, D 
 
 **Eyes apart from the head (`?eyes`, the first step of the VR version).** Opened with `?eyes`, the mouse pointer stands in for your eyes (E switches it off and on; `?eyes=show` draws a ring where the ride thinks they have settled). Without it, every ride is exactly as it was. `src/ui/eyes.ts` turns the raw gaze into a *settled* one, the middle of the last half second or so, because eyes at a train window keep following things and flicking back. The rides get it as `GazeSource.eye`: the spawner lands the notes there instead of by the head's `hitCurve`, the branch lines lay a crossing whose middle passes there on every other bar line (in towns and yards, where there is a branch to cross to), and the Minterator centres on it, with its glitterball hanging still, winking and swinging a beam through your gaze on each snare. A headset's eye tracker will feed the same `SettledGaze.feed()`.
 
+**In a headset (`vr/`).** A separate Windows app that runs the Minterator's effects on Dawn and OpenXR, streamed to a headset; see [vr/README.md](../vr/README.md). It imports from `src/` and nothing in `src/` knows about it.
+
 Hosting: `wrangler.jsonc` serves `dist/` as Cloudflare Workers static assets (build `npm run build`, deploy `npx wrangler deploy`). Any static host works: it is just the files in `dist/`.
 
 ## The rides
