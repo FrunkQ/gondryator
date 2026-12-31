@@ -21,7 +21,7 @@ import { Glass } from './glass';
 import { Song } from './song';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
-const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky'];
+const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp'];
 const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -31,7 +31,7 @@ const say = (x: string) => { console.log(x); appendFileSync(LOG, x + '\n'); };
 
 const xr = createRequire(import.meta.url)('../native/gondryator-xr.node');
 const flat = flag('--bench') || flag('--skycheck') || !!value('--shots');
-const WANT_HZ = 120, LEAD = 0.02;
+const SHARP = Number(value('--sharp') ?? 2300), WANT_HZ = 120, LEAD = 0.02;
 
 async function main() {
   // The graphics card first, before Dawn: the native side has to be watching when Dawn opens it.
@@ -48,7 +48,8 @@ async function main() {
 
   // Each eye's picture, and the one texture both go into, side by side (its odd size is how the native side knows it).
   let [w, h] = flat ? [Number(value('--size') ?? 2000), Number(value('--size') ?? 2000)] : xr.eyeSize();
-  const shrink = Math.min(1, 4000 / w, 4000 / h);
+  // (Headsets ask for half as much again as their screens hold, to be on the safe side. The card has better uses for it.)
+  const shrink = Math.min(1, SHARP / w, SHARP / h);
   w = Math.round(w * shrink / 2) * 2; h = Math.round(h * shrink / 2) * 2;
   const G = globalThis as any;
   xr.expect(w * 2, h);
@@ -76,7 +77,7 @@ async function main() {
 
   let show: CalmShow | null = null;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x000000);
+  renderer.setClearColor(0x000000, 0); // (nothing there: the sky shows)
   const sign = new Sign(); scene.add(sign.mesh);
 
   // How the show stands in your room: turned to face you, and centred on your head.
@@ -229,25 +230,27 @@ async function main() {
 /** Counts what the headset got, says so every ten seconds, and judges whether the pictures are too big. */
 class Stats {
   private last = 0; private from = 0; private n = 0; private late = 0; private js = 0; private worst = 0; private eyes = 0; private busy = 0;
-  private wn = 0; private wl = 0; private good = 0;
+  private wn = 0; private wl = 0; private good = 0; private patience = 4;
   /** What is on show, for the line every ten seconds. */
   scenes = new Set<string>();
   skip() { this.last = 0; }
   frame(t: number, period: number, mine: number, eye: boolean, part: number, behind: number, judge: boolean) {
     if (!this.from) this.from = t;
     const missed = this.last && period ? Math.max(0, Math.round((t - this.last) / 1000 / period) - 1) : 0;
+    const gap = this.last && period ? (t - this.last) / 1000 / period : 0;
     this.last = t; this.n++; this.late += missed; this.js += mine; this.worst = Math.max(this.worst, mine); if (eye) this.eyes++; if (behind) this.busy++;
     if (t - this.from > 10000) {
       say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed (card behind in ${this.busy}); my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time${this.scenes.size ? `; showing ${[...this.scenes].join(' / ')}` : ''}`);
       this.scenes.clear(); this.from = t; this.n = this.late = this.js = this.worst = this.eyes = this.busy = 0;
     }
     if (!judge) { this.wn = this.wl = 0; return 0; }
-    this.wn++; if (behind) this.wl++;
+    this.wn++; if (behind > 1 || (behind && gap > 1.3)) this.wl++;
     if (this.wn < 90) return 0;
     const bad = this.wl / this.wn; this.wn = this.wl = 0;
-    if (bad > 0.04) { this.good = 0; return -1; }
+    // (Quick to come back, but slower each time that turned out to be too soon.)
+    if (bad > 0.04) { if (this.good < 3) this.patience = Math.min(16, this.patience * 1.5); this.good = 0; return -1; }
     this.good = bad === 0 ? this.good + 1 : 0;
-    if (this.good >= 14) { this.good = 0; return 1; }
+    if (this.good >= this.patience) { this.good = 0; this.patience = Math.max(4, this.patience - 1); return 1; }
     return 0;
   }
 }

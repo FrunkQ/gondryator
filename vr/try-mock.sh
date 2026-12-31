@@ -10,5 +10,7 @@ else
   go --run 82 --trace
   go --run 27 --trace --elements 0,5,20,49
   go --run 27 --trace --elements 9,33
+  # And as the real headset asked for it: bigger, at 90 Hz.
+  MOCK_SIZE=3036 MOCK_HZ=90 go --run 60 --trace
   timeout 100 node --max-semi-space-size=2 dist/app.mjs --bench --size 2000 2>&1 | tail -15
 fi

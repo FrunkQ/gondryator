@@ -34,12 +34,20 @@ is: no tunnels, starfields, zooms or whole-sky turning; every burst has its own 
 sparks gather at places all round you and burst there; faint stars stay fixed to the room. Left out for now: the solos, inks,
 trails and glitterball.
 
+## Why it isn't a giant television
+
+The website's sky is a painting, the same for both eyes. `src/room.ts` and `deepen` in `src/calm.ts` give the headset real
+depth: every flower, star and ring opens at its own distance, from 2 metres to 60 or more, leaning its own way; the tune
+drops solid gems and the bass hoops that hide what is behind them; the show's figures (dot sphere, atom, twister, the
+oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. Towers
+light up with the notes far off, and the ground and its lights never move.
+
 ## How a frame gets there
 
 `native/` (Rust) opens the graphics card before Dawn does, so it can see the texture Dawn makes for the picture and the queue
 Dawn works on. Each frame three.js draws both eyes and one shared sky, `src/glass.ts` puts them together, and native copies
-the picture into the headset's own on that same queue. Nothing passes through the processor. Frames that come late make the
-picture a little smaller until they stop.
+the picture into the headset's own on that same queue. Nothing passes through the processor. When the card falls behind, the
+picture gets a little smaller until it keeps up. Each eye is drawn at up to 2300 pixels across (`--sharp 3000` for more).
 
 ## Build and check
 

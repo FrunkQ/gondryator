@@ -19,6 +19,7 @@ import { U } from '../../src/render/shaders';
 import { NO_WEAVE } from '../../src/render/loom';
 import { MINTERATOR } from '../../src/packs/minterator';
 import { sectionAt, type Score } from '../../src/score/types';
+import { FLOOR, Room, addsLight } from './room';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
 const OUT = new Map<number, string>([
@@ -51,11 +52,14 @@ export class CalmShow {
   private V: any;
   private kicks: any; private motes: any; private sparks: any;
   private stars: THREE.InstancedMesh; private starLight: THREE.MeshBasicMaterial;
+  private floor: THREE.InstancedMesh; private ground: THREE.Mesh; private floorLight: THREE.MeshBasicMaterial;
+  /** What is solid. */
+  readonly room = new Room(); private roomHue = 0.6;
   private spot: THREE.Mesh; private settled: THREE.Mesh;
   private anchor = { yaw: 0, pitch: 0 };
   private at = { yaw: 0, pitch: 0 };
   private ptr = 0; private liftPtr = 0; private lastS = -1e9;
-  private points: { yaw: number; pitch: number }[] = [];
+  private points: { yaw: number; pitch: number; d: number }[] = [];
   private gathered = -1;
   /** Hold these elements on (for trying one out), or null. */
   pin: number[] | null = null;
@@ -76,39 +80,81 @@ export class CalmShow {
     this.group.add(vis.group);
     this.sky.add(vis.dome); vis.dome.frustumCulled = false;
 
-    // Real depth: each kind of thing hangs at its own distance, from arm's length to across a hall.
-    const far: [string, number][] = [['flowers', 5], ['bubbles', 3.5], ['bursts', 9], ['confetti', 2.6], ['flakes', 12], ['comets', 14], ['fireflies', 1.8], ['petals', 3], ['rings', 6], ['stars', 7], ['frost', 6]];
-    for (const [name, d] of far) vis[name].mesh.scale.setScalar(d / 60);
-    for (const p of vis.camels) p.mesh.scale.setScalar(8 / 60);
+    // Real depth: every single thing opens at a distance of its own, between these (in metres, by kind).
+    const reach: [string, number, number][] = [['flowers', 3, 60], ['bubbles', 2, 25], ['bursts', 8, 90], ['confetti', 2, 14], ['flakes', 8, 80], ['comets', 15, 120], ['fireflies', 1.5, 20], ['petals', 2, 18], ['rings', 5, 60], ['stars', 4, 70], ['frost', 4, 60]];
+    for (const [name, near, far] of reach) this.deepen(vis[name], near, far);
+    for (const p of vis.camels) this.deepen(p, 24, 24, 0);
     // New things open round your eyes, up and down as well as side to side.
     for (const p of vis.pools) { const add = p.add; p.add = (sp: any) => { sp.el += this.at.pitch * 0.6; add.call(p, sp); }; }
     const Pool = vis.flowers.constructor;
     const diamond = vis.confetti.mesh.geometry;
-    this.kicks = new Pool(new THREE.RingGeometry(0.93, 1, 64, 1), makeSpriteMaterial('flat'), 48); this.kicks.mesh.scale.setScalar(8 / 60);
-    this.motes = new Pool(new THREE.CircleGeometry(1, 12), makeSpriteMaterial('spike'), 700); this.motes.mesh.scale.setScalar(5 / 60);
-    this.sparks = new Pool(diamond, makeSpriteMaterial('flat'), 3000); this.sparks.mesh.scale.setScalar(6 / 60);
+    this.kicks = new Pool(new THREE.RingGeometry(0.93, 1, 64, 1), makeSpriteMaterial('flat'), 48);
+    this.motes = new Pool(new THREE.CircleGeometry(1, 12), makeSpriteMaterial('spike'), 700);
+    this.sparks = new Pool(diamond, makeSpriteMaterial('flat'), 3000);
+    this.deepen(this.kicks, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
-    for (const p of [...vis.pools, this.kicks, this.motes, this.sparks]) p.mesh.material.forceSinglePass = true;
-    this.group.add(this.kicks.mesh, this.motes.mesh, this.sparks.mesh);
+    for (const p of [...vis.pools, this.kicks, this.motes, this.sparks]) addsLight(p.mesh.material);
+    this.group.add(this.room.group, this.kicks.mesh, this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
-    this.starLight = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
     this.stars = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8), this.starLight, 700);
     this.stars.frustumCulled = false; this.stars.renderOrder = -5;
     const m = new THREE.Object3D(), c = new THREE.Color();
     for (let i = 0; i < 700; i++) {
-      const y = 1 - (2 * (i + 0.5)) / 700, a = i * 2.39996 + Math.sin(i * 91.7) * 0.6, r = Math.sqrt(1 - y * y), k = Math.abs(Math.sin(i * 12.9898) * 43758.5) % 1;
-      m.position.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(40); m.lookAt(0, 0, 0); m.scale.setScalar(0.06 + 0.09 * k * k); m.updateMatrix();
+      const y = 1 - (i + 0.5) / 700, a = i * 2.39996 + Math.sin(i * 91.7) * 0.6, r = Math.sqrt(1 - y * y), k = Math.abs(Math.sin(i * 12.9898) * 43758.5) % 1;
+      m.position.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(380); m.lookAt(0, 0, 0); m.scale.setScalar(0.35 + 0.7 * k * k); m.updateMatrix();
       this.stars.setMatrixAt(i, m.matrix); this.stars.setColorAt(i, c.setHSL(0.6 - 0.5 * (k > 0.8 ? 1 : 0), 0.3, 0.5 + 0.4 * k));
     }
     this.group.add(this.stars);
+    // And its floor: small lights on a fixed grid, close together near you, out to where the ground meets the sky.
+    const spots: [number, number][] = [];
+    for (let x = -20; x <= 20; x++) for (let z = -20; z <= 20; z++) spots.push([x * 1.5, z * 1.5]);
+    for (let x = -24; x <= 24; x++) for (let z = -24; z <= 24; z++) if (Math.max(Math.abs(x), Math.abs(z)) > 3) spots.push([x * 9, z * 9]);
+    this.floorLight = addsLight(new THREE.MeshBasicMaterial({ color: 0x9fc4ff }));
+    this.floor = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8).rotateX(-Math.PI / 2), this.floorLight, spots.length);
+    this.floor.frustumCulled = false; this.floor.renderOrder = -4;
+    spots.forEach(([x, z], i) => { const d = Math.hypot(x, z); this.floor.setMatrixAt(i, m.matrix.makeScale(0.014 + d * 0.0016, 1, 0.014 + d * 0.004).setPosition(x, FLOOR, z)); this.floor.setColorAt(i, c.setScalar(0.7 / (1 + d * 0.012))); });
+    this.group.add(this.floor);
+    // (Dark glass under the lights: the sky only just shows in it, so there is a ground, and a horizon that never moves.)
+    this.ground = new THREE.Mesh(new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false }));
+    this.ground.position.y = FLOOR; this.ground.renderOrder = -6; this.ground.frustumCulled = false; this.group.add(this.ground);
     const dot = (r0: number, r1: number, color: number) => { const x = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false })); x.renderOrder = 20; x.frustumCulled = false; this.group.add(x); return x; };
     this.spot = dot(0, 0.03, 0xffe08a); this.settled = dot(0.16, 0.18, 0x66ccff);
   }
   private cam: THREE.PerspectiveCamera;
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.kicks.mesh, this.motes.mesh, this.sparks.mesh, this.stars, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.kicks.mesh, this.motes.mesh, this.sparks.mesh, ...this.room.meshes, this.stars, this.floor, this.ground, this.spot, this.settled]; }
+
+  /**
+   * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
+   * much close by as far off), a size to suit (far things look smaller, though not by as much as they should, or they
+   * would be lost), and a lean, so that it is seen from an angle like a real thing. It still opens in the same direction,
+   * at the same moment. A sprite may bring its own distance `d`, and `vD`, metres a second away from you.
+   */
+  private deepen(pool: any, near: number, far: number, lean = 1) {
+    const add = pool.add, update = pool.update, usual = Math.sqrt(near * far), r = Math.random;
+    pool.add = (sp: any) => {
+      let d = sp.d ?? near * Math.pow(far / near, r());
+      if (sp.d === undefined) { const low = Math.sin(sp.el); if (low < -0.02) d = Math.max(near * 0.8, Math.min(d, FLOOR / low)); } // (what is low is near: it stands on the ground, not under it)
+      add.call(pool, { ...sp, d, vD: sp.vD ?? 0, big: sp.d ? 1 : Math.max(0.45, Math.min(1.7, Math.pow(usual / d, 0.35))), la: (r() - 0.5) * 1.9 * lean, lb: (r() - 0.5) * 1.9 * lean, lt: (r() - 0.5) * 1.4 * lean });
+    };
+    pool.update = (s: number, light: number) => {
+      update.call(pool, s, light);
+      const a = pool.mesh.instanceMatrix.array as Float32Array;
+      pool.items.forEach((f: any, i: number) => {
+        if (!f || s < f.t0) return;
+        const o = i * 16, age = s - f.t0, k = Math.max(0.6, f.d + f.vD * age) / 60, z = k * f.big;
+        const nx = a[o + 12] / 60, ny = a[o + 13] / 60, nz = a[o + 14] / 60;
+        for (const [q, w] of [[0, f.la + f.lt * age], [4, f.lb]]) {
+          const c = Math.cos(w) * z, t = Math.sin(w) * z * Math.hypot(a[o + q], a[o + q + 1], a[o + q + 2]);
+          a[o + q] = a[o + q] * c + nx * t; a[o + q + 1] = a[o + q + 1] * c + ny * t; a[o + q + 2] = a[o + q + 2] * c + nz * t;
+        }
+        a[o + 12] *= k; a[o + 13] *= k; a[o + 14] *= k;
+      });
+    };
+  }
 
   /** A scene, held to the rules. */
   private calm(sc: any) {
@@ -125,7 +171,7 @@ export class CalmShow {
     this.mode = ((m % TESTS.length) + TESTS.length) % TESTS.length;
     this.modeAt = s;
     this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.2, Math.min(0.2, this.at.pitch)) };
-    for (const p of [...this.vis.pools, this.kicks, this.motes, this.sparks]) p.clear();
+    for (const p of [...this.vis.pools, this.kicks, this.motes, this.sparks, ...this.room.things]) p.clear();
   }
 
   update(s: number, dt: number, look: Look, running: boolean) {
@@ -140,16 +186,17 @@ export class CalmShow {
     this.fx.update(s, dt, running, 0, 1);
     this.cam.rotation.set(look.pitch, -look.yaw, 0, 'YXZ'); this.cam.updateMatrixWorld();
     const show = this.mode === 0;
-    vis.group.visible = vis.dome.visible = show;
+    vis.group.visible = vis.dome.visible = this.room.group.visible = show;
     if (show) {
       const yaw = look.yaw;
       vis.update(s, dt, { yaw, pitch: look.pitch, yawVel: 0, predictYaw: () => yaw, eye }, frontier, running);
-      if (vis.takeCrash()) this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.25, Math.min(0.35, this.at.pitch)) };
+      if (vis.takeCrash()) this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.25, Math.min(0.35, this.at.pitch)) }, this.roomHue = vis.palHue().hue, this.room.place(this.at.yaw, this.at.pitch);
       // What the show wrote for this frame, put right.
       V.gaze.value.copy(toward(this.anchor.yaw, this.anchor.pitch)); V.gazeAz.value = Math.atan2(Math.sin(this.anchor.yaw), Math.cos(this.anchor.yaw));
       V.steady.value = 1; V.releaseT.value = 99; V.tilt.value.set(0, 0, 0); V.fold.value.x = 0; V.shape.value.y = 0; V.mixes.value.y = V.mixes.value.z = 0;
       V.crash.value = Math.min(V.crash.value, 0.45);
       if (V.demo.value.x !== 0 && V.demo.value.x !== 2 && V.demo.value.x !== 5) V.demo.value.x = [0, 2, 5][Math.floor(V.demo.value.x) % 3];
+      V.dim.value = Math.max(V.dim.value, 0.5 * this.room.update(s, dt, V, vis.weights, this.roomHue, vis.noteAct, this.warming));
       U.kick.value *= 0.3;
     }
     if (running) this.notes(s, frontier, show);
@@ -160,6 +207,8 @@ export class CalmShow {
     // (An empty pool still costs a draw for each eye.)
     for (const p of [...vis.pools, this.kicks, this.motes, this.sparks]) p.mesh.visible = this.warming || p.items.some(Boolean);
     this.starLight.opacity += (stars - this.starLight.opacity) * (1 - Math.exp(-dt / 0.4));
+    const ground = show ? 0.55 : this.mode === 3 ? 0.8 : 0;
+    this.floorLight.opacity += (ground - this.floorLight.opacity) * (1 - Math.exp(-dt / 0.4)); this.floor.visible = this.warming || this.floorLight.opacity > 0.01; this.ground.visible = this.warming || show;
     this.stars.visible = this.warming || this.starLight.opacity > 0.01;
     const check = this.mode === 4;
     this.spot.visible = check && !!look.raw; this.settled.visible = check && !!eye && w > 0.01;
@@ -172,9 +221,9 @@ export class CalmShow {
     const ev = this.score.events, r = Math.random, a = this.at;
     while (this.ptr < ev.length && ev[this.ptr].t <= s + AHEAD && ev[this.ptr].t < frontier) {
       const e = ev[this.ptr++];
-      if (s - e.t > 0.3 || (e.kind !== 'kick' && e.kind !== 'snare')) continue;
+      if (s - e.t > 0.3 || (show ? e.kind !== 'kick' && e.kind !== 'note' : e.kind !== 'kick' && e.kind !== 'snare')) continue;
       if (show) {
-        if (e.kind !== 'kick') continue;
+        if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
         const energy = sectionAt(this.score, e.t).section?.energy ?? 0.5, n = energy > 0.6 ? 2 : 1, hue = this.vis.palHue().hue;
         for (let i = 0; i < n; i++) this.kicks.add({ t0: e.t, life: 0.85, pop: 0.3, fadeOut: 0.7, grow: 0.35, wobble: 0, spin: 0, vAz: 0, vEl: 0,
           az: a.yaw + (r() - 0.5) * 1.5, el: a.pitch * 0.8 + (r() - 0.5) * 0.9, size: (4 + r() * 5) * (0.6 + e.vel * 0.5), hue, sat: 0.7, vel: 0.35 + e.vel * 0.5 });
@@ -185,11 +234,34 @@ export class CalmShow {
     }
   }
 
-  /** Two rings of sparks flying out from one place. */
-  private burst(t: number, az: number, el: number, hue: number, n: number, speed: number) {
+  /** A note, as something solid: the tune in gems, high notes high; the bass in hoops that stand on the ground. */
+  private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
+    const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
+    if (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5) return; // (the bubbles or the flowers have it)
+    const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
+    if (bass) {
+      const d = 6 * Math.pow(10, r()), yaw = at.yaw + (r() - 0.5) * 2.4, size = 0.22 * Math.pow(d, 0.8) * (0.7 + vel * 0.5);
+      room.hoops.add({ t0: t, stay, at: new THREE.Vector3(Math.sin(yaw) * d, FLOOR + size * 1.2, -Math.cos(yaw) * d), size, axis, turn, spin: 0.8, hue, sat: 0.75, light: 1.1 });
+      return;
+    }
+    const d = 2.2 * Math.pow(22, r()), yaw = at.yaw + (r() - 0.5) * 2.2, el = Math.max(-0.2, Math.min(0.7, ((pitch - 62) / 30) * 0.6 + (r() - 0.5) * 0.2)), size = 0.07 * Math.pow(d, 0.8) * (0.7 + vel * 0.6);
+    const where = toward(yaw, el, d); where.y = Math.max(FLOOR + size * 1.4, where.y);
+    (r() < 0.5 ? room.gems : room.shards).add({ t0: t, stay, at: where, size, axis, turn, spin: 0.6 + r() * 1.2, hue, sat: 0.85, light: 1.2 });
+  }
+
+  /** Two rings of sparks flying out from one place (`d` metres off), or a whole ball of them. */
+  private burst(t: number, az: number, el: number, hue: number, n: number, speed: number, d = 6, ball = false) {
+    if (ball) {
+      for (let i = 0; i < n * 3; i++) {
+        const z = 1 - (2 * (i + 0.5)) / (n * 3), a = i * 2.39996, q = Math.sqrt(1 - z * z), v = speed * (0.85 + Math.random() * 0.15);
+        this.sparks.add({ t0: t, life: 2.1, pop: 0.05, fadeOut: 1.2, grow: 0, wobble: 0, az, el, vAz: (Math.cos(a) * q * v) / Math.max(0.35, Math.cos(el)), vEl: Math.sin(a) * q * v, d, vD: z * v * d * 0.8,
+          size: 0.5, spin: (Math.random() - 0.5) * 10, hue: hue + (i % 3) * 0.05, sat: 0.9, vel: 0.8 });
+      }
+      return;
+    }
     for (let ring = 0; ring < 2; ring++) for (let i = 0; i < n; i++) {
       const th = Math.random() * 0.2 + (i / n) * Math.PI * 2 + ring * 0.2, v = speed * (ring ? 0.55 : 1);
-      this.sparks.add({ t0: t, life: 1.9, pop: 0.05, fadeOut: 1.1, grow: 0, wobble: 0, az, el, vAz: (Math.cos(th) * v) / Math.max(0.35, Math.cos(el)), vEl: Math.sin(th) * v,
+      this.sparks.add({ t0: t, life: 1.9, pop: 0.05, fadeOut: 1.1, grow: 0, wobble: 0, az, el, vAz: (Math.cos(th) * v) / Math.max(0.35, Math.cos(el)), vEl: Math.sin(th) * v, d,
         size: 0.55, spin: (Math.random() - 0.5) * 10, hue: hue + ring * 0.08, sat: 0.9, vel: 0.7 });
     }
   }
@@ -204,15 +276,15 @@ export class CalmShow {
     if (!l || l.size < 0.45 || l.t - s > 2.4 || this.gathered === l.t) return;
     this.gathered = l.t;
     const n = 5 + Math.round(l.size * 6), r = Math.random;
-    this.points = Array.from({ length: n }, (_, i) => ({ yaw: this.at.yaw + (i / n) * Math.PI * 2 + (r() - 0.5) * 0.4, pitch: (r() - 0.35) * 1.1 }));
+    this.points = Array.from({ length: n }, (_, i) => ({ yaw: this.at.yaw + (i / n) * Math.PI * 2 + (r() - 0.5) * 0.4, pitch: -0.05 + r() * 0.8, d: 9 * Math.pow(9, r()) }));
     for (const p of this.points) {
       const hue = this.vis.palHue().hue;
       for (let i = 0; i < 26; i++) {
         const t0 = Math.max(s, l.t - 2.3 + r() * 1.5), left = l.t - t0, th = r() * Math.PI * 2, d = 0.18 + r() * 0.3;
         const az = (Math.cos(th) * d) / Math.max(0.35, Math.cos(p.pitch)), el = Math.sin(th) * d;
-        if (left > 0.15) this.motes.add({ t0, life: left, pop: 0.1, fadeOut: 0.05, grow: 0, wobble: 0, az: p.yaw + az, el: p.pitch + el, vAz: -az / left, vEl: -el / left, size: 0.45, spin: 0, hue, sat: 0.8, vel: 0.5 });
+        if (left > 0.15) this.motes.add({ t0, life: left, pop: 0.1, fadeOut: 0.05, grow: 0, wobble: 0, az: p.yaw + az, el: p.pitch + el, vAz: -az / left, vEl: -el / left, d: p.d, size: 0.45, spin: 0, hue, sat: 0.8, vel: 0.5 });
       }
-      this.burst(l.t, p.yaw, p.pitch, hue, 16, 0.3 + l.size * 0.25);
+      this.burst(l.t, p.yaw, p.pitch, hue, 20, 0.22 + l.size * 0.2, p.d, true);
     }
   }
 }

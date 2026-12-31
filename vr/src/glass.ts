@@ -1,7 +1,7 @@
 // From the light in each eye's picture to what the headset shows: a soft glow round anything bright, the site's own
 // film curve (ACES, as three.js does it), sRGB, and a little noise so that dark skies don't show bands.
 // The sky is drawn once for both eyes (it is too far off for them to see it differently) and laid under each here:
-// everything nearer is light added on top, so it can simply be added up.
+// glowing things are light added on top of it; solid ones (alpha 1 in the eye's picture) hide it.
 // Written straight in WebGPU: it draws into the texture the native side hands to OpenXR.
 
 const WGSL = /* wgsl */`
@@ -22,6 +22,8 @@ struct V { @builtin(position) at: vec4f, @location(0) uv: vec2f };
 fn at(t: texture_2d<f32>, uv: vec2f) -> vec3f { return textureSampleLevel(t, s, clamp(uv * k.part, vec2f(0.0), k.part - k.texel), 0.0).rgb; }
 // The sky in the direction this eye sees at uv.
 fn sky(uv: vec2f) -> vec3f { let p = k.sky * vec3f(uv, 1.0); return textureSampleLevel(skyT, s, p.xy / p.z, 0.0).rgb; }
+// How much of the sky shows past what is in front of it.
+fn past(uv: vec2f) -> f32 { return 1.0 - clamp(textureSampleLevel(a, s, clamp(uv * k.part, vec2f(0.0), k.part - k.texel), 0.0).a, 0.0, 1.0); }
 fn soft(t: texture_2d<f32>, uv: vec2f, r: vec2f) -> vec3f {
   return at(t, uv) * 0.25
     + (at(t, uv + vec2f(r.x, 0.0)) + at(t, uv - vec2f(r.x, 0.0)) + at(t, uv + vec2f(0.0, r.y)) + at(t, uv - vec2f(0.0, r.y))) * 0.125
@@ -29,7 +31,7 @@ fn soft(t: texture_2d<f32>, uv: vec2f, r: vec2f) -> vec3f {
 }
 @fragment fn down(v: V) -> @location(0) vec4f {
   var x = soft(a, v.uv, k.texel * 2.0 / k.part);
-  if (k.gather > 0.5) { let q = 1.0 * k.texel / k.part; x += (sky(v.uv + q) + sky(v.uv - q) + sky(v.uv + vec2f(q.x, -q.y)) + sky(v.uv + vec2f(-q.x, q.y))) * 0.25; }
+  if (k.gather > 0.5) { let q = 1.0 * k.texel / k.part; x += (sky(v.uv + q) + sky(v.uv - q) + sky(v.uv + vec2f(q.x, -q.y)) + sky(v.uv + vec2f(-q.x, q.y))) * 0.25 * past(v.uv); }
   x = min(x, vec3f(12.0));
   let l = max(x.r, max(x.g, x.b));
   return vec4f(mix(x, x * smoothstep(0.25, 1.1, l), k.gather), 1.0);
@@ -41,7 +43,7 @@ fn aces(x: vec3f) -> vec3f {
 }
 @fragment fn show(v: V) -> @location(0) vec4f {
   let g = soft(b, v.uv, vec2f(4.0) * k.texel / k.part) * 0.5 + soft(c, v.uv, vec2f(8.0) * k.texel / k.part) * 0.3 + soft(d, v.uv, vec2f(16.0) * k.texel / k.part) * 0.3;
-  let x = aces(at(a, v.uv) + sky(v.uv) + g * k.glow);
+  let x = aces(at(a, v.uv) + sky(v.uv) * past(v.uv) + g * k.glow);
   let e = select(1.055 * pow(max(x, vec3f(0.0031308)), vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x < vec3f(0.0031308));
   let n = fract(52.9829189 * fract(dot(v.at.xy + k.seed * 5.588238, vec2f(0.06711056, 0.00583715)))) - 0.5;
   return vec4f(e + n / 255.0, 1.0);
