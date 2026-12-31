@@ -31,8 +31,8 @@ feel ill? Take the headset off at the first sign of the second.
 
 Nothing may look like travel. `src/calm.ts` holds the show to that from outside, leaving `src/render/visualiser.ts` as it
 is: no tunnels, starfields, zooms or whole-sky turning; every burst has its own centre and fades in place; before a drop
-sparks gather at places all round you and burst there; faint stars stay fixed to the room. Left out for now: the solos, inks,
-trails and glitterball.
+sparks gather at places all round you and burst there; faint stars stay fixed to the room. Left out for now: inks and
+trails.
 
 ## Why it isn't a giant television
 
