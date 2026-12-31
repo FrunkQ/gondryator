@@ -1,7 +1,7 @@
 // A stand-in headset, for trying the app with none connected: just enough of an OpenXR runtime for native/ to talk to.
 // It keeps a 120 Hz beat, sways the head, sends the eyes round, presses "next test" now and then, and saves one of the
 // pictures it was given. Point XR_RUNTIME_JSON at mock/mock.json to use it. It is never installed or registered.
-//   MOCK_HZ=120  MOCK_SIZE=2000  MOCK_SHOT=out.bmp  MOCK_SHOT_AT=<frame>  MOCK_PRESS=<seconds between presses>  MOCK_NOGAZE=1  MOCK_NOHEAD=1
+//   MOCK_HZ=120  MOCK_SIZE=2000  MOCK_SHOT=out.bmp  MOCK_SHOT_AT=<frame>  MOCK_PRESS=<seconds between presses>  MOCK_MENU=0-8,14-18  MOCK_NOGAZE=1  MOCK_NOHEAD=1
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 use openxr_sys as xr;
 use openxr_sys::Handle;
@@ -14,14 +14,16 @@ use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 type R = xr::Result;
 const OK: R = R::SUCCESS;
 
-struct S { dev: Option<ID3D12Device>, queue: Option<ID3D12CommandQueue>, images: Vec<ID3D12Resource>, next: u32, acquired: Option<u32>, last: u32, events: Vec<xr::SessionState>, start: Instant, frame: u64, begun: bool, waited: bool, spaces: Vec<char>, actions: Vec<String>, running: bool, layers: u64, bad: u64, pressed: i64, late: u64 }
+struct S { dev: Option<ID3D12Device>, queue: Option<ID3D12CommandQueue>, images: Vec<ID3D12Resource>, next: u32, acquired: Option<u32>, last: u32, events: Vec<xr::SessionState>, start: Instant, frame: u64, begun: bool, waited: bool, spaces: Vec<char>, actions: Vec<String>, running: bool, layers: u64, bad: u64, pressed: i64, late: u64, menu: bool }
 unsafe impl Send for S {}
 static ST: Mutex<Option<S>> = Mutex::new(None);
 fn with<T>(f: impl FnOnce(&mut S) -> T) -> T {
     let mut g = ST.lock().unwrap();
-    f(g.get_or_insert_with(|| S { dev: None, queue: None, images: vec![], next: 0, acquired: None, last: 0, events: vec![], start: Instant::now(), frame: 0, begun: false, waited: false, spaces: vec![], actions: vec![], running: false, layers: 0, bad: 0, pressed: 0, late: 0 }))
+    f(g.get_or_insert_with(|| S { dev: None, queue: None, images: vec![], next: 0, acquired: None, last: 0, events: vec![], start: Instant::now(), frame: 0, begun: false, waited: false, spaces: vec![], actions: vec![], running: false, layers: 0, bad: 0, pressed: 0, late: 0, menu: false }))
 }
 fn env(k: &str, d: f64) -> f64 { std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
+/// Is a menu in front at this many seconds? (MOCK_MENU=0-8,14-18)
+fn menu(t: f64) -> bool { std::env::var("MOCK_MENU").map_or(false, |v| v.split(',').any(|r| r.split_once('-').map_or(false, |(a, b)| t >= a.parse().unwrap_or(f64::MAX) && t < b.parse().unwrap_or(0.0)))) }
 fn hz() -> f64 { env("MOCK_HZ", 120.0) }
 fn put(dst: &mut [c_char], s: &str) { for (i, b) in s.bytes().chain([0]).enumerate() { dst[i] = b as c_char; } }
 fn turn(yaw: f32, pitch: f32) -> xr::Quaternionf { let (a, b) = (yaw / 2.0, pitch / 2.0); xr::Quaternionf { x: b.sin() * a.cos(), y: a.sin() * b.cos(), z: -a.sin() * b.sin(), w: a.cos() * b.cos() } }
@@ -129,7 +131,8 @@ unsafe extern "system" fn end_frame(_: xr::Session, i: *const xr::FrameEndInfo) 
     match shot { Err(e) => e, Ok(true) => { if let Ok(p) = std::env::var("MOCK_SHOT") { save(&p); } OK } _ => OK }
 }
 unsafe extern "system" fn poll(_: xr::Instance, b: *mut xr::EventDataBuffer) -> R {
-    with(|s| match s.events.pop() { None => R::EVENT_UNAVAILABLE, Some(st) => { let e = b as *mut xr::EventDataSessionStateChanged; (*e).ty = xr::StructureType::EVENT_DATA_SESSION_STATE_CHANGED; (*e).session = xr::Session::from_raw(1); (*e).state = st; (*e).time = xr::Time::from_nanos(1); OK } })
+    with(|s| { if s.running && s.events.is_empty() && menu(s.start.elapsed().as_secs_f64()) != s.menu { s.menu = !s.menu; s.events.push(if s.menu { xr::SessionState::VISIBLE } else { xr::SessionState::FOCUSED }); }
+        match s.events.pop() { None => R::EVENT_UNAVAILABLE, Some(st) => { let e = b as *mut xr::EventDataSessionStateChanged; (*e).ty = xr::StructureType::EVENT_DATA_SESSION_STATE_CHANGED; (*e).session = xr::Session::from_raw(1); (*e).state = st; (*e).time = xr::Time::from_nanos(1); OK } } })
 }
 unsafe extern "system" fn path(_: xr::Instance, s: *const c_char, o: *mut xr::Path) -> R { let mut h = 7u64; for b in CStr::from_ptr(s).to_bytes() { h = h.wrapping_mul(31).wrapping_add(*b as u64); } *o = xr::Path::from_raw(h | 1); OK }
 unsafe extern "system" fn action_set(_: xr::Instance, _: *const c_void, o: *mut xr::ActionSet) -> R { *o = xr::ActionSet::from_raw(1); OK }

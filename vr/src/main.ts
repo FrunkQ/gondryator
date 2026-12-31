@@ -161,15 +161,25 @@ async function main() {
   song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, P play even behind a menu, Q quit.\n');
   sign.write(title, 'Getting ready');
-  let quit = false, next = 0, front = false;
+  let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 'p') anyway = true; } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
   const parts = { think: 0, draw: 0, show: 0 }, late: string[] = [];
+  // A menu of the headset's in front (or the headset off): it is not our turn, so hold the music and say why.
+  let ours: boolean | null = null, was = '';
+  const turn = (f: any) => {
+    const now = f.focused || (anyway && f.state === 'draw'), how = f.focused ? 'The headset is showing the app' : f.state === 'draw' ? 'A menu is in front of the app in the headset: close it to go on (or press P here to play anyway)' : f.state === 'skip' ? 'The headset is not showing the app: put it on, and pick this app if a menu is up' : '';
+    if (how && how !== was) { say(how); was = how; }
+    if (now === ours) return;
+    ours = now; stats.skip();
+    if (playing) { if (now) { song.carryOn(); signUntil = 0; } else { song.hold(); sign.write('Close the menu to go on', title); signUntil = Infinity; } }
+    else sign.write(now ? title : 'Close the menu to begin', now ? 'Getting ready' : title);
+  };
   let ended = performance.now();
   for (;;) {
     const a = performance.now(), f = xr.frame(), t0 = performance.now();
@@ -179,6 +189,7 @@ async function main() {
     if (failed) throw failed;
     if ((quit || (runFor && t0 - began > runFor)) && !left) { left = t0; xr.leave(); }
     if (left && t0 - left > 4000) break;
+    turn(f);
     if (f.state === 'idle') { if (!idle) say('Waiting for the headset to be put on...'); idle = true; await wait(20); last = 0; continue; }
     if (idle) { idle = false; stats.skip(); }
     if (f.state === 'skip') { xr.show(undefined); await tick(); last = 0; continue; }
@@ -191,12 +202,12 @@ async function main() {
     // (A few frames with everything in them first, so the slow first drawing of each thing is over before the music.)
     if (show && !playing && warm-- > 0) { (show as CalmShow).warming = true; (show as CalmShow).update(-0.1, dt, look, false); sign.fade(1); draw(f, part); xr.show(shown); stats.skip(); await tick(); continue; }
     if (show) (show as CalmShow).warming = false;
-    if (show && !playing) { song.play(Number(value('--from') ?? 0)); playing = true; signUntil = wall + 4; busyUntil = t0 + 1500; sign.write(title, eyesOn && look.eye!.w > 0 ? 'following your eyes' : 'following your head'); }
-    if (show) {
+    if (show && !playing && ours) { song.play(Number(value('--from') ?? 0)); playing = true; signUntil = wall + 4; busyUntil = t0 + 1500; sign.write(title, eyesOn && look.eye!.w > 0 ? 'following your eyes' : 'following your head'); }
+    if (show && playing) {
       let s = song.now() + LEAD;
       if (s > song.seconds + 1.5) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
       if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); signUntil = wall + 3.5; next = 0; }
-      (show as CalmShow).update(s, dt, look, s >= 0);
+      (show as CalmShow).update(s, dt, look, !!ours && s >= 0);
       if ((show as CalmShow).mode === 0) stats.scenes.add((show as CalmShow).vis.showing.join(', '));
     } else next = 0;
     sign.fade(signUntil - wall);

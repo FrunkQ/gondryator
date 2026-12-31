@@ -7,14 +7,17 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 
 1. Connect the headset to the PC with Steam Link, so that SteamVR is running.
 2. For your eyes to steer it: in SteamVR's Steam Link settings, turn on "Share eye tracking data to other apps on this PC"
-   (from a forum post, not yet tried here). Without it the show follows your head.
+   Without it the show follows your head.
 3. Double-click `Minterator-VR.cmd`, or drop a song on it.
+4. Close any menu in the headset. The music waits until the app is in front, and both the sign in the headset and the black
+   window say so. No picture at all? The window, and `last-run.log`, say whether the headset is showing the app.
 
 | Do | Controller | Key in the black window |
 |---|---|---|
 | Next test | Right A (trigger on simple controllers) | N |
 | Eyes on or off | Left X | E |
 | Turn the show to face you | Right B | F |
+| Play even behind a menu | | P |
 | Leave | | Q |
 
 The show comes first, then the comfort tests: **1** bursts everywhere, each with its own centre; **2** the same bursts from

@@ -15,6 +15,7 @@ export class Song {
   private began = 0;
   private est = 0;
   private wall = 0;
+  private held: number | null = null;
 
   private constructor(private buffer: any) {}
   get seconds() { return this.buffer.duration as number; }
@@ -48,10 +49,14 @@ export class Song {
     this.est = from - 0.1; this.wall = performance.now();
   }
   stop() { try { this.src?.stop(); } catch { /* it had ended */ } this.src = null; }
+  /** Stop here for a while; `carryOn` goes on from the same place. */
+  hold() { this.held = Math.max(0, this.now()); this.stop(); }
+  carryOn() { const at = this.held ?? 0; this.held = null; this.play(at); }
   async close() { this.stop(); await this.ctx?.close().catch(() => {}); }
 
   /** Where the song is, as heard. The sound card's clock moves in steps: this one glides after it. */
   now() {
+    if (this.held !== null) return this.held;
     const t = performance.now(), dt = (t - this.wall) / 1000, c = this.ctx!;
     this.wall = t;
     const real = c.currentTime - this.began - ((c as any).outputLatency || 0);
