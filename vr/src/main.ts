@@ -197,6 +197,7 @@ async function main() {
       if (s > song.seconds + 1.5) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
       if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); signUntil = wall + 3.5; next = 0; }
       (show as CalmShow).update(s, dt, look, s >= 0);
+      if ((show as CalmShow).mode === 0) stats.scenes.add((show as CalmShow).vis.showing.join(', '));
     } else next = 0;
     sign.fade(signUntil - wall);
     const t1 = performance.now();
@@ -218,14 +219,16 @@ async function main() {
 class Stats {
   private last = 0; private from = 0; private n = 0; private late = 0; private js = 0; private worst = 0; private eyes = 0; private busy = 0;
   private wn = 0; private wl = 0; private good = 0;
+  /** What is on show, for the line every ten seconds. */
+  scenes = new Set<string>();
   skip() { this.last = 0; }
   frame(t: number, period: number, mine: number, eye: boolean, part: number, behind: number, judge: boolean) {
     if (!this.from) this.from = t;
     const missed = this.last && period ? Math.max(0, Math.round((t - this.last) / 1000 / period) - 1) : 0;
     this.last = t; this.n++; this.late += missed; this.js += mine; this.worst = Math.max(this.worst, mine); if (eye) this.eyes++; if (behind) this.busy++;
     if (t - this.from > 10000) {
-      say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed (card behind in ${this.busy}); my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time`);
-      this.from = t; this.n = this.late = this.js = this.worst = this.eyes = this.busy = 0;
+      say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed (card behind in ${this.busy}); my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time${this.scenes.size ? `; showing ${[...this.scenes].join(' / ')}` : ''}`);
+      this.scenes.clear(); this.from = t; this.n = this.late = this.js = this.worst = this.eyes = this.busy = 0;
     }
     if (!judge) { this.wn = this.wl = 0; return 0; }
     this.wn++; if (behind) this.wl++;
