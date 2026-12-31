@@ -20,14 +20,17 @@ import { NO_WEAVE } from '../../src/render/loom';
 import { MINTERATOR } from '../../src/packs/minterator';
 import { sectionAt, type Score } from '../../src/score/types';
 import { FLOOR, Room, addsLight } from './room';
+import { SOLOS, SOLO_FOR, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
 const OUT = new Map<number, string>([
   [3, 'stars streaming past'], [4, 'rings flung out of one point'], [7, 'a floor streaming towards you'], [10, 'the whole sky swelling'],
   [16, 'the whole sky zooming'], [22, 'falling down a tunnel'], [23, 'some of its bars are rings round one point'], [26, 'the whole view turning'],
   [28, 'rings filling the view'], [30, 'a ripple out of one point'], [31, 'a spiral turning the sky'], [36, 'the whole view spinning and zooming'],
-  [37, 'the whole view falling'], [41, 'its spots sweep the room: to come back slowed'],
+  [37, 'the whole view falling'], [41, 'its spots sweep the room: solos.ts has one that does not'],
 ]);
+/** What paints the whole sky: not behind a solo, which wants the dark. */
+const PAINT = new Set([0, 14, 15, 25, 27, 33, 34, 35, 44, 45, 46, 48]);
 const allowed = (e: number) => !OUT.has(e);
 
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
@@ -63,6 +66,9 @@ export class CalmShow {
   private gathered = -1;
   /** Hold these elements on (for trying one out), or null. */
   pin: number[] | null = null;
+  /** Hold this solo on, or null. */
+  pinSolo: string | null = null;
+  readonly solos: Solos;
 
   constructor(private score: Score) {
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
@@ -70,9 +76,10 @@ export class CalmShow {
     const vis: any = this.vis = new Visualiser(MINTERATOR, score, this.cam);
     this.V = vis.V;
     this.fx.setScore(score);
-    vis.group.remove(vis.stage.group); vis.stage = null; // (the solos, for later: some zoom)
+    vis.group.remove(vis.stage.group); vis.stage = null; // (its solos are flat: ours stand in the room)
     vis.planned = true;                                 // (the curtains are drawn on the finished picture, which a headset can't use)
-    vis.castSolo = () => null; vis.pickInk = () => null;
+    this.solos = new Solos(this.V); this.group.add(this.solos.group);
+    vis.castSolo = (s: number, label: string) => this.cast(s, label); vis.pickInk = () => null;
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
     vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
     vis.applyScene = (sc: any) => applyScene.call(vis, this.calm(sc));
@@ -158,14 +165,29 @@ export class CalmShow {
 
   /** A scene, held to the rules. */
   private calm(sc: any) {
-    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || allowed(e));
-    if (!els.length) els = [0, 12];
+    const held = this.pinSolo && SOLOS.find(x => x.endsWith(this.pinSolo!)), solo: Solo | null = held || (this.pin ? null : SOLOS.includes(sc.solo) ? sc.solo : null);
+    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
+    if (!els.length) els = solo ? [12] : [0, 12];
+    this.solos.show(solo, this.vis?.rand?.() ?? 0.5, this.at.yaw, this.at.pitch);
     // (The bass either rings round several centres or lifts the light: never one ring out of your gaze, nor a road.)
     const bassMode = els.includes(8) ? [2, 6] : [4, 1];
-    return { ...sc, elements: els, solo: null, own: undefined, ink: null, look: 'clean', weave: NO_WEAVE, tilt: [0, 0, 0], bassMode,
+    return { ...sc, elements: els, solo, own: solo ? sc.own : undefined, ink: null, look: 'clean', weave: NO_WEAVE, tilt: [0, 0, 0], bassMode,
       shape: [sc.shape[0], 0, sc.shape[2], Math.min(sc.shape[3], 0.3)], mixes: [Math.min(1, sc.mixes[0] + 0.3), 0, 0, sc.mixes[3]], fold: [0, sc.fold[1], sc.fold[2], sc.fold[3]],
       poly: [sc.poly[0], Math.min(1, sc.poly[1]), Math.max(-0.4, Math.min(0.4, sc.poly[2])), sc.poly[3]] };
   }
+
+  /** Every so often one big idea leads for a phrase or two: whichever suits this part and has rested longest. (As the website's castSolo, more often, from our own.) */
+  private cast(s: number, label: string): Solo | null {
+    const v = this.vis, on = v.current?.solo as Solo | null, landed = v.lifts.some((l: any) => Math.abs(l.t - s) < 0.6);
+    if (landed && on === 'the appointment' && s - v.soloAt < 22) return on; // (it stays for the drop it has been getting ready for)
+    if (on || s - v.soloOff < 12 || v.rand() > 0.72) return null;
+    const next = v.lifts.find((l: any) => l.t > s + 2 && l.size > 0.45), left = next ? next.t - s : 99;
+    const from = left > 6 && left < 20 && v.rand() < 0.5 ? ['the appointment', 'flame'] as Solo[] : SOLO_FOR[label] ?? SOLO_FOR.verse;
+    return from.slice().sort((a, b) => (v.soloUsed.get(a) ?? -1) - (v.soloUsed.get(b) ?? -1))[0];
+  }
+  get showing(): string[] { return [...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
+  /** A fair moment to put words up: no drop just gone or nearly here. */
+  quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
 
   setMode(m: number, s: number) {
     this.mode = ((m % TESTS.length) + TESTS.length) % TESTS.length;
@@ -186,7 +208,7 @@ export class CalmShow {
     this.fx.update(s, dt, running, 0, 1);
     this.cam.rotation.set(look.pitch, -look.yaw, 0, 'YXZ'); this.cam.updateMatrixWorld();
     const show = this.mode === 0;
-    vis.group.visible = vis.dome.visible = this.room.group.visible = show;
+    vis.group.visible = vis.dome.visible = this.room.group.visible = this.solos.group.visible = show;
     if (show) {
       const yaw = look.yaw;
       vis.update(s, dt, { yaw, pitch: look.pitch, yawVel: 0, predictYaw: () => yaw, eye }, frontier, running);
@@ -197,6 +219,8 @@ export class CalmShow {
       V.crash.value = Math.min(V.crash.value, 0.45);
       if (V.demo.value.x !== 0 && V.demo.value.x !== 2 && V.demo.value.x !== 5) V.demo.value.x = [0, 2, 5][Math.floor(V.demo.value.x) % 3];
       V.dim.value = Math.max(V.dim.value, 0.5 * this.room.update(s, dt, V, vis.weights, this.roomHue, vis.noteAct, this.warming));
+      const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming });
+      V.dim.value = Math.max(V.dim.value, solo * 0.4);
       U.kick.value *= 0.3;
     }
     if (running) this.notes(s, frontier, show);

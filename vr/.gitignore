@@ -2,3 +2,5 @@ native/target/
 native/*.node
 mock/target/
 *.png
+dist-*/
+eyes.json

@@ -5,6 +5,7 @@
 //   node dist/app.mjs --bench [--size 2000]          no headset: how long a frame takes on this card
 //   node dist/app.mjs --skycheck [--elements 45]     no headset: is the shared sky where each eye would have drawn it?
 //   --trace lists where the time of every late frame went (with a headset, real or stand-in)
+//   --solo flame holds one of the big single ideas on (solos.ts); --hurry 8 asks about your eyes eight times as soon
 //   --elements 45,12 holds some elements on; --run 20 stops after that many seconds; --from 60 starts there
 import './shims';
 import { acceptCanvases } from './shims';
@@ -18,10 +19,12 @@ import { SettledGaze } from '../../src/ui/eyes';
 import { tuneRenderer } from '../../src/render/three-tuning';
 import { CalmShow, TESTS, type Look } from './calm';
 import { Glass } from './glass';
+import { Pace } from './pace';
+import { Sign } from './sign';
 import { Song } from './song';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
-const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp'];
+const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry'];
 const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -123,13 +126,14 @@ async function main() {
 
   const song = await Song.open(file), title = [song.score.track.title, song.score.track.artist].filter(Boolean).join(' · ');
   say(`Song: ${title} (${Math.round(song.seconds)} s)`);
-  const settled = new SettledGaze();
+  const settled = new SettledGaze(), pace = new Pace(flat ? null : here(process.env.EYES ?? 'eyes.json'), say, Number(value('--hurry') ?? 1)); scene.add(pace.group);
   let eyesOn = true;
   const lookOf = (f: any, dt: number): Look => {
     q.set(f.head[3], f.head[4], f.head[5], f.head[6]); m4.makeRotationFromQuaternion(q).premultiply(faceInv); eul.setFromRotationMatrix(m4, 'YXZ');
     let raw: Look['raw'] = null;
     if (f.gaze.length) { p.set(f.gaze[0], f.gaze[1], f.gaze[2]).transformDirection(faceInv); raw = { yaw: Math.atan2(p.x, -p.z), pitch: Math.asin(Math.max(-1, Math.min(1, p.y))) }; }
-    settled.feed(raw, dt);
+    // (Its clock run faster or slower makes it settle sooner or later; a blink is as long as ever.)
+    settled.feed(raw, raw ? dt * pace.speed : dt);
     return { yaw: -eul.y, pitch: eul.x, eye: eyesOn ? { yaw: settled.yaw, pitch: settled.pitch, w: settled.w } : null, raw };
   };
   const prepare = async () => {
@@ -137,6 +141,7 @@ async function main() {
     await Promise.race([song.heard, (async () => { while (song.score.frontierSec < Math.min(25, song.seconds)) await wait(20); })()]);
     const s = new CalmShow(song.score);
     if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
+    s.pinSolo = value('--solo') ?? null;
     s.vis.applyScene(s.vis.makeScene());
     s.mode = Number(value('--mode') ?? 0);
     const t1 = performance.now();
@@ -162,11 +167,11 @@ async function main() {
   song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, + and - eye speed, P play even behind a menu, Q quit.\n');
   sign.write(title, 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 'p') anyway = true; } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -195,9 +200,10 @@ async function main() {
     if (idle) { idle = false; stats.skip(); }
     if (f.state === 'skip') { xr.show(undefined); await tick(); last = 0; continue; }
     const dt = last ? Math.min(0.1, (t0 - last) / 1000) : f.period; last = t0;
+    if (pace.asking && f.pressed[2]) { pace.answer(false); f.pressed[2] = false; }
     if (!faced || front || f.pressed[2]) { faceFront(f.head); front = false; }
-    if (f.pressed[0]) next++;
-    if (f.pressed[1]) eyesOn = !eyesOn;
+    if (f.pressed[0]) { if (pace.asking) pace.answer(true); else next++; }
+    if (f.pressed[1]) { if (pace.asking) pace.answer(false); else eyesOn = !eyesOn; }
     const look = lookOf(f, dt), wall = t0 / 1000;
     if (!preparing) { preparing = prepare(); preparing.catch(e => { failed = e; }); }
     // (A few frames with everything in them first, so the slow first drawing of each thing is over before the music.)
@@ -207,9 +213,12 @@ async function main() {
     if (show && playing) {
       let s = song.now() + LEAD;
       if (s > song.seconds + 1.5) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
-      if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); signUntil = wall + 3.5; next = 0; }
+      if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); sign.face(look.yaw); signUntil = wall + 3.5; next = 0; }
       (show as CalmShow).update(s, dt, look, !!ours && s >= 0);
-      if ((show as CalmShow).mode === 0) stats.scenes.add((show as CalmShow).vis.showing.join(', '));
+      const c = show as CalmShow;
+      if (ours) pace.update(dt, look.raw, eyesOn && c.mode === 0 && look.eye!.w > 0, look, c.quiet(s));
+      if (pace.news) { sign.write(pace.news, ''); sign.face(look.yaw); signUntil = wall + 2.5; pace.news = ''; }
+      if ((show as CalmShow).mode === 0) stats.scenes.add((show as CalmShow).showing.join(', '));
     } else next = 0;
     sign.fade(signUntil - wall);
     const t1 = performance.now();
@@ -255,22 +264,6 @@ class Stats {
   }
 }
 
-/** A few words hung in front of you. */
-class Sign {
-  private c = createCanvas(1024, 256) as any;
-  private tex = new THREE.CanvasTexture(this.c);
-  readonly mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }));
-  constructor() { this.tex.colorSpace = THREE.SRGBColorSpace; this.mesh.position.set(0, -0.35, -3.2); this.mesh.renderOrder = 10; this.mesh.frustumCulled = false; }
-  write(a: string, b: string) {
-    const g = this.c.getContext('2d');
-    g.clearRect(0, 0, 1024, 256); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff4ff';
-    let size = 76; do { g.font = `700 ${size}px "Segoe UI"`; size -= 4; } while (g.measureText(a).width > 980 && size > 24);
-    g.fillText(a, 512, 95); g.font = '400 40px "Segoe UI"'; g.fillStyle = '#9fd8ff'; g.fillText(b, 512, 185);
-    this.tex.needsUpdate = true;
-  }
-  fade(left: number) { const o = Math.max(0, Math.min(1, left)); (this.mesh.material as any).opacity = o; this.mesh.visible = o > 0.01; }
-}
-
 /** Without a headset: still pictures of some moments, or the time a frame takes. */
 async function rehearse(x: any) {
   const { draw, song, show, lookOf, device, both, w, h } = x, G = globalThis as any, t = Math.tan(0.87);
@@ -288,7 +281,7 @@ async function rehearse(x: any) {
       if (n++ % 720 >= 120) return; // (a second in every six, frame after frame, so the card runs at its real speed)
       const t0 = performance.now(); draw(frame(), 1); js.push(performance.now() - t0);
       await device.queue.onSubmittedWorkDone(); times.push(performance.now() - t0);
-      if (n % 720 === 120) say(`  ${(n / 120).toFixed(0)} s: ${(times.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)} ms (mine ${(js.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)})  ${show.vis.showing.join(', ')}`);
+      if (n % 720 === 120) say(`  ${(n / 120).toFixed(0)} s: ${(times.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)} ms (mine ${(js.slice(-90).reduce((a, b) => a + b, 0) / 90).toFixed(1)})  ${show.showing.join(', ')}`);
     });
     const q = (a: number[], f: number) => a.slice().sort((p, q) => p - q)[Math.floor(a.length * f)].toFixed(1);
     say(`Whole frame at ${w} x ${h} an eye: middle ${q(times, 0.5)} ms, slowest tenth ${q(times, 0.9)} ms, worst ${q(times, 0.999)} ms; of it my part ${q(js, 0.5)} ms. (120 Hz allows 8.3.)`);
@@ -321,8 +314,8 @@ async function rehearse(x: any) {
     const { px, row } = await pixels(), c = createCanvas(w * 2, h), g = c.getContext('2d'), im = g.createImageData(w * 2, h);
     for (let y = 0; y < h; y++) im.data.set(px.subarray(y * row, y * row + w * 8), y * w * 8);
     g.putImageData(im, 0, 0);
-    const name = `shots/mode${show.mode}-${at}s.png`; writeFileSync(here(name), c.toBuffer('image/png'));
-    say(`${name}  ${show.vis.showing.join(', ')}`);
+    const name = `shots/${value('--solo') ?? `mode${show.mode}`}-${at}s.png`; writeFileSync(here(name), c.toBuffer('image/png'));
+    say(`${name}  ${show.showing.join(', ')}`);
   }
 }
 

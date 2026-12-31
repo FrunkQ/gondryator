@@ -42,6 +42,20 @@ drops solid gems and the bass hoops that hide what is behind them; the show's fi
 oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. Towers
 light up with the notes far off, and the ground and its lights never move.
 
+Every so often one big idea leads for a phrase or two (`src/solos.ts`, `--solo flame` holds one): a globe of beads that falls
+into line on the phrase, the tune as a path of cubes in eight mirrors, a fractal flame, dust that forms each note as it
+sounds, curtains of light, and a glitterball let down on a cord. They stand where they are; you look at them or away.
+The website's tunnel is left out, and the ball's spots each go their own slow way, because spots that sweep round together
+feel like the room turning.
+
+## How fast it follows your eyes
+
+Nobody can say beforehand what is right, so it asks. After a while it says it is trying your eyes a bit faster (or slower),
+and half a minute later asks if that was better: look at your answer for a second and a half, or press A or B on the right
+controller. No answer means no. It keeps what you liked in `eyes.json` and goes on from there, and once a step either way
+has been turned down it waits ten minutes before asking again. + and - in the window change it by hand.
+(`src/pace.ts`; `--hurry 10` asks ten times as soon.)
+
 ## How a frame gets there
 
 `native/` (Rust) opens the graphics card before Dawn does, so it can see the texture Dawn makes for the picture and the queue

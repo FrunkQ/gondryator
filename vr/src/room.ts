@@ -18,13 +18,13 @@ export function addsLight(m: any) {
   return m;
 }
 /** Something solid under one high lamp, with a bright edge. Its colour comes with each copy. */
-function solid() {
+export function solid() {
   const m = new THREE.MeshBasicNodeMaterial(), n = normalWorld, L = vec3(0.35, 0.82, 0.45), v = normalize(cameraPosition.sub(positionWorld));
   const lit = dot(n, L).mul(0.5).add(0.5), rim = pow(max(abs(dot(n, v)).oneMinus(), 0), 3), shine = pow(max(dot(n, normalize(v.add(L))), 0), 48);
   m.colorNode = vec3(lit.mul(lit).mul(0.85).add(0.06).add(rim.mul(0.8)).add(shine.mul(1.6)));
   return m;
 }
-const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => {
+export const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => {
   const x = new THREE.InstancedMesh(g, m, n); x.frustumCulled = false; x.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0), c = new THREE.Color(0);
   for (let i = 0; i < n; i++) { x.setMatrixAt(i, zero); x.setColorAt(i, c); }
@@ -118,6 +118,8 @@ export class Room {
     this.place(0, 0);
   }
   get meshes() { return this.group.children; }
+  /** Is this element one of the figures? */
+  static figure(e: number) { return e in FIGURES; }
   get things() { return [this.gems, this.shards, this.hoops]; }
 
   /** A new scene: the figure and the lasers take new places round where you are looking (only while something else flashes). */
