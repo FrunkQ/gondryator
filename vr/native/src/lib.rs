@@ -115,6 +115,20 @@ struct State {
 }
 thread_local! { static STATE: RefCell<State> = RefCell::new(State::default()); }
 
+// ------------------------------------------------------------------ if it all falls over
+
+/// Says which library it happened in, and where, before Windows takes the program away.
+unsafe extern "system" fn fell(p: *const windows::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    use windows::Win32::System::LibraryLoader::*;
+    let e = &*(*p).ExceptionRecord;
+    let mut m = Default::default();
+    let mut name = [0u16; 512];
+    let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, windows::core::PCWSTR(e.ExceptionAddress as *const u16), &mut m);
+    let n = GetModuleFileNameW(Some(m), &mut name) as usize;
+    eprintln!("Crashed: {:#x} in {} + {:#x}, thread {:?}", e.ExceptionCode.0, String::from_utf16_lossy(&name[..n]), (e.ExceptionAddress as usize).wrapping_sub(m.0 as usize), std::thread::current().id());
+    0
+}
+
 // ------------------------------------------------------------------ opening the runtime
 
 /// Where the headset software says it lives: XR_RUNTIME_JSON, or the registry, as the standard loader does.
@@ -170,6 +184,7 @@ pub struct Opened { pub adapter: String, pub runtime: Option<String>, pub headse
 /// First of all, before Dawn: find the headset (unless `window`), open the graphics card it is on, and start watching.
 #[napi]
 pub fn open(window: bool) -> Result<Opened> {
+    unsafe { windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter(Some(fell)); }
     STATE.with_borrow_mut(|st| {
         let (mut luid, mut out) = (None, Opened { adapter: String::new(), runtime: None, headset: None, gaze: false, problem: None });
         if !window {
@@ -360,9 +375,23 @@ pub fn eye_size() -> Result<Vec<u32>> {
     })
 }
 
+/// Ask Windows to put this program first and never slow it to save power, as headset programs do: at 120 Hz
+/// a frame has 8 ms, and being set aside for ten of them is a frame missed.
+fn go_first() {
+    use windows::Win32::System::Threading::*;
+    unsafe {
+        let me = GetCurrentProcess();
+        let _ = SetPriorityClass(me, HIGH_PRIORITY_CLASS);
+        let full = PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED | PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, StateMask: 0 };
+        let _ = SetProcessInformation(me, ProcessPowerThrottling, &full as *const _ as _, size_of_val(&full) as u32);
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    }
+}
+
 /// Start showing: pictures `width` by `height` that hold both eyes side by side.
 #[napi]
 pub fn start(width: u32, height: u32, want_hz: f64) -> Result<Started> {
+    if std::env::var("GONDRYATOR_POLITE").is_err() { go_first(); } // (set it to compare)
     STATE.with_borrow_mut(|st| {
         copier(st)?;
         let (inst, sys, gaze) = st.instance.clone().ok_or_else(|| Error::from_reason("no headset"))?;
@@ -482,14 +511,15 @@ pub fn frame() -> Result<Frame> {
     })
 }
 
-/// Finish the frame: show texture `n` (or nothing, on a 'skip').
+/// Finish the frame: show texture `n` (or nothing, on a 'skip'). Says how many earlier frames the card was still drawing.
 #[napi]
-pub fn show(n: Option<u32>) -> Result<()> {
+pub fn show(n: Option<u32>) -> Result<u32> {
     STATE.with_borrow_mut(|st| {
         let r = st.run.as_mut().ok_or_else(|| Error::from_reason("not started"))?;
         let (time, views, draw) = r.now.take().ok_or_else(|| Error::from_reason("no frame to finish"))?;
         let from = match n { Some(n) if draw => st.textures.get(n as usize), _ => None };
-        let Some(from) = from else { return Ok(ok!("ending a frame", r.stream.end(time, xr::EnvironmentBlendMode::OPAQUE, &[]))); };
+        let Some(from) = from else { ok!("ending a frame", r.stream.end(time, xr::EnvironmentBlendMode::OPAQUE, &[])); return Ok(0); };
+        let behind = { let c = st.copier.as_ref().unwrap(); c.value.saturating_sub(unsafe { c.fence.GetCompletedValue() }) as u32 };
         let i = ok!("the headset's picture", r.chain.acquire_image()) as usize;
         ok!("the headset's picture", r.chain.wait_image(xr::Duration::from_nanos(500_000_000)));
         let copied = unsafe { st.copier.as_mut().unwrap().copy(from, &r.images[i]) };
@@ -500,7 +530,7 @@ pub fn show(n: Option<u32>) -> Result<()> {
         let v = [0, 1].map(|k| xr::CompositionLayerProjectionView::new().pose(views[k as usize].pose).fov(views[k as usize].fov).sub_image(part(k)));
         ok!("ending a frame", r.stream.end(time, xr::EnvironmentBlendMode::OPAQUE, &[&xr::CompositionLayerProjection::new().space(&r.room).views(&v)]));
         ok!("copying to the headset", copied);
-        Ok(())
+        Ok(behind)
     })
 }
 

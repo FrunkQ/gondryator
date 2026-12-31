@@ -4,6 +4,7 @@
 //   node dist/app.mjs --shots 20,40 [--mode 1]       no headset: pictures of those moments, in shots/
 //   node dist/app.mjs --bench [--size 2000]          no headset: how long a frame takes on this card
 //   node dist/app.mjs --skycheck [--elements 45]     no headset: is the shared sky where each eye would have drawn it?
+//   --trace lists where the time of every late frame went (with a headset, real or stand-in)
 //   --elements 45,12 holds some elements on; --run 20 stops after that many seconds; --from 60 starts there
 import './shims';
 import { acceptCanvases } from './shims';
@@ -157,6 +158,7 @@ async function main() {
   }
 
   // ------------------------------------------------------------------ in the headset
+  song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
   say('Keys in this window: N next test, E eyes on or off, F face forward, Q quit.\n');
@@ -167,8 +169,12 @@ async function main() {
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
+  const parts = { think: 0, draw: 0, show: 0 }, late: string[] = [];
+  let ended = performance.now();
   for (;;) {
-    const f = xr.frame(), t0 = performance.now();
+    const a = performance.now(), f = xr.frame(), t0 = performance.now();
+    // (--trace: where the time of each late frame went. The frame before this one is the late one, with the gap after it.)
+    if (flag('--trace') && last && f.period && t0 - last > f.period * 1500 && playing) late.push(`${((t0 - began) / 1000).toFixed(2)} s: ${(t0 - last).toFixed(1)} ms = think ${parts.think.toFixed(1)}, draw ${parts.draw.toFixed(1)}, show ${parts.show.toFixed(1)}, gap ${(a - ended).toFixed(1)}, wait ${(t0 - a).toFixed(1)}`);
     if (f.state === 'over') break;
     if (failed) throw failed;
     if ((quit || (runFor && t0 - began > runFor)) && !left) { left = t0; xr.leave(); }
@@ -193,33 +199,36 @@ async function main() {
       (show as CalmShow).update(s, dt, look, s >= 0);
     } else next = 0;
     sign.fade(signUntil - wall);
+    const t1 = performance.now();
     draw(f, part);
-    const mine = performance.now() - t0;
-    xr.show(shown);
-    // Short of time: draw fewer pixels, a little at a time. Time to spare for a while: draw more.
-    const verdict = stats.frame(t0, f.period, mine, !!look.raw, part, playing && t0 > busyUntil);
+    const t2 = performance.now(), mine = t2 - t0, behind = xr.show(shown);
+    ended = performance.now(); parts.think = t1 - t0; parts.draw = t2 - t1; parts.show = ended - t2;
+    // The card still busy with the last frame: draw fewer pixels, a little at a time. Never so for a while: draw more.
+    // (Not for just any late frame: when it is the processor that was held up, a smaller picture would cost sharpness and save nothing.)
+    const verdict = stats.frame(t0, f.period, mine, !!look.raw, part, behind, playing && t0 > busyUntil);
     if (verdict < 0) part = Math.max(0.5, part * 0.9); else if (verdict > 0) part = Math.min(1, part * 1.05);
     await tick();
   }
-  await song.close(); await device.queue.onSubmittedWorkDone();
-  xr.close();
+  if (late.length) say(`${late.length} late frames:\n  ${late.join('\n  ')}`);
+  say('Leaving'); await song.close(); say('Sound closed'); // (closing waits for the card: asking Dawn as well can crash)
+  xr.close(); say('Headset let go');
 }
 
 /** Counts what the headset got, says so every ten seconds, and judges whether the pictures are too big. */
 class Stats {
-  private last = 0; private from = 0; private n = 0; private late = 0; private js = 0; private worst = 0; private eyes = 0;
+  private last = 0; private from = 0; private n = 0; private late = 0; private js = 0; private worst = 0; private eyes = 0; private busy = 0;
   private wn = 0; private wl = 0; private good = 0;
   skip() { this.last = 0; }
-  frame(t: number, period: number, mine: number, eye: boolean, part: number, judge: boolean) {
+  frame(t: number, period: number, mine: number, eye: boolean, part: number, behind: number, judge: boolean) {
     if (!this.from) this.from = t;
     const missed = this.last && period ? Math.max(0, Math.round((t - this.last) / 1000 / period) - 1) : 0;
-    this.last = t; this.n++; this.late += missed; this.js += mine; this.worst = Math.max(this.worst, mine); if (eye) this.eyes++;
+    this.last = t; this.n++; this.late += missed; this.js += mine; this.worst = Math.max(this.worst, mine); if (eye) this.eyes++; if (behind) this.busy++;
     if (t - this.from > 10000) {
-      say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed; my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time`);
-      this.from = t; this.n = this.late = this.js = this.worst = this.eyes = 0;
+      say(`${((this.n * 1000) / (t - this.from)).toFixed(1)} frames a second of ${(1 / period).toFixed(0)}, ${this.late} missed (card behind in ${this.busy}); my part ${(this.js / this.n).toFixed(1)} ms (worst ${this.worst.toFixed(1)}); picture at ${Math.round(part * 100)}%; eyes seen ${Math.round((100 * this.eyes) / this.n)}% of the time`);
+      this.from = t; this.n = this.late = this.js = this.worst = this.eyes = this.busy = 0;
     }
     if (!judge) { this.wn = this.wl = 0; return 0; }
-    this.wn++; this.wl += missed;
+    this.wn++; if (behind) this.wl++;
     if (this.wn < 90) return 0;
     const bad = this.wl / this.wn; this.wn = this.wl = 0;
     if (bad > 0.04) { this.good = 0; return -1; }

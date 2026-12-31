@@ -37,9 +37,11 @@ export class Song {
     return song;
   }
 
+  /** Open the sound card: it takes most of a second, so do it before anyone is watching. */
+  ready() { this.ctx ??= new AudioContext({ latencyHint: 'interactive' } as any); }
   play(from = 0) {
-    this.stop();
-    const c = this.ctx ??= new AudioContext({ latencyHint: 'interactive' } as any), s = this.src = c.createBufferSource();
+    this.stop(); this.ready();
+    const c = this.ctx!, s = this.src = c.createBufferSource();
     s.buffer = this.buffer; s.connect(c.destination);
     this.began = c.currentTime + 0.1 - from;
     s.start(c.currentTime + 0.1, from);
