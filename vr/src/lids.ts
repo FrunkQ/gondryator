@@ -8,7 +8,7 @@ const SHUT = 0.6, OPEN = 0.4, SLOW = 0.35, ASLEEP = 2.5;
 
 export class Lids {
   /** How closed the eyes are, 0..1, and when that was last told. */
-  private told = 0; private when = -1e9; private left = 0; private right = 0;
+  private told = 0; private low = 1; private high = 0; private when = -1e9; private left = 0; private right = 0;
   private shut = false; private since = 0; private gazes = 0;
   private ports: Socket[] = [];
   constructor(private say: (x: string) => void) {
@@ -23,6 +23,9 @@ export class Lids {
 
   /** Are we being told about the lids themselves? */
   get known() { return performance.now() - this.when < 5000; }
+
+  /** How open and how shut they have been since this was last asked, for the log. */
+  get range() { const r = this.known ? `${this.low.toFixed(2)} to ${this.high.toFixed(2)}` : 'not told'; this.low = 1; this.high = 0; return r; }
 
   /** Once a frame. When the eyes open again after a slow blink: when they shut (performance.now). */
   update(seen: boolean): number | null {
@@ -50,5 +53,6 @@ export class Lids {
     if (!this.known) this.say('SteamVR is telling us when your eyes are shut');
     this.when = performance.now();
     if (one) { this[one] = v; this.told = Math.min(this.left, this.right); } else this.told = v; // (a wink is not a blink)
+    this.low = Math.min(this.low, this.told); this.high = Math.max(this.high, this.told);
   }
 }

@@ -1,5 +1,5 @@
-// The song wall: covers hung in front of you. Look at one, then shut your eyes slowly and open them, and it starts.
-// Where the headset can't say when your eyes are shut, going on looking at it does the same. Button A always works.
+// The song wall: covers hung in front of you. Look at one for a second and a circle closes in on it; when it has closed,
+// the song starts. Look away and the circle opens again. Button A, or a slow blink where we are told of one, does it at once.
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -12,10 +12,13 @@ const FAR = 3.2, W = 1.3, H = W / 3, ACROSS = 0.47, DOWN = 0.2;
 /** Middle first, so a few songs sit together and more join round them without anything moving. */
 const PLACES = [[0, 0], [-1, 0], [1, 0], [0, 1], [-1, 1], [1, 1], [0, -1], [-1, -1], [1, -1]];
 export const MOST = PLACES.length;
-const SETTLE = 0.1, LOOK = 0.5, HOLD = 2.6;
+/** Seconds: to count as looking at a card, until the circle comes, until it has closed. */
+const SETTLE = 0.1, LOOK = 1, HOLD = 2.2;
+/** How far outside a card still counts (1: its own share of the wall; they meet halfway). */
+const REACH = 1.6;
 
 type Dir = { yaw: number; pitch: number };
-interface Card { file: string | undefined; title: string; yaw: number; pitch: number; at: THREE.Group; face: THREE.MeshBasicMaterial; bar: THREE.Mesh; near: number; spoilt: boolean }
+interface Card { file: string | undefined; title: string; yaw: number; pitch: number; at: THREE.Group; face: THREE.MeshBasicMaterial; ring: THREE.Mesh; near: number; spoilt: boolean }
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Wall {
@@ -24,9 +27,12 @@ export class Wall {
   private on = -1; private next = -1; private nextFor = 0; private stare = 0; private age = 0;
   private past: { t: number; on: number }[] = [];
   private taken: Card | null = null;
+  /** Where we think you are looking: a small soft spot. */
+  private spot = new THREE.Mesh(new THREE.CircleGeometry(0.018, 20), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
+  private v = new THREE.Vector3();
 
   constructor() {
-    this.head.mesh.position.set(0, 1.05, -FAR); this.group.add(this.head.mesh);
+    this.head.mesh.position.set(0, 1.05, -FAR); this.spot.renderOrder = 12; this.spot.frustumCulled = false; this.group.add(this.head.mesh, this.spot);
     // (A few still stars, so it is a place and not a black room.)
     const stars = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8), addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff })), 500), o = new THREE.Object3D(), c = new THREE.Color();
     for (let i = 0; i < 500; i++) {
@@ -37,6 +43,8 @@ export class Wall {
   }
   get room() { return MOST - this.cards.length; }
   get size() { return this.cards.length; }
+  /** What is being looked at, for the log. */
+  get looking() { return this.cards[this.on]?.title ?? 'nothing'; }
 
   /** Hang a song (undefined: the made-up one). */
   async add(file: string | undefined) {
@@ -45,10 +53,10 @@ export class Wall {
     const c = createCanvas(768, 256) as any, tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const face = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }), at = new THREE.Group();
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(W, H), face); plate.renderOrder = 2; plate.frustumCulled = false;
-    const bar = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.9, 0.022).translate(W * 0.45, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, depthWrite: false }));
-    bar.position.set(-W * 0.45, -H / 2 - 0.03, 0.01); bar.renderOrder = 3; bar.frustumCulled = false; bar.visible = false;
-    at.add(plate, bar); at.rotation.set(pitch, -yaw, 0, 'YXZ');
-    const card: Card = { file, title: file ? basename(file).replace(/\.\w+$/, '') : 'Demo song', yaw, pitch, at, face, bar, near: 0, spoilt: false };
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 8, 72), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, depthTest: false, depthWrite: false }));
+    ring.position.z = 0.02; ring.renderOrder = 4; ring.frustumCulled = false; ring.visible = false;
+    at.add(plate, ring); at.rotation.set(pitch, -yaw, 0, 'YXZ');
+    const card: Card = { file, title: file ? basename(file).replace(/\.\w+$/, '') : 'Demo song', yaw, pitch, at, face, ring, near: 0, spoilt: false };
     this.cards.push(card); this.place(card); this.group.add(at);
     let artist = file ? '' : 'The Gondryator', cover: any = null;
     if (file) try {
@@ -87,20 +95,28 @@ export class Wall {
   spoil() { if (this.taken) this.taken.spoilt = true; this.again(); }
 
   /**
-   * Once a frame. `eye`: where the eyes point, or null; `head`: where the head does, for want of eyes. `blink`: when the
-   * eyes shut, on the frame a slow blink ends. `lids`: we are told of blinks. Gives back the song chosen, once.
+   * Once a frame. `eye`: where the eyes point, or null; `head`: where the head does, for want of eyes. `from`: where
+   * your head is now: you may have sat down or leant since the wall was hung. `blink`: when the
+   * eyes shut, on the frame a slow blink ends. Gives back the song chosen, once.
    */
-  update(dt: number, eye: Dir | null, eyes: boolean, head: Dir, blink: number | null, lids: boolean, press: boolean): { file: string | undefined; title: string } | null {
+  update(dt: number, eye: Dir | null, eyes: boolean, head: Dir, from: THREE.Vector3, blink: number | null, press: boolean): { file: string | undefined; title: string } | null {
     const now = performance.now(); this.age += dt;
-    const text = this.taken ? [this.taken.title, 'getting ready'] : lids ? ['Look at a song, then blink slowly', 'eyes shut for half a second, then open'] : eyes ? ['Look at a song and keep looking', 'or press A'] : ['Turn to a song and hold still', 'or press A'];
+    const text = this.taken ? [this.taken.title, 'getting ready'] : [eyes ? 'Look at a song' : 'Turn to face a song', 'when the circle closes, it starts'];
     if (this.told !== text[0]) { this.told = text[0]; this.head.write(text[0], text[1]); }
     this.head.fade(1);
+    this.spot.visible = false;
     if (this.taken) { for (const c of this.cards) { c.near += ((c === this.taken ? 1 : 0) - c.near) * (1 - Math.exp(-dt / 0.15)); this.place(c); if (c !== this.taken) c.face.color.multiplyScalar(0.3); } return null; }
     // What is being looked at (only once it has been for a moment: eyes fly over things on their way).
     const p = eye ?? (eyes ? null : head);
     if (p) {
-      let at = -1, best = 1;
-      this.cards.forEach((c, i) => { const q = Math.max(Math.abs(wrap(p.yaw - c.yaw)) / (ACROSS / 2), Math.abs(p.pitch - c.pitch) / (DOWN / 2)) * (i === this.on ? 0.85 : 1); if (!c.spoilt && q < best) { best = q; at = i; } });
+      let at = -1, best = press ? 9 : REACH;
+      this.cards.forEach((c, i) => {
+        const { x, y, z } = this.v.copy(c.at.position).sub(from), yaw = Math.atan2(x, -z), pitch = Math.atan2(y, Math.hypot(x, z));
+        const q = Math.max(Math.abs(wrap(p.yaw - yaw)) / (ACROSS / 2), Math.abs(p.pitch - pitch) / (DOWN / 2)) * (i === this.on ? 0.8 : 1);
+        if (!c.spoilt && q < best) { best = q; at = i; }
+      });
+      if (press) { this.on = this.next = at; }
+      this.spot.visible = true; this.spot.position.set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch)).multiplyScalar(2.5).add(from); this.spot.lookAt(from);
       if (at !== this.next) { this.next = at; this.nextFor = 0; } else this.nextFor += dt;
       if (this.next !== this.on && this.nextFor > SETTLE) { this.on = this.next; this.stare = 0; }
     }
@@ -109,13 +125,13 @@ export class Wall {
     let pick = -1;
     if (blink !== null) { const was = this.past.filter(x => x.t < blink - 80 && x.t > blink - 500), n = new Map<number, number>(); for (const x of was) n.set(x.on, (n.get(x.on) ?? 0) + 1); pick = [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1; }
     if (press) pick = this.on;
-    const hold = !lids && this.age > 2;
-    if (hold && this.on >= 0) { if (p) this.stare += dt; if (this.stare > HOLD) pick = this.on; } else this.stare = 0;
+    if (this.on >= 0 && this.age > 1) { if (p && this.next === this.on) this.stare += dt; if (this.stare > HOLD) pick = this.on; } else this.stare = 0; // (a blink or a flick away only makes it wait)
     this.cards.forEach((c, i) => {
       c.near += ((i === this.on ? 1 : 0) - c.near) * (1 - Math.exp(-dt / 0.12)); this.place(c);
-      const k = i === this.on ? (this.stare - LOOK) / (HOLD - LOOK) : 0; c.bar.visible = k > 0; c.bar.scale.x = Math.max(0.001, Math.min(1, k));
+      const k = i === this.on ? (this.stare - LOOK) / (HOLD - LOOK) : 0; c.ring.visible = k > 0;
+      c.ring.scale.setScalar(0.78 - 0.7 * Math.min(1, k) ** 1.5); (c.ring.material as any).opacity = Math.min(1, k * 5);
     });
     const c = this.cards[pick]; if (!c) return null;
-    c.bar.visible = false; this.taken = c; return { file: c.file, title: c.title };
+    c.ring.visible = false; this.taken = c; return { file: c.file, title: c.title };
   }
 }

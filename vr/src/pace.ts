@@ -62,7 +62,7 @@ export class Pace {
   }
 
   /** Once a frame while the show plays. `eye`: where the eyes point right now. `quiet`: a fair moment to ask. */
-  update(dt: number, eye: Dir | null, seen: boolean, head: Dir, quiet: boolean) {
+  update(dt: number, eye: Dir | null, seen: boolean, head: Dir, quiet: boolean, from: THREE.Vector3) {
     if (!seen) { if (this.phase !== 'rest') this.stop(REST); return; } // (no eyes to follow: nothing to ask about)
     this.left -= dt;
     quiet ||= this.left < -20 / this.hurry; // (some songs are never quiet)
@@ -81,7 +81,7 @@ export class Pace {
       const o = Math.min(1, this.asked / 0.4, (PATIENCE - this.asked) / 0.4);
       for (const s of [this.question, this.yes, this.no]) s.fade(o);
       [this.yes, this.no].forEach((s, i) => {
-        const p = s.mesh.position, yaw = Math.atan2(p.x, -p.z) - this.group.rotation.y, pitch = Math.atan2(p.y, Math.hypot(p.x, p.z));
+        const p = s.mesh.position.clone().applyEuler(this.group.rotation).sub(from), yaw = Math.atan2(p.x, -p.z), pitch = Math.atan2(p.y, Math.hypot(p.x, p.z)); // (from where your head is now)
         const on = !!eye && this.asked > 1.2 && Math.abs(Math.atan2(Math.sin(eye.yaw - yaw), Math.cos(eye.yaw - yaw))) < 0.2 && Math.abs(eye.pitch - pitch) < 0.12;
         // (A blink on the way costs nothing.)
         if (eye) this.stare[i] = on ? this.stare[i] + dt : Math.max(0, this.stare[i] - dt * 2);

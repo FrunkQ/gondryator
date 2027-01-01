@@ -23,15 +23,15 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 
 ## Choosing a song with your eyes
 
-Covers hang in front of you. Look at one, shut your eyes for about half a second, open them, and it starts. They come back
-when the song ends. The show is made ready while you choose, so a song starts a second or two after the blink.
+Covers hang in front of you, and a small soft spot shows where the app thinks you are looking. Look at a cover for a second
+and a circle closes in on it; about a second later it has closed, and the song starts. Look away and it lets go. The covers come
+back when the song ends. The show is made ready while you choose, so a song usually starts a second or two after that.
 
-- **For blinks:** in SteamVR's settings, set Advanced Settings to Show, then under Steam Link turn on "Enable OSC".
-  OpenXR's gaze goes on pointing somewhere while you blink, but this way SteamVR (2.18.2 or newer, with a Steam Frame) tells
-  other programs on this PC how closed your eyes are. The app listens on ports 9000 and 9015 of this PC only. VRChat uses 9000
-  too, so not both at once.
-- **Without it:** keep looking at a song for two and a half seconds. Without eye tracking, turn your head to it. Right A
-  always chooses what you are looking at.
+- **Quicker:** any of the four buttons below chooses what you are looking at. So does a slow blink, if SteamVR says when your
+  eyes are shut: set Advanced Settings to Show, then under Steam Link turn on "Enable OSC" (SteamVR 2.18.2 or newer, with a
+  Steam Frame). The app listens on ports 9000 and 9015 of this PC only; VRChat uses 9000 too, so not both at once.
+- **Without eye tracking,** turn your head to a cover.
+- **If it won't choose,** `last-run.log` says every three seconds where your eyes point and what it thinks you are looking at.
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
   own, and a library to find a varied handful in, one to an artist. A library on a drive that is away is left out until it
   is back. Without the file it offers what is in your Music and Downloads folders. `--test` plays its `test` song straight away.

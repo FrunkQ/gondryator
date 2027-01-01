@@ -188,7 +188,7 @@ async function main() {
     for (const f of await music.near(MOST - 1)) await wall.add(f);
     if (wall.size < 4) await wall.add(undefined);
     void music.far(wall.room, f => { void wall.add(f); });
-    say('Choose a song in the headset: look at it, then blink slowly (or keep looking, where blinks can\'t be seen)');
+    say('Choose a song in the headset: look at it until the circle closes');
   }
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
@@ -205,6 +205,7 @@ async function main() {
     if (how && how !== was) { say(how); was = how; }
     if (now === ours) return;
     ours = now; stats.skip();
+    if (now && !playing) front = true; // (you may have put it on, sat down or turned round since it was last ours)
     if (playing) { if (now) { song.carryOn(); signUntil = 0; } else { song.hold(); sign.write('Close the menu to go on', title); signUntil = Infinity; } }
     else sign.write(now ? title : 'Close the menu to begin', now ? 'Getting ready' : title);
   };
@@ -216,7 +217,8 @@ async function main() {
     song.stop(); (song as any) = undefined; title = ''; playing = false; pace.calmDown();
     show!.group.visible = false; songs = false; choosing = true; wall!.again(); say('Choosing again');
   };
-  let ended = performance.now();
+  let ended = performance.now(), toldAt = 0;
+  const headAt = new THREE.Vector3();
   for (;;) {
     const a = performance.now(), f = xr.frame(), t0 = performance.now();
     // (--trace: where the time of each late frame went. The frame before this one is the late one, with the gap after it.)
@@ -231,13 +233,15 @@ async function main() {
     if (f.state === 'skip') { xr.show(undefined); await tick(); last = 0; continue; }
     const dt = last ? Math.min(0.1, (t0 - last) / 1000) : f.period; last = t0;
     if (pace.asking && f.pressed[2]) { pace.answer(false); f.pressed[2] = false; }
-    if (!faced || front || f.pressed[2]) { faceFront(f.head); front = false; }
+    for (const i of f.pressed.keys()) if (f.pressed[i]) say(`Button: ${['right A', 'left X', 'right B', 'left Y'][i]}`);
+    if (!faced || front || (f.pressed[2] && !choosing)) { faceFront(f.head); front = false; }
     if (f.pressed[0]) { if (pace.asking) pace.answer(true); else next++; }
-    if (f.pressed[1]) { if (pace.asking) pace.answer(false); else eyesOn = !eyesOn; }
-    const look = lookOf(f, dt), wall_ = t0 / 1000, blink = lids.update(!!look.raw);
+    if (f.pressed[1] && !choosing) { if (pace.asking) pace.answer(false); else eyesOn = !eyesOn; }
+    const look = lookOf(f, dt), wall_ = t0 / 1000, blink = lids.update(!!look.raw); headAt.set(f.head[0], f.head[1], f.head[2]).applyMatrix4(faceInv);
     if (choosing && wall) {
       if (!preparing) { preparing = prepare(blank).then(() => { show!.group.visible = false; reuse = new Reuse(show!, blank); }); preparing.catch(e => { failed = e; }); }
-      const c = ours ? wall.update(dt, eyesOn ? look.raw : null, eyesOn && look.eye!.w > 0, look, blink, lids.known, f.pressed[0]) : null;
+      const c = ours ? wall.update(dt, eyesOn ? look.raw : null, eyesOn && look.eye!.w > 0, look, headAt, blink, f.pressed.some(Boolean)) : null;
+      if (ours && t0 > toldAt) { toldAt = t0 + 3000; const d = (x: number) => Math.round((x * 180) / Math.PI), r = look.raw; say(`  eyes ${r ? `${d(r.yaw)} right, ${d(r.pitch)} up` : 'not seen'}; head ${d(look.yaw)} right, ${d(look.pitch)} up, moved ${headAt.toArray().map(x => x.toFixed(2)).join(' ')} m; looking at ${wall.looking}; lids ${lids.range}`); }
       if (c) { say(`Chosen: ${c.title}`); open(c.file).then(() => hear(song)).then(() => { chosen = true; }, e => { say(`That song can't be played: ${e.message ?? e}`); wall.spoil(); }); }
       // (The slow first drawing of each thing, out of sight: the wall is drawn over it.)
       if (reuse && warm-- > 0) { const s = show as unknown as CalmShow; s.group.visible = s.warming = true; wall.group.visible = false; s.update(-0.1, dt, look, false); draw(f, part); s.group.visible = s.warming = false; wall.group.visible = true; }
@@ -260,7 +264,7 @@ async function main() {
       if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); sign.face(look.yaw); signUntil = wall_ + 3.5; next = 0; }
       (show as CalmShow).update(s, dt, look, !!ours && s >= 0);
       const c = show as CalmShow;
-      if (ours) pace.update(dt, look.raw, eyesOn && c.mode === 0 && look.eye!.w > 0, look, c.quiet(s));
+      if (ours) pace.update(dt, look.raw, eyesOn && c.mode === 0 && look.eye!.w > 0, look, c.quiet(s), headAt);
       if (pace.news) { sign.write(pace.news, ''); sign.face(look.yaw); signUntil = wall_ + 2.5; pace.news = ''; }
       if ((show as CalmShow).mode === 0) stats.scenes.add((show as CalmShow).showing.join(', '));
     } else next = 0;
