@@ -35,7 +35,8 @@ const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--
 const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
-const LOG = here('last-run.log');
+// (Checks keep their own log, so the last real run's is still there to read.)
+const LOG = here(process.env.XR_RUNTIME_JSON || flag('--shots') || flag('--bench') || flag('--skycheck') ? 'last-test.log' : 'last-run.log');
 writeFileSync(LOG, '');
 const say = (x: string) => { console.log(x); appendFileSync(LOG, x + '\n'); };
 
