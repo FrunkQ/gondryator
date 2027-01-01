@@ -105,7 +105,6 @@ async function main() {
   const draw = (f: any, part: number) => {
     // (three.js sends the sprites' new places to the card once a frame, and only its own animation loop, which we don't use, counts frames.)
     const nf = (renderer as any)._nodes.nodeFrame; nf.update(); (renderer.info as any).frame = nf.frameId;
-    if (show?.group.visible) show.views(renderer, scene); // (what its mirrors show)
     for (let k = 0; k < 2; k++) {
       const e = f.eyes.slice(k * 11, k * 11 + 11), { rt, cam } = eyes[k], n = cam.near;
       m4.compose(p.set(e[0], e[1], e[2]), q.set(e[3], e[4], e[5], e[6]), one).premultiply(faceInv).decompose(cam.position, cam.quaternion, cam.scale);
