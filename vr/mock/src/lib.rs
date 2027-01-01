@@ -1,7 +1,7 @@
 // A stand-in headset, for trying the app with none connected: just enough of an OpenXR runtime for native/ to talk to.
 // It keeps a 120 Hz beat, sways the head, sends the eyes round, presses "next test" now and then, and saves one of the
 // pictures it was given. Point XR_RUNTIME_JSON at mock/mock.json to use it. It is never installed or registered.
-//   MOCK_HZ=120  MOCK_SIZE=2000  MOCK_SHOT=out.bmp  MOCK_SHOT_AT=<frame>  MOCK_PRESS=<seconds between presses>  MOCK_MENU=0-8,14-18  MOCK_NOGAZE=1  MOCK_STARE=0.29,-0.25 (left and up, from the head)  MOCK_STILL=1 (the head keeps still)  MOCK_BLINK=0.15 (seconds, every four)  MOCK_RISE=0.6 (metres the head comes up after three seconds)  MOCK_NOHEAD=1
+//   MOCK_HZ=120  MOCK_SIZE=2000  MOCK_SHOT=out.bmp  MOCK_SHOT_AT=<frame>  MOCK_PRESS=<seconds between presses>  MOCK_MENU=0-8,14-18  MOCK_NOGAZE=1  MOCK_STARE=0.29,-0.25 (left and up, from the head)  MOCK_STILL=1 (the head keeps still)  MOCK_BLINK=0.15 (seconds, every four)  MOCK_RISE=0.6 (metres the head comes up after three seconds)  MOCK_TREMBLE=1.5 (degrees)  MOCK_NOHEAD=1
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 use openxr_sys as xr;
 use openxr_sys::Handle;
@@ -30,6 +30,8 @@ fn turn(yaw: f32, pitch: f32) -> xr::Quaternionf { let (a, b) = (yaw / 2.0, pitc
 fn head(t: f64) -> (f32, f32) { if std::env::var("MOCK_STILL").is_ok() { return (0.5, 0.0); } (0.5 + 0.35 * (t * 0.5).sin() as f32, 0.12 * (t * 0.37).sin() as f32) } // (sat a little to the left of "ahead", so facing front has work to do)
 /// How far the head has come up since the start (MOCK_RISE=0.6: put on and sat up after three seconds).
 fn rise(t: f64) -> f32 { if t > 3.0 { env("MOCK_RISE", 0.0) as f32 } else { 0.0 } }
+/// Eye trackers tremble (MOCK_TREMBLE=1.5: up to that many degrees either way).
+fn tremble(t: f64) -> f32 { (((t * 7919.13).sin() * 43758.5453).fract() * env("MOCK_TREMBLE", 0.0)).to_radians() as f32 }
 fn secs(t: xr::Time) -> f64 { t.as_nanos() as f64 / 1e9 }
 
 unsafe extern "system" fn negotiate(_: *const xr::NegotiateLoaderInfo, r: *mut xr::NegotiateRuntimeRequest) -> R {
@@ -106,7 +108,7 @@ unsafe extern "system" fn locate(a: xr::Space, _: xr::Space, t: xr::Time, o: *mu
     let k = with(|s| s.spaces[a.into_raw() as usize - 1]); let t = secs(t); let (y, p) = head(t);
     // (The eyes hop to a new place every second and a half, and blink.)
     let hop = (t / 1.5).floor(); let look = (0.45 * (hop * 2.4).sin() as f32, 0.25 * (hop * 1.7).cos() as f32); let look = std::env::var("MOCK_STARE").ok().and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?)))).unwrap_or(look); let blink = k == 'g' && t % 4.0 < env("MOCK_BLINK", 0.15);
-    (*o).pose = xr::Posef { orientation: if k == 'g' { turn(y + look.0, p + look.1) } else { turn(y, p) }, position: xr::Vector3f { x: 0.1, y: rise(t), z: 0.0 } };
+    (*o).pose = xr::Posef { orientation: if k == 'g' { turn(y + look.0 + tremble(t), p + look.1 + tremble(t + 7.7)) } else { turn(y, p) }, position: xr::Vector3f { x: 0.1, y: rise(t), z: 0.0 } };
     (*o).location_flags = if blink { xr::SpaceLocationFlags::EMPTY } else { xr::SpaceLocationFlags::ORIENTATION_VALID | xr::SpaceLocationFlags::ORIENTATION_TRACKED | xr::SpaceLocationFlags::POSITION_VALID | xr::SpaceLocationFlags::POSITION_TRACKED }; OK
 }
 unsafe extern "system" fn views(_: xr::Instance, _: xr::SystemId, _: xr::ViewConfigurationType, cap: u32, n: *mut u32, o: *mut xr::ViewConfigurationView) -> R {

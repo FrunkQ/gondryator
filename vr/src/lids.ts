@@ -24,6 +24,8 @@ export class Lids {
   /** Are we being told about the lids themselves? */
   get known() { return performance.now() - this.when < 5000; }
 
+  /** Are the lids down just now? (Early rather than late: they drag the gaze with them.) */
+  get down() { return this.known && this.told > 0.25; }
   /** How open and how shut they have been since this was last asked, for the log. */
   get range() { const r = this.known ? `${this.low.toFixed(2)} to ${this.high.toFixed(2)}` : 'not told'; this.low = 1; this.high = 0; return r; }
 

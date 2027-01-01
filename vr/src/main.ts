@@ -28,6 +28,7 @@ import { Pace } from './pace';
 import { Reuse } from './reuse';
 import { Sign } from './sign';
 import { Song } from './song';
+import { Steady } from './steady';
 import { MOST, Wall } from './wall';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
@@ -104,6 +105,7 @@ async function main() {
   const draw = (f: any, part: number) => {
     // (three.js sends the sprites' new places to the card once a frame, and only its own animation loop, which we don't use, counts frames.)
     const nf = (renderer as any)._nodes.nodeFrame; nf.update(); (renderer.info as any).frame = nf.frameId;
+    if (show?.group.visible) show.views(renderer, scene); // (what its mirrors show)
     for (let k = 0; k < 2; k++) {
       const e = f.eyes.slice(k * 11, k * 11 + 11), { rt, cam } = eyes[k], n = cam.near;
       m4.compose(p.set(e[0], e[1], e[2]), q.set(e[3], e[4], e[5], e[6]), one).premultiply(faceInv).decompose(cam.position, cam.quaternion, cam.scale);
@@ -141,11 +143,13 @@ async function main() {
   };
   if (!choose) await open(file ?? music.test);
   const settled = new SettledGaze(), pace = new Pace(flat ? null : here(process.env.EYES ?? 'eyes.json'), say, Number(value('--hurry') ?? 1)); scene.add(pace.group);
-  let eyesOn = true;
+  let eyesOn = true, lids: Lids | null = null;
+  const steady = new Steady();
   const lookOf = (f: any, dt: number): Look => {
     q.set(f.head[3], f.head[4], f.head[5], f.head[6]); m4.makeRotationFromQuaternion(q).premultiply(faceInv); eul.setFromRotationMatrix(m4, 'YXZ');
     let raw: Look['raw'] = null;
-    if (f.gaze.length) { p.set(f.gaze[0], f.gaze[1], f.gaze[2]).transformDirection(faceInv); raw = { yaw: Math.atan2(p.x, -p.z), pitch: Math.asin(Math.max(-1, Math.min(1, p.y))) }; }
+    const g = steady.feed(f.gaze.length ? p.set(f.gaze[0], f.gaze[1], f.gaze[2]).normalize() : null, !!lids?.down, dt);
+    if (g) { p.copy(g).transformDirection(faceInv); raw = { yaw: Math.atan2(p.x, -p.z), pitch: Math.asin(Math.max(-1, Math.min(1, p.y))) }; }
     // (Its clock run faster or slower makes it settle sooner or later; a blink is as long as ever.)
     settled.feed(raw, raw ? dt * pace.speed : dt);
     return { yaw: -eul.y, pitch: eul.x, eye: eyesOn ? { yaw: settled.yaw, pitch: settled.pitch, w: settled.w } : null, raw };
@@ -182,7 +186,8 @@ async function main() {
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
   say('Keys in this window: N next test, E eyes on or off, F face forward, S choose a song, + and - eye speed, P play even behind a menu, Q quit.\n');
-  const lids = new Lids(say), wall = choose ? new Wall() : null;
+  lids = new Lids(say);
+  const wall = choose ? new Wall() : null;
   let choosing = !!wall, songs = false;
   if (wall) {
     scene.add(wall.group);
@@ -238,11 +243,11 @@ async function main() {
     if (!faced || front || (f.pressed[2] && !choosing)) { faceFront(f.head); front = false; }
     if (f.pressed[0]) { if (pace.asking) pace.answer(true); else next++; }
     if (f.pressed[1] && !choosing) { if (pace.asking) pace.answer(false); else eyesOn = !eyesOn; }
-    const look = lookOf(f, dt), wall_ = t0 / 1000, blink = lids.update(!!look.raw); headAt.set(f.head[0], f.head[1], f.head[2]).applyMatrix4(faceInv);
+    const look = lookOf(f, dt), wall_ = t0 / 1000, blink = lids!.update(f.gaze.length > 0); headAt.set(f.head[0], f.head[1], f.head[2]).applyMatrix4(faceInv);
     if (choosing && wall) {
       if (!preparing) { preparing = prepare(blank).then(() => { show!.group.visible = false; reuse = new Reuse(show!, blank); }); preparing.catch(e => { failed = e; }); }
       const c = ours ? wall.update(dt, eyesOn ? look.raw : null, eyesOn && look.eye!.w > 0, look, headAt, blink, f.pressed.some(Boolean)) : null;
-      if (ours && t0 > toldAt) { toldAt = t0 + 3000; const d = (x: number) => Math.round((x * 180) / Math.PI), r = look.raw; say(`  eyes ${r ? `${d(r.yaw)} right, ${d(r.pitch)} up` : 'not seen'}; head ${d(look.yaw)} right, ${d(look.pitch)} up, moved ${headAt.toArray().map(x => x.toFixed(2)).join(' ')} m; looking at ${wall.looking}; lids ${lids.range}`); }
+      if (ours && t0 > toldAt) { toldAt = t0 + 3000; const d = (x: number) => Math.round((x * 180) / Math.PI), r = look.raw; say(`  eyes ${r ? `${d(r.yaw)} right, ${d(r.pitch)} up` : 'not seen'}; head ${d(look.yaw)} right, ${d(look.pitch)} up, moved ${headAt.toArray().map(x => x.toFixed(2)).join(' ')} m; looking at ${wall.looking}; lids ${lids!.range}`); }
       if (c) { say(`Chosen: ${c.title}`); open(c.file).then(() => hear(song)).then(() => { chosen = true; }, e => { say(`That song can't be played: ${e.message ?? e}`); wall.spoil(); }); }
       // (The slow first drawing of each thing, out of sight: the wall is drawn over it.)
       if (reuse && warm-- > 0) { const s = show as unknown as CalmShow; s.group.visible = s.warming = true; wall.group.visible = false; s.update(-0.1, dt, look, false); draw(f, part); s.group.visible = s.warming = false; wall.group.visible = true; }
@@ -281,7 +286,7 @@ async function main() {
     await tick();
   }
   if (late.length) say(`${late.length} late frames:\n  ${late.join('\n  ')}`);
-  say('Leaving'); lids.close(); song?.stop(); await Song.close(); say('Sound closed'); // (closing waits for the card: asking Dawn as well can crash)
+  say('Leaving'); lids!.close(); song?.stop(); await Song.close(); say('Sound closed'); // (closing waits for the card: asking Dawn as well can crash)
   xr.close(); say('Headset let go');
 }
 

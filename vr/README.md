@@ -30,6 +30,8 @@ back when the song ends. The show is made ready while you choose, so a song usua
 - **Quicker:** any of the four buttons below chooses what you are looking at. So does a slow blink, if SteamVR says when your
   eyes are shut: set Advanced Settings to Show, then under Steam Link turn on "Enable OSC" (SteamVR 2.18.2 or newer, with a
   Steam Frame). The app listens on ports 9000 and 9015 of this PC only; VRChat uses 9000 too, so not both at once.
+- **Steady:** an eye tracker trembles, so the app goes by the average of the last fifth of a second, and ignores it while your
+  eyes are shut (`src/steady.ts`).
 - **Without eye tracking,** turn your head to a cover.
 - **If it won't choose,** `last-run.log` says every three seconds where your eyes point and what it thinks you are looking at.
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
