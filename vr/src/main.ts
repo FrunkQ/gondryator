@@ -5,6 +5,7 @@
 //   node dist/app.mjs --shots 20,40 [--mode 1]       no headset: pictures of those moments, in shots/
 //   node dist/app.mjs --bench [--size 2000]          no headset: how long a frame takes on this card
 //   node dist/app.mjs --skycheck [--elements 45]     no headset: is the shared sky where each eye would have drawn it?
+//   node dist/app.mjs --bench --compare              ...and how long in each place, and with each background, by itself
 //   --trace lists where the time of every late frame went (with a headset, real or stand-in)
 //   --solo flame holds one of the big single ideas on (solos.ts); --hurry 8 asks about your eyes eight times as soon
 //   --yaw 90 turns the head that many degrees right for the pictures
@@ -31,6 +32,8 @@ import { Song } from './song';
 import { Steady } from './steady';
 import { Detail } from './detail';
 import { MOST, Wall } from './wall';
+import { PLACES } from './places';
+import { ELEMENTS } from '../../src/render/visualiser';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
 const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry', '--yaw', '--detail'];
@@ -335,6 +338,16 @@ async function rehearse(x: any) {
   show.warming = true; for (let i = 0; i < 4; i++) { show.update(-0.1, 1 / 120, lookOf(frame(), 1 / 120), false); draw(frame(), 1); } show.warming = false;
   const run = async (from: number, to: number, each?: () => Promise<void> | void) => { show.vis.reset(from); for (let s = from; s < to; s += 1 / 120) { show.update(s, 1 / 120, lookOf(frame(), 1 / 120), true); if (each) await each(); } };
   if (flag('--bench')) {
+    if (flag('--compare')) {
+      const at = Number(value('--from') ?? 75), time = async (name: string, place: number, els: number[]) => {
+        show.fill.only = place; show.pin = els; show.vis.applyScene(show.vis.makeScene()); await run(at - 3, at);
+        const t: number[] = []; let n = 0; await run(at, at + 1, async () => { const t0 = performance.now(); draw(frame(), 1); await device.queue.onSubmittedWorkDone(); if (n++ > 20) t.push(performance.now() - t0); });
+        t.sort((a, b) => a - b); say(`${t[t.length >> 1].toFixed(2)} ms, slowest tenth ${t[Math.floor(t.length * 0.9)].toFixed(2)}  ${name}`);
+      };
+      for (let i = 0; i < PLACES.length; i++) await time(PLACES[i].name, i, [12]);
+      for (const e of (value('--elements') ?? '9,14,15,31,34,35,0,42,45,50').split(',').map(Number)) await time(`${ELEMENTS[e].name}, in the disco`, 0, [e]);
+      return;
+    }
     const times: number[] = [], js: number[] = [];
     let n = 0;
     await run(0, song.seconds, async () => {
@@ -374,7 +387,7 @@ async function rehearse(x: any) {
     const { px, row } = await pixels(), c = createCanvas(w * 2, h), g = c.getContext('2d'), im = g.createImageData(w * 2, h);
     for (let y = 0; y < h; y++) im.data.set(px.subarray(y * row, y * row + w * 8), y * w * 8);
     g.putImageData(im, 0, 0);
-    const name = `shots/${value('--solo') ?? `mode${show.mode}`}-${at}s.png`; writeFileSync(here(name), c.toBuffer('image/png'));
+    const name = `shots/${process.env.TAG ?? value('--solo') ?? `mode${show.mode}`}-${at}s.png`; writeFileSync(here(name), c.toBuffer('image/png'));
     say(`${name}  ${show.showing.join(', ')}`);
   }
 }

@@ -20,6 +20,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sampleEnvelope, sectionAt, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
+import { FORMS, Forms, type Scene3 } from '../../src/render/solid-forms';
 import { PLACES, Places, flown, grown } from './places';
 import { FLOOR } from './room';
 import { AROUND } from './skins';
@@ -28,15 +29,15 @@ const TAU = Math.PI * 2, BANDS = 24, BLOCKS = 18, TOWERS = 48;
 /** Bands: 0-5 the bass, 6-19 the tune from low to high, 20 kick, 21 snare, 22-23 hats. */
 const KICK = 20, SNARE = 21, HATS = 22;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
-const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void'] as const;
-type Part = (typeof PARTS)[number];
+const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void', ...FORMS.filter(f => f.where === 'round').map(f => f.name)];
+type Part = string;
 
 export class Fill {
   readonly group = new THREE.Group();
   /** How loud each band is now (x), and its last peak (y). */
   private bands = uniformArray(Array.from({ length: BANDS }, () => new THREE.Vector4()));
   private on: Record<Part, any> = Object.fromEntries(PARTS.map(p => [p, uniform(0)])) as any;
-  private want: Record<Part, number> = { towers: 1, lamps: 1, tiles: 1, moons: 0, causeway: 0, garden: 0, tumble: 0, works: 0, void: 0 };
+  private want: Record<Part, number> = { ...Object.fromEntries(PARTS.map(p => [p, 0])), towers: 1, lamps: 1, tiles: 1 };
   private meshes: Record<Part, THREE.Mesh[]> = Object.fromEntries(PARTS.map(p => [p, []])) as any;
   private hue = uniform(0.6); private light = uniform(1);
   private hit = new Float32Array(BANDS); private ends = new Float32Array(BANDS).fill(-1); private peakAt = new Float32Array(BANDS);
@@ -50,6 +51,10 @@ export class Fill {
   /** The towers' blocks in the air: how far through (0 to 1), for the vertex shaders. */
   private air = uniform(new THREE.Vector2()); private up = { from: -99, to: -98 };
   private places: Places;
+  /** The show's backgrounds as solid things: some are places here, the rest go in the sky (skies.ts). */
+  readonly forms: Forms; readonly scene3: Scene3;
+  /** How much of the view one of those places has taken up, 0 to 1. */
+  get round() { let k = 0; for (const f of FORMS) if (f.where === 'round') k = Math.max(k, this.on[f.name].value); return k; }
   /** How much of it there is, 0 to 1. */
   detail = 1; private flash = uniform(1); private flash2 = uniform(1);
   /** The floor, in place of plain dark glass. */
@@ -64,6 +69,8 @@ export class Fill {
     for (let i = 0; i < 3; i++) for (const m of this.moon(i)) this.put('moons', m);
     this.ground = this.tiles(); this.put('tiles', this.ground);
     this.places = new Places({ band: this.band, paint: this.paint, hue: this.hue, light: this.light, on: this.on, air: this.air, BANDS }); const made = this.places.make(); for (const p in made) for (const m of made[p]) this.put(p as Part, m);
+    this.scene3 = { band: this.band, paint: this.paint, hue: this.hue, light: this.light, t: U.showTime, floor: FLOOR }; this.forms = new Forms(this.scene3);
+    for (const f of FORMS) if (f.where === 'round') for (const m of this.forms.make(f, this.on[f.name])) this.put(f.name, m);
   }
   get name() { return PLACES[this.place_].name; }
   /** Hold to one place (for trying it out). */
@@ -71,12 +78,12 @@ export class Fill {
   private put(p: Part, m: THREE.Mesh) { m.frustumCulled = false; this.meshes[p].push(m); this.group.add(m); }
   get all() { return this.group.children; }
 
-  /** Somewhere else: wild places for the loud parts, gentle ones for the quiet, and never the one just left. */
+  /** Somewhere else: wild places for the loud parts, gentle ones for the quiet, and none of the last few. */
   move(s: number, energy: number) {
     const fit = PLACES.map((p, i) => ({ i, k: Math.abs(p.wild - energy) + Math.random() * 0.45 + (this.before.includes(i) ? 1 : 0) + (i === this.place_ ? 9 : 0) })).sort((a, b) => a.k - b.k)[0].i;
-    this.before = [this.place_, this.before[0]]; this.place_ = this.only ?? fit; this.since = s;
+    this.before = [this.place_, ...this.before.slice(0, 3)]; this.place_ = this.only ?? fit; this.since = s;
   }
-  private before = [-1, -1];
+  private before: number[] = [];
 
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);
@@ -121,7 +128,7 @@ export class Fill {
       if (v.x >= v.y) { v.y = v.x; this.peakAt[i] = s; } else if (s - this.peakAt[i] > 0.45 || s < this.peakAt[i]) v.y = Math.max(v.x, v.y - dt * 0.7);
     }
     this.hue.value += (hue - this.hue.value) * (1 - Math.exp(-dt / 0.6)); this.light.value = light;
-    AROUND.kick.value = K.y; this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
+    AROUND.kick.value = K.y; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
     const D = this.detail, from: Partial<Record<Part, number>> = { lamps: 0.2, moons: 0.4 }; this.flash.value += (0.35 + 0.65 * D - this.flash.value) * (1 - Math.exp(-dt / 0.5));
     for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * D));
     for (const p of PARTS) {

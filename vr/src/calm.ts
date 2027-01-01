@@ -25,17 +25,22 @@ import { Fill } from './fill';
 import { Openings } from './openings';
 import { FLOOR, Room, addsLight } from './room';
 import { AROUND } from './skins';
+import { Skies } from './skies';
 import { SOLOS, SOLO_FOR, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
 const OUT = new Map<number, string>([
   [3, 'stars streaming past'], [4, 'rings flung out of one point'], [7, 'a floor streaming towards you'], [10, 'the whole sky swelling'],
   [16, 'the whole sky zooming'], [22, 'falling down a tunnel'], [23, 'some of its bars are rings round one point'], [26, 'the whole view turning'],
-  [28, 'rings filling the view'], [30, 'a ripple out of one point'], [31, 'a spiral turning the sky'], [36, 'the whole view spinning and zooming'],
+  [28, 'rings filling the view'], [30, 'a ripple out of one point'], [36, 'the whole view spinning and zooming'],
   [37, 'the whole view falling'], [41, 'its spots sweep the room: solos.ts has one that does not'],
+  // And these are places to stand in now (places.ts), not paintings.
+  [27, 'the stained glass'], [33, 'the truchet'], [46, 'the LED wall'], [48, 'the LED wall has its bars'],
 ]);
 /** What paints the whole sky: not behind a solo, which wants the dark. */
 const PAINT = new Set([0, 14, 15, 25, 27, 33, 34, 35, 44, 45, 46, 48]);
+/** Everything painted on the sky. */
+const DOME = Array.from({ length: 51 }, (_, i) => i);
 const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
@@ -75,6 +80,8 @@ export class CalmShow {
   readonly room = new Room(); private roomHue = 0.6;
   /** What is always there: the towers, the crowd, the lamps, the shiny floor. */
   readonly fill = new Fill();
+  /** The sky's paintings that are real things here. */
+  readonly skies = new Skies(this.fill.forms, this.fill.scene3);
   private spot: THREE.Mesh; private settled: THREE.Mesh;
   private anchor = { yaw: 0, pitch: 0 };
   private at = { yaw: 0, pitch: 0 };
@@ -100,7 +107,7 @@ export class CalmShow {
     vis.group.remove(vis.stage.group); vis.stage = null; // (its solos are flat: ours stand in the room)
     vis.planned = true;                                 // (the curtains are drawn on the finished picture, which a headset can't use)
     this.solos = new Solos(this.V); this.openings = new Openings(this.solos.hears); this.openings.only = (process.env.OPENING as any) ?? null; // (OPENING=mirror holds one kind, for trying it out)
-    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 to 5 holds one place)
+    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 upwards holds one place)
     vis.castSolo = (s: number, label: string) => this.cast(s, label); vis.pickInk = () => null;
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
     vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
@@ -126,7 +133,7 @@ export class CalmShow {
     for (const k of this.kicks) this.deepen(k, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
     for (const p of [...vis.pools, ...this.kicks, this.motes, this.sparks]) addsLight(p.mesh.material);
-    this.group.add(this.fill.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh);
+    this.group.add(this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
     this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -156,7 +163,7 @@ export class CalmShow {
   private cam: THREE.PerspectiveCamera;
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, this.stars, this.floor, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, this.stars, this.floor, this.spot, this.settled]; }
 
   /**
    * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
@@ -243,7 +250,7 @@ export class CalmShow {
     this.fx.update(s, dt, running, 0, 1);
     this.cam.rotation.set(look.pitch, -look.yaw, 0, 'YXZ'); this.cam.updateMatrixWorld();
     const show = this.mode === 0;
-    vis.group.visible = vis.dome.visible = this.fill.group.visible = this.room.group.visible = this.solos.group.visible = show;
+    vis.group.visible = vis.dome.visible = this.fill.group.visible = this.skies.group.visible = this.room.group.visible = this.solos.group.visible = show;
     if (show) {
       const yaw = look.yaw;
       vis.update(s, dt, { yaw, pitch: look.pitch, yawVel: 0, predictYaw: () => yaw, eye }, frontier, running);
@@ -257,6 +264,7 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.detail; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, this.warming, this.at, vis.lifts);
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
       U.kick.value *= 0.3;
     }
     if (running) this.notes(s, frontier, show);

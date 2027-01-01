@@ -20,6 +20,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
+import { FORMS } from '../../src/render/solid-forms';
 import { FLOOR, addsLight } from './room';
 import { AROUND, deal, skin } from './skins';
 
@@ -27,14 +28,20 @@ const TAU = Math.PI * 2;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
 
 /** What the floor is like in each: the size of a tile (m), how far it goes, how bright. And what stands on it. */
-export const PLACES = [
+const ROUND: Record<string, { tile: number; reach: number; bright: number; wild: number }> = {
+  plasma: { tile: 1.5, reach: 6, bright: 0.7, wild: 0.35 }, truchet: { tile: 1.5, reach: 7, bright: 0.8, wild: 0.6 }, 'hex pulse': { tile: 1.5, reach: 8, bright: 0.7, wild: 0.95 },
+  'stained glass': { tile: 1.5, reach: 7, bright: 0.45, wild: 0.15 }, 'fractal kaleidoscope': { tile: 1.5, reach: 5, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
+};
+export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; round?: boolean }[] = [
   { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7 },
   { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5 },
   { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9 },
   { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2 },
   { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8 },
   { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45 },
-] as const;
+  // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
+  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, ...ROUND[f.name] })),
+];
 
 /** What they share with fill.ts. */
 export interface Song_ { band: (i: any) => any; paint: (h: any) => any; hue: any; light: any; on: Record<string, any>; air: any; BANDS: number }
