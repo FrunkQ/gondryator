@@ -8,6 +8,7 @@
 // All of it stays where it opens (see calm.ts): things turn, swell and fade in their own place.
 import * as THREE from 'three/webgpu';
 import { abs, cameraPosition, dot, max, normalWorld, normalize, positionGeometry, positionWorld, pow, smoothstep, vec3 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from '../../src/render/shaders';
 
 /** Light is only ever added, and the sky still shows through it (a solid thing's alpha is what hides the sky: glass.ts). */
@@ -61,6 +62,13 @@ export class Things {
   }
 }
 
+/** The twelve edges of a box. */
+function frame() {
+  const w = 0.13, bars: THREE.BufferGeometry[] = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) { const at = 0.72; bars.push(new THREE.BoxGeometry(at * 2 + w, w, w).translate(0, a * at, b * at), new THREE.BoxGeometry(w, at * 2 + w, w).translate(a * at, 0, b * at), new THREE.BoxGeometry(w, w, at * 2 + w).translate(a * at, b * at, 0)); }
+  return mergeGeometries(bars);
+}
+
 const BEADS = 360, TAU = Math.PI * 2;
 /** The figures the show paints on its sky (their numbers in ELEMENTS), as places for bead i of BEADS in a ball about 1 across. */
 const FIGURES: Record<number, (i: number, t: number, o: THREE.Vector3, V: any) => number> = {
@@ -92,11 +100,9 @@ export class Room {
   readonly group = new THREE.Group();
   readonly gems = new Things(new THREE.IcosahedronGeometry(1, 0), 48);
   readonly shards = new Things(new THREE.OctahedronGeometry(1, 0).scale(0.55, 1.35, 0.55), 48);
-  readonly hoops = new Things(new THREE.TorusGeometry(1, 0.13, 14, 48), 16);
+  /** The bass, in turn: a hoop, a knot, the frame of a box, a spool. */
+  readonly bass = [new THREE.TorusGeometry(1, 0.13, 14, 48), new THREE.TorusKnotGeometry(0.72, 0.17, 96, 10), frame(), new THREE.LatheGeometry([[0, -0.9], [0.85, -0.9], [0.9, -0.7], [0.3, -0.45], [0.24, 0], [0.3, 0.45], [0.9, 0.7], [0.85, 0.9], [0, 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 28)].map(g => new Things(g, 8));
   private beads = many(new THREE.IcosahedronGeometry(1, 1), solid(), BEADS);
-  /** Far off, all round, never moving: a tower for each note of the scale, twice over, lit when its note sounds. */
-  private towers = many(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), solid(), 24);
-  private dist = new Float32Array(24);
   private beams: THREE.InstancedMesh;
   private shape = 49; private from = 49; private morph = 1; private size = 0;
   private centre = new THREE.Vector3(0, 0, -12); private big = 4;
@@ -109,18 +115,13 @@ export class Room {
     const tube = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), light: any = addsLight(new THREE.MeshBasicNodeMaterial({ side: THREE.FrontSide }));
     light.colorNode = vec3(smoothstep(1.0, 0.05, positionGeometry.y).mul(1.5));
     this.beams = many(tube, light, 35);
-    this.group.add(this.gems.mesh, this.shards.mesh, this.hoops.mesh, this.beads, this.towers, this.beams);
-    for (let i = 0; i < 24; i++) {
-      const k = Math.abs(Math.sin(i * 78.233) * 43758.5) % 1, a = ((i + k * 0.5) / 24) * TAU, d = 45 * Math.pow(8, ((i * 7) % 11) / 10);
-      this.dist[i] = d;
-      this.towers.setMatrixAt(i, this.m.compose(new THREE.Vector3(Math.sin(a) * d, FLOOR, -Math.cos(a) * d), this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), k * 3), this.s.set(1.6 + d * 0.022 + k * 2, 9 + d * 0.2 + k * 14, 1.6 + d * 0.022 + k * 2)));
-    }
+    this.group.add(this.gems.mesh, this.shards.mesh, ...this.bass.map(b => b.mesh), this.beads, this.beams);
     this.place(0, 0);
   }
   get meshes() { return this.group.children; }
   /** Is this element one of the figures? */
   static figure(e: number) { return e in FIGURES; }
-  get things() { return [this.gems, this.shards, this.hoops]; }
+  get things() { return [this.gems, this.shards, ...this.bass]; }
 
   /** A new scene: the figure and the lasers take new places round where you are looking (only while something else flashes). */
   place(yaw: number, pitch: number) {
@@ -133,7 +134,7 @@ export class Room {
   }
 
   /** `V`, `weights`: the show's own. Takes over its figures and lasers, and gives how strongly a figure is showing. */
-  update(s: number, dt: number, V: any, weights: Float32Array, hue: number, notes: Float32Array, warming: boolean) {
+  update(s: number, dt: number, V: any, weights: Float32Array, hue: number, warming: boolean) {
     let best = 0, w = 0;
     for (const k of Object.keys(FIGURES).map(Number)) if (weights[k] > w) { w = weights[k]; best = k; }
     for (const [e, c] of Object.values(SLOT)) V[e].value[c] = 0;
@@ -169,8 +170,6 @@ export class Room {
       } });
       this.beams.instanceMatrix.needsUpdate = true; this.beams.instanceColor!.needsUpdate = true;
     }
-    for (let i = 0; i < 24; i++) this.towers.setColorAt(i, this.c.setHSL(hue + (i % 12) / 40, 0.7, 0.5).multiplyScalar((0.1 + 1.3 * notes[(i * 5) % 12]) * (1 - this.dist[i] / 700)));
-    this.towers.instanceColor!.needsUpdate = true;
     for (const p of this.things) { p.update(s); p.mesh.visible = warming || p.any; }
     return Math.max(this.size, this.beamLight * 0.4);
   }

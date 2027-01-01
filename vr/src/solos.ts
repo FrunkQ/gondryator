@@ -10,28 +10,34 @@
 //   the appointment   dust that is already on its way to the next note, and all of it one shape on the drop
 //   veils             curtains of slow light, one behind another
 //   the ball          a glitterball on a cord: twelve lamps, one to a note, in every mirror
+//   the windows       five round windows hung in the air, with somewhere endless behind each
+//
+// And the showpieces (the jelly, the lantern, the puzzle, the jar): each is one shader, written once for any screen in
+// src/render/showpieces.ts. Here each eye looks into it from its own place, so it has real depth.
 //
 // ("Tomorrow" is a tunnel, so it stays on the website. "Phosphor" is the bent wire in room.ts.)
 // The ball's spots never sweep round together, as they would in a dance hall: that is the world turning. Each has its
 // own place and its own slow way to go.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, Loop, attribute, uniform, uniformArray, instanceIndex, varying, varyingProperty, positionGeometry, positionWorld, normalWorld, cameraPosition, cameraWorldMatrix,
-  vec2, vec3, float, int, uint, mix, max, min, abs, exp, pow, dot, sin, cos, atan, sqrt, length, normalize, reflect, smoothstep, step, select, hash, uv,
+  Fn, Loop, Discard, attribute, uniform, uniformArray, instanceIndex, varying, varyingProperty, positionGeometry, positionWorld, normalWorld, cameraPosition, cameraWorldMatrix,
+  vec2, vec3, vec4, float, int, uint, mix, max, min, abs, exp, pow, dot, sin, cos, atan, sqrt, length, normalize, reflect, smoothstep, step, select, hash, uv,
 } from 'three/tsl';
 import { sampleEnvelope, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
+import { SHOWPIECES, beyond, type Hears, type Showpiece } from '../../src/render/showpieces';
 import { FLOOR, addsLight, many, solid } from './room';
 
-export const SOLOS = ['the clock', 'the hand', 'flame', 'the appointment', 'veils', 'the ball'] as const;
+export const SOLOS = ['the clock', 'the hand', 'flame', 'the appointment', 'veils', 'the ball', 'the windows', 'the jelly', 'the lantern', 'the puzzle', 'the jar'] as const;
 export type Solo = (typeof SOLOS)[number];
 /** Which suit which part of a song. */
 export const SOLO_FOR: Record<string, Solo[]> = {
   intro: ['the clock', 'the hand', 'veils'], verse: ['the clock', 'the hand', 'flame', 'the ball'], chorus: ['flame', 'the ball', 'the hand', 'the clock'],
-  breakdown: ['veils', 'the appointment', 'the ball'], drop: ['flame', 'the ball', 'the clock'], outro: ['veils', 'the ball'],
+  breakdown: ['veils', 'the appointment', 'the ball', 'the windows'], drop: ['flame', 'the ball', 'the clock'], outro: ['veils', 'the ball', 'the windows'],
 };
+for (const p of SHOWPIECES) for (const part of p.suits) SOLO_FOR[part].unshift(p.name as Solo);
 /** How far off each stands, and how big it is (metres). */
-const PLACE: Record<Solo, [number, number]> = { 'the clock': [9, 3.2], 'the hand': [13, 5], flame: [15, 7], 'the appointment': [22, 9], veils: [20, 1], 'the ball': [8, 1.5] };
+const PLACE: Record<Solo, [number, number]> = { 'the clock': [9, 3.2], 'the hand': [13, 5], flame: [15, 7], 'the appointment': [22, 9], veils: [20, 1], 'the ball': [8, 1.5], 'the windows': [7, 1.7], ...Object.fromEntries(SHOWPIECES.map(p => [p.name, [p.far, p.big]])) } as Record<Solo, [number, number]>;
 
 export interface Now { s: number; dt: number; score: Score; frontier: number; lifts: { t: number; size: number }[]; notes: ArrayLike<number>; hue: number; light: number; warming: boolean }
 
@@ -58,7 +64,7 @@ export class Solos {
   private now = uniform(0); private seedU = uniform(0.5);
 
   constructor(private V: any) {
-    this.made = [this.clock(), this.hand(), this.flame(), this.dust(), this.veils(), this.ball()];
+    this.made = [this.clock(), this.hand(), this.flame(), this.dust(), this.veils(), this.ball(), this.windows(), ...SHOWPIECES.map(p => this.showpiece(p))];
     for (const m of this.made) { m.obj.traverse(o => { o.frustumCulled = false; }); this.group.add(m.obj); }
     this.place(0, 0);
   }
@@ -76,15 +82,20 @@ export class Solos {
       if (only >= 0 && i !== only) return;
       const [d, big] = PLACE[name], o = this.made[i].obj;
       o.position.set(Math.sin(yaw), Math.max(0.02, Math.min(0.35, pitch + 0.1)), -Math.cos(yaw)).multiplyScalar(d);
-      o.position.y = name === 'veils' ? FLOOR : name === 'the ball' ? 2.1 : Math.max(o.position.y, FLOOR + big * 1.1);
-      if (name === 'veils') { o.position.set(0, FLOOR, 0); o.rotation.y = -yaw; }
+      o.position.y = name === 'veils' ? FLOOR : name === 'the ball' ? 2.1 : name === 'the windows' ? 0 : Math.max(o.position.y, FLOOR + big * 1.1);
+      if (name === 'veils' || name === 'the windows') { o.position.set(0, name === 'veils' ? FLOOR : 0, 0); o.rotation.y = -yaw; }
+      o.updateMatrixWorld(true);
     });
   }
+
+  /** Where the one that is on stands, or null. */
+  get where(): THREE.Vector3 | null { const n = this.showing; return !n || n === 'veils' || n === 'the windows' ? null : this.made[this.want].obj.position; }
 
   /** Gives how strongly one is showing. */
   update(n: Now) {
     this.now.value = n.s;
     for (let i = 0; i < 12; i++) this.pitch.array[i].x = n.notes[i];
+    this.listen(n);
     let most = 0;
     this.made.forEach((m, i) => {
       const to = i === this.want ? 1 : 0;
@@ -100,6 +111,53 @@ export class Solos {
   private paint = (t: any) => max(this.V.pa.add(this.V.pb.mul(cos(this.V.pc.mul(t).add(this.V.pd).mul(TAU)))), 0.0);
   private glow() { return addsLight(new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false })); }
 
+  // ------------------------------------------------------------------ the showpieces
+  private kicks = uniform(new THREE.Vector4(9, 9, 9, 9)); private bass = uniform(0); private turns = uniform(0); private open = uniform(1); private snare = uniform(0); private beat = uniform(0);
+  private flash = uniformArray(Array.from({ length: 4 }, () => new THREE.Vector4())); private struck = 0;
+  /** What the showpieces are told about the music. */
+  readonly hears: Hears = { note: i => this.pitch.element(int(i)).x, t: U.showTime, kick: this.beat, snare: this.snare, bass: this.bass, kicks: this.kicks, flash: i => this.flash.element(int(i)), turns: this.turns, open: this.open, seed: this.seedU, paint: x => this.paint(x) };
+  private listen(n: Now) {
+    const ev = n.score.events, age = [9, 9, 9, 9], snares: number[] = [];
+    for (let i = after(ev, n.s) - 1, k = 0; i >= 0 && ev[i].t > n.s - 2.5; i--) { if (ev[i].kind === 'kick' && k < 4) age[k++] = n.s - ev[i].t; else if (ev[i].kind === 'snare' && snares.length < 4) snares.push(ev[i].t); }
+    this.kicks.value.set(...(age as [number, number, number, number])); this.beat.value = Math.exp(-age[0] / 0.16);
+    this.bass.value += (sampleEnvelope(n.score.envelopes.bass, n.s) - this.bass.value) * (1 - Math.exp(-n.dt / 0.06));
+    // (Each strike keeps its own place in the cloud, and flickers once as it dies.)
+    for (let i = 0; i < 4; i++) { const t = snares[i], f = this.flash.array[i]; if (t === undefined) { f.w = 0; continue; } const a = n.s - t, k = t * 7.77; f.set((chance(k) - 0.5) * 1.1, (chance(k + 1) - 0.5) * 0.7, (chance(k + 2) - 0.5) * 1.1, Math.exp(-a / 0.13) + 0.45 * Math.exp(-(((a - 0.17) / 0.05) ** 2))); }
+    this.snare.value = snares.length ? Math.exp(-(n.s - snares[0]) / 0.16) : 0;
+    const ph = n.score.phrases, i = after(ph, n.s), next = ph[i]?.t ?? 1e9; this.turns.value = i + smoother(1 - (next - n.s) / 1.4); // (it arrives on the phrase, so it sets off a little before)
+    const lift = n.lifts.find(l => l.t > n.s && l.size > 0.45), left = lift ? lift.t - n.s : 99, to = left < 5 ? 0.15 + 0.5 * (left / 5) : 0.62 + 0.25 * sampleEnvelope(n.score.envelopes.mix, n.s);
+    this.open.value += (to - this.open.value) * (1 - Math.exp(-n.dt / (to > this.open.value ? 0.16 : 0.5)));
+  }
+  /** One shader in a ball of air: each eye's ray goes in where it meets the ball. */
+  private showpiece(x: Showpiece) {
+    const light = uniform(0), centre = uniform(new THREE.Vector3()), m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: true, fog: false });
+    // (What it gives is light already, and how much of what is behind it hides.)
+    m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+    m.fragmentNode = Fn(() => {
+      const ro = cameraPosition.sub(centre).div(x.big).toVar(), rd = normalize(positionWorld.sub(cameraPosition)).toVar(), b = dot(ro, rd).toVar(), h = b.mul(b).sub(dot(ro, ro)).add(1).toVar();
+      Discard(h.lessThanEqual(0));
+      const q = sqrt(h), c = x.see(ro, rd, max(b.negate().sub(q), 0.01), b.negate().add(q), float(0.0009), this.hears).toVar();
+      Discard(max(c.a, max(c.r, max(c.g, c.b))).lessThan(0.003));
+      return c.mul(vec4(vec3(light), smoothstep(0, 0.25, light)));
+    })();
+    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(x.big * 1.02, 4), m), obj = new THREE.Group(); obj.add(ball);
+    return { obj, light, update: () => { centre.value.copy(obj.position); } };
+  }
+
+  // ------------------------------------------------------------------ the windows
+  private windows() {
+    const [d, big] = PLACE['the windows'], obj = new THREE.Group(), light = uniform(0), made: { rim: THREE.Mesh; at: THREE.Group }[] = [];
+    [[-1.3, 0.3, 2], [-0.66, 0.04, 0], [0.62, 0.36, 1], [1.2, 0.05, 2], [2.5, 0.2, 1], [-2.5, 0.2, 0]].forEach(([yaw, el, kind], i) => {
+      const at = new THREE.Group(), R = big * (i % 2 ? 1.12 : 0.9), m = new THREE.MeshBasicNodeMaterial({ fog: false }), inv = uniform(new THREE.Matrix4());
+      at.position.set(Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el)).multiplyScalar(d + (i % 3)); at.lookAt(0, 0, 0);
+      m.fragmentNode = Fn(() => { const ro = inv.mul(vec4(cameraPosition, 1)).xyz.toVar(), rd = normalize(inv.mul(vec4(positionWorld, 1)).xyz.sub(ro)).toVar(); return vec4(beyond(ro, rd, float(kind), this.hears).mul(light), 1); })();
+      const pane = new THREE.Mesh(new THREE.CircleGeometry(1, 64), m), rim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.055, 12, 72), new THREE.MeshBasicNodeMaterial());
+      rim.material.colorNode = solid().colorNode.mul(this.paint(this.seedU.add(i * 0.11))).mul(this.pitch.element(int((i * 5) % 12)).x.mul(2.2).add(0.35)).mul(light);
+      pane.onBeforeRender = () => { inv.value.copy(pane.matrixWorld).invert(); }; at.add(pane, rim); at.userData.R = R; obj.add(at); made.push({ rim, at });
+    });
+    return { obj, light, update: (n: Now, on: number) => { for (const w of made) { w.at.scale.setScalar(Math.max(0.001, w.at.userData.R * smoother(on))); w.at.updateMatrixWorld(true); } } };
+  }
+
   // ------------------------------------------------------------------ the clock
   private clock() {
     // 40 rings of five beads from pole to pole. Ring k turns k times as fast as the first, so they drift apart, and
@@ -110,7 +168,7 @@ export class Solos {
     const m = new THREE.Matrix4(), c = new THREE.Color(), p = new THREE.Vector3(), lean = new THREE.Quaternion();
     let stops: { t: number; v: number }[] = [], key = '';
     const build = (n: Now) => {
-      const k = `${n.score.phrases.length}/${n.lifts.length}`; if (k === key) return; key = k; stops = [];
+      const k = `${n.score.track.hash}/${n.score.phrases.length}/${n.lifts.length}`; if (k === key) return; key = k; stops = [];
       const marks = [...n.score.phrases.map(q => ({ t: q.t, one: false })), ...n.lifts.filter(l => l.size > 0.5).map(l => ({ t: l.t, one: true }))].sort((a, b) => a.t - b.t);
       let v = 0;
       for (const q of marks) {

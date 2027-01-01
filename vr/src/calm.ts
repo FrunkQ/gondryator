@@ -12,13 +12,17 @@
 //   - before a drop, sparks gather to points all round you and burst there; the view itself never pulls in and out
 //   - behind it all, faint stars fixed to your real room, so there is always something true to hold on to
 import * as THREE from 'three/webgpu';
+import { cos, exp, length, positionGeometry, pow, sin, smoothstep, vec2, vec3 } from 'three/tsl';
 import { makeSpriteMaterial } from '../../src/render/shaders';
 import { Visualiser } from '../../src/render/visualiser';
 import { FxDirector } from '../../src/render/fx';
 import { U } from '../../src/render/shaders';
 import { NO_WEAVE } from '../../src/render/loom';
 import { MINTERATOR } from '../../src/packs/minterator';
+import { SHOWPIECES } from '../../src/render/showpieces';
 import { sectionAt, type Score } from '../../src/score/types';
+import { Fill } from './fill';
+import { Openings } from './openings';
 import { FLOOR, Room, addsLight } from './room';
 import { SOLOS, SOLO_FOR, Solos, type Solo } from './solos';
 
@@ -31,6 +35,7 @@ const OUT = new Map<number, string>([
 ]);
 /** What paints the whole sky: not behind a solo, which wants the dark. */
 const PAINT = new Set([0, 14, 15, 25, 27, 33, 34, 35, 44, 45, 46, 48]);
+const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
@@ -41,6 +46,14 @@ export interface Look { yaw: number; pitch: number; eye: { yaw: number; pitch: n
 const AHEAD = 0.35; // (as visualiser.ts PREROLL: things may start opening this long before their note)
 const toward = (yaw: number, pitch: number, r = 1) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(r);
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/** A soap bubble, as a disc that faces you: nothing in the middle, bright at the rim, a skin that swims. */
+function soap() {
+  const m: any = makeSpriteMaterial('flat'), p: any = positionGeometry.xy, r = length(p), swim = sin(p.x.mul(5).add(sin(p.y.mul(7).add(U.showTime)).mul(1.3)).add(r.mul(9)).sub((U.showTime as any).mul(0.7)));
+  const skin = (cos(vec3(0, 2.1, 4.2).add(swim.mul(1.6)).add(r.mul(5))) as any).mul(0.5).add(0.6), rim = (pow(r, 5) as any).mul(0.75).add(smoothstep(0.93, 0.98, r)).mul(smoothstep(1, 0.985, r)), at = (x: number, y: number, k: number) => exp((length(p.sub(vec2(x, y))) as any).mul(-k));
+  m.colorNode = skin.mul((rim as any).add(0.035)).add(at(-0.42, 0.48, 11)).add(at(0.5, -0.5, 16).mul(0.4));
+  return m;
+}
 
 export class CalmShow {
   readonly group = new THREE.Group();
@@ -53,11 +66,14 @@ export class CalmShow {
   warming = false;
   private modeAt = 0;
   private V: any;
-  private kicks: any; private motes: any; private sparks: any;
+  /** Outlines that open on a kick: three sides, four, five, six. */
+  private kicks!: any[]; private motes: any; private sparks: any;
   private stars: THREE.InstancedMesh; private starLight: THREE.MeshBasicMaterial;
-  private floor: THREE.InstancedMesh; private ground: THREE.Mesh; private floorLight: THREE.MeshBasicMaterial;
+  private floor: THREE.InstancedMesh; private ground!: THREE.Mesh; private floorLight: THREE.MeshBasicMaterial;
   /** What is solid. */
   readonly room = new Room(); private roomHue = 0.6;
+  /** What is always there: the towers, the crowd, the lamps, the shiny floor. */
+  readonly fill = new Fill();
   private spot: THREE.Mesh; private settled: THREE.Mesh;
   private anchor = { yaw: 0, pitch: 0 };
   private at = { yaw: 0, pitch: 0 };
@@ -68,7 +84,11 @@ export class CalmShow {
   pin: number[] | null = null;
   /** Hold this solo on, or null. */
   pinSolo: string | null = null;
+  /** How much goes on at once, 0 (calm) to 1 (everything): detail.ts. */
+  detail = 1;
   readonly solos: Solos;
+  /** Shapes with something to see in the middle. */
+  readonly openings: Openings; private kicked = 0; private drawn = 0; private bassed = 0; private moved = -99;
 
   constructor(private score: Score) {
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
@@ -78,7 +98,8 @@ export class CalmShow {
     this.fx.setScore(score);
     vis.group.remove(vis.stage.group); vis.stage = null; // (its solos are flat: ours stand in the room)
     vis.planned = true;                                 // (the curtains are drawn on the finished picture, which a headset can't use)
-    this.solos = new Solos(this.V); this.group.add(this.solos.group);
+    this.solos = new Solos(this.V); this.openings = new Openings(this.solos.hears); this.openings.only = (process.env.OPENING as any) ?? null; // (OPENING=mirror holds one kind, for trying it out)
+    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 to 4 holds one place)
     vis.castSolo = (s: number, label: string) => this.cast(s, label); vis.pickInk = () => null;
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
     vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
@@ -95,13 +116,16 @@ export class CalmShow {
     for (const p of vis.pools) { const add = p.add; p.add = (sp: any) => { sp.el += this.at.pitch * 0.6; add.call(p, sp); }; }
     const Pool = vis.flowers.constructor;
     const diamond = vis.confetti.mesh.geometry;
-    this.kicks = new Pool(new THREE.RingGeometry(0.93, 1, 64, 1), makeSpriteMaterial('flat'), 48);
+    this.kicks = [3, 4, 5, 6].map(n => new Pool(new THREE.RingGeometry(0.93, 1, n, 1), makeSpriteMaterial('flat'), 12));
+    // (The bass's bubbles are bubbles: a skin with colours sliding in it and a window's shine, not a hoop.)
+    vis.bubbles.mesh.geometry = new THREE.CircleGeometry(1, 48); vis.bubbles.mesh.material = soap();
+    const blow = vis.bubbles.add; let blown = 0; vis.bubbles.add = (sp: any) => { if (blown++ % 2) return; const off = Math.atan2(Math.sin(sp.az - this.at.yaw), Math.cos(sp.az - this.at.yaw)); if (Math.abs(off) < 0.45) sp.az += off < 0 ? -0.5 : 0.5; blow.call(vis.bubbles, sp); };
     this.motes = new Pool(new THREE.CircleGeometry(1, 12), makeSpriteMaterial('spike'), 700);
     this.sparks = new Pool(diamond, makeSpriteMaterial('flat'), 3000);
-    this.deepen(this.kicks, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
+    for (const k of this.kicks) this.deepen(k, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
-    for (const p of [...vis.pools, this.kicks, this.motes, this.sparks]) addsLight(p.mesh.material);
-    this.group.add(this.room.group, this.kicks.mesh, this.motes.mesh, this.sparks.mesh);
+    for (const p of [...vis.pools, ...this.kicks, this.motes, this.sparks]) addsLight(p.mesh.material);
+    this.group.add(this.fill.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
     this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -123,16 +147,15 @@ export class CalmShow {
     this.floor.frustumCulled = false; this.floor.renderOrder = -4;
     spots.forEach(([x, z], i) => { const d = Math.hypot(x, z); this.floor.setMatrixAt(i, m.matrix.makeScale(0.014 + d * 0.0016, 1, 0.014 + d * 0.004).setPosition(x, FLOOR, z)); this.floor.setColorAt(i, c.setScalar(0.7 / (1 + d * 0.012))); });
     this.group.add(this.floor);
-    // (Dark glass under the lights: the sky only just shows in it, so there is a ground, and a horizon that never moves.)
-    this.ground = new THREE.Mesh(new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false }));
-    this.ground.position.y = FLOOR; this.ground.renderOrder = -6; this.ground.frustumCulled = false; this.group.add(this.ground);
+    // (Under the lights, a dark shiny floor (fill.ts): a ground, and a horizon that never moves.)
+    this.ground = this.fill.ground;
     const dot = (r0: number, r1: number, color: number) => { const x = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false })); x.renderOrder = 20; x.frustumCulled = false; this.group.add(x); return x; };
     this.spot = dot(0, 0.03, 0xffe08a); this.settled = dot(0.16, 0.18, 0x66ccff);
   }
   private cam: THREE.PerspectiveCamera;
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.kicks.mesh, this.motes.mesh, this.sparks.mesh, ...this.room.meshes, this.stars, this.floor, this.ground, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, this.stars, this.floor, this.spot, this.settled]; }
 
   /**
    * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
@@ -163,12 +186,16 @@ export class CalmShow {
     };
   }
 
+  /** Called before the eyes are drawn: what the mirrors show. */
+  views(renderer: any, scene: THREE.Object3D) { if (this.group.visible && (this.mode === 0 || this.warming)) this.openings.views(renderer, scene, this.sky, this.drawn++, this.warming); }
+
   /** A scene, held to the rules. */
   private calm(sc: any) {
     const held = this.pinSolo && SOLOS.find(x => x.endsWith(this.pinSolo!)), solo: Solo | null = held || (this.pin ? null : SOLOS.includes(sc.solo) ? sc.solo : null);
     let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
     if (!els.length) els = solo ? [12] : [0, 12];
-    this.solos.show(solo, this.vis?.rand?.() ?? 0.5, this.at.yaw, this.at.pitch);
+    if (!this.pin) els = els.slice(0, 2 + Math.round(this.detail * 6));
+    this.solos.show(solo, this.vis?.rand?.() ?? 0.5, this.at.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.25), this.at.pitch); // (to one side: the middle of your view is not theirs to fill)
     // (The bass either rings round several centres or lifts the light: never one ring out of your gaze, nor a road.)
     const bassMode = els.includes(8) ? [2, 6] : [4, 1];
     return { ...sc, elements: els, solo, own: solo ? sc.own : undefined, ink: null, look: 'clean', weave: NO_WEAVE, tilt: [0, 0, 0], bassMode,
@@ -183,14 +210,11 @@ export class CalmShow {
     if (on || s - v.soloOff < 12 || v.rand() > 0.72) return null;
     const next = v.lifts.find((l: any) => l.t > s + 2 && l.size > 0.45), left = next ? next.t - s : 99;
     const from = left > 6 && left < 20 && v.rand() < 0.5 ? ['the appointment', 'flame'] as Solo[] : SOLO_FOR[label] ?? SOLO_FOR.verse;
-    return from.slice().sort((a, b) => (v.soloUsed.get(a) ?? -1) - (v.soloUsed.get(b) ?? -1))[0];
+    // (The showpieces are the heaviest things here: not with the detail low.)
+    const fair = this.detail > 0.4 ? from : from.filter(x => !HEAVY.has(x)); if (!fair.length) return null;
+    return fair.slice().sort((a, b) => (v.soloUsed.get(a) ?? -1) - (v.soloUsed.get(b) ?? -1))[0];
   }
-  /** Give back what the card holds for it. */
-  letGo() {
-    for (const top of [this.group, this.sky]) top.traverse((o: any) => { if (!o.isMesh) return; o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
-    for (const k of ['wave', 'notes', 'scroll']) this.V[k]?.dispose?.();
-  }
-  get showing(): string[] { return [...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
+  get showing(): string[] { return [`in ${this.fill.name}`, ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
 
@@ -198,7 +222,7 @@ export class CalmShow {
     this.mode = ((m % TESTS.length) + TESTS.length) % TESTS.length;
     this.modeAt = s;
     this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.2, Math.min(0.2, this.at.pitch)) };
-    for (const p of [...this.vis.pools, this.kicks, this.motes, this.sparks, ...this.room.things]) p.clear();
+    for (const p of [...this.vis.pools, ...this.kicks, this.motes, this.sparks, this.openings, ...this.room.things]) p.clear();
   }
 
   update(s: number, dt: number, look: Look, running: boolean) {
@@ -209,35 +233,37 @@ export class CalmShow {
       this.ptr = 0; while (this.ptr < score.events.length && score.events[this.ptr].t <= s) this.ptr++;
       this.liftPtr = 0; this.gathered = -1;
     }
-    this.lastS = s;
+    this.lastS = s; if (s < this.moved) this.moved = -99;
     this.fx.update(s, dt, running, 0, 1);
     this.cam.rotation.set(look.pitch, -look.yaw, 0, 'YXZ'); this.cam.updateMatrixWorld();
     const show = this.mode === 0;
-    vis.group.visible = vis.dome.visible = this.room.group.visible = this.solos.group.visible = show;
+    vis.group.visible = vis.dome.visible = this.fill.group.visible = this.room.group.visible = this.solos.group.visible = show;
     if (show) {
       const yaw = look.yaw;
       vis.update(s, dt, { yaw, pitch: look.pitch, yawVel: 0, predictYaw: () => yaw, eye }, frontier, running);
-      if (vis.takeCrash()) this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.25, Math.min(0.35, this.at.pitch)) }, this.roomHue = vis.palHue().hue, this.room.place(this.at.yaw, this.at.pitch);
+      if (vis.takeCrash()) this.anchor = { yaw: this.at.yaw, pitch: Math.max(-0.25, Math.min(0.35, this.at.pitch)) }, this.roomHue = vis.palHue().hue, this.room.place(this.at.yaw, this.at.pitch), s - this.moved > 7 && (this.moved = s, this.fill.move(s, sectionAt(score, s).section?.energy ?? 0.5));
       // What the show wrote for this frame, put right.
       V.gaze.value.copy(toward(this.anchor.yaw, this.anchor.pitch)); V.gazeAz.value = Math.atan2(Math.sin(this.anchor.yaw), Math.cos(this.anchor.yaw));
       V.steady.value = 1; V.releaseT.value = 99; V.tilt.value.set(0, 0, 0); V.fold.value.x = 0; V.shape.value.y = 0; V.mixes.value.y = V.mixes.value.z = 0;
       V.crash.value = Math.min(V.crash.value, 0.45);
       if (V.demo.value.x !== 0 && V.demo.value.x !== 2 && V.demo.value.x !== 5) V.demo.value.x = [0, 2, 5][Math.floor(V.demo.value.x) % 3];
-      V.dim.value = Math.max(V.dim.value, 0.5 * this.room.update(s, dt, V, vis.weights, this.roomHue, vis.noteAct, this.warming));
+      V.dim.value = Math.max(V.dim.value, 0.5 * this.room.update(s, dt, V, vis.weights, this.roomHue, this.warming));
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
+      this.fill.detail = this.detail; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, this.warming, this.at, vis.lifts);
       U.kick.value *= 0.3;
     }
     if (running) this.notes(s, frontier, show);
     if (show && running) this.gather(s);
     const light = show ? 0.75 + vis.arcLvl * 0.5 : 1;
-    this.kicks.update(s, light); this.motes.update(s, light); this.sparks.update(s, light * 0.8);
+    for (const k of this.kicks) k.update(s, light);
+    this.openings.update(s, score.beats, this.at.yaw, show ? light : 0, this.warming); this.motes.update(s, light); this.sparks.update(s, light * 0.8);
     const stars = this.mode === 3 ? 1 : this.mode === 1 || this.mode === 2 ? 0 : 0.22;
     // (An empty pool still costs a draw for each eye.)
-    for (const p of [...vis.pools, this.kicks, this.motes, this.sparks]) p.mesh.visible = this.warming || p.items.some(Boolean);
+    for (const p of [...vis.pools, ...this.kicks, this.motes, this.sparks]) p.mesh.visible = this.warming || p.items.some(Boolean);
     this.starLight.opacity += (stars - this.starLight.opacity) * (1 - Math.exp(-dt / 0.4));
     const ground = show ? 0.55 : this.mode === 3 ? 0.8 : 0;
-    this.floorLight.opacity += (ground - this.floorLight.opacity) * (1 - Math.exp(-dt / 0.4)); this.floor.visible = this.warming || this.floorLight.opacity > 0.01; this.ground.visible = this.warming || show;
+    this.floorLight.opacity += (ground - this.floorLight.opacity) * (1 - Math.exp(-dt / 0.4)); this.floor.visible = this.warming || this.floorLight.opacity > 0.01; 
     this.stars.visible = this.warming || this.starLight.opacity > 0.01;
     const check = this.mode === 4;
     this.spot.visible = check && !!look.raw; this.settled.visible = check && !!eye && w > 0.01;
@@ -253,9 +279,11 @@ export class CalmShow {
       if (s - e.t > 0.3 || (show ? e.kind !== 'kick' && e.kind !== 'note' : e.kind !== 'kick' && e.kind !== 'snare')) continue;
       if (show) {
         if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
-        const energy = sectionAt(this.score, e.t).section?.energy ?? 0.5, n = energy > 0.6 ? 2 : 1, hue = this.vis.palHue().hue;
-        for (let i = 0; i < n; i++) this.kicks.add({ t0: e.t, life: 0.85, pop: 0.3, fadeOut: 0.7, grow: 0.35, wobble: 0, spin: 0, vAz: 0, vEl: 0,
-          az: a.yaw + (r() - 0.5) * 1.5, el: a.pitch * 0.8 + (r() - 0.5) * 0.9, size: (4 + r() * 5) * (0.6 + e.vel * 0.5), hue, sat: 0.7, vel: 0.35 + e.vel * 0.5 });
+        const energy = sectionAt(this.score, e.t).section?.energy ?? 0.5, n = this.kicked++, side = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 1.1), hue = this.vis.palHue().hue;
+        // (Sparing, and to the sides: every eighth kick opens something worth looking into, and two others an outline. The floor has all of them.)
+        if (n % 8 === 0 && this.detail > 0.2 && this.openings.count < (energy > 0.55 && this.detail > 0.6 ? 3 : this.detail > 0.4 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
+        else if (n % 8 === 3 || n % 8 === 6) this.kicks[(n >> 1) % 4].add({ t0: e.t, life: 0.85, pop: 0.3, fadeOut: 0.7, grow: 0.35, wobble: 0, spin: (r() - 0.5) * 1.2, vAz: 0, vEl: 0,
+          az: a.yaw + side, el: 0.15 + (r() - 0.5) * 1.1, size: (4 + r() * 5) * (0.6 + e.vel * 0.5), hue, sat: 0.7, vel: 0.35 + e.vel * 0.5 });
       } else if (this.mode < 4) for (let i = 0; i < 3; i++) {
         const own = this.mode === 1;
         this.burst(e.t + i * 0.09, own ? a.yaw + (r() - 0.5) * 2.4 : this.anchor.yaw, own ? (r() - 0.5) * 1.3 : this.anchor.pitch, r(), 18, 0.42);
@@ -266,11 +294,11 @@ export class CalmShow {
   /** A note, as something solid: the tune in gems, high notes high; the bass in hoops that stand on the ground. */
   private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
     const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
-    if (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5) return; // (the bubbles or the flowers have it)
+    if (r() > 0.4 + this.detail * 0.6 || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
     const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
     if (bass) {
       const d = 6 * Math.pow(10, r()), yaw = at.yaw + (r() - 0.5) * 2.4, size = 0.22 * Math.pow(d, 0.8) * (0.7 + vel * 0.5);
-      room.hoops.add({ t0: t, stay, at: new THREE.Vector3(Math.sin(yaw) * d, FLOOR + size * 1.2, -Math.cos(yaw) * d), size, axis, turn, spin: 0.8, hue, sat: 0.75, light: 1.1 });
+      room.bass[this.bassed++ % 4].add({ t0: t, stay, at: new THREE.Vector3(Math.sin(yaw) * d, FLOOR + size * 1.2, -Math.cos(yaw) * d), size, axis, turn, spin: 0.8, hue, sat: 0.75, light: 1.1 });
       return;
     }
     const d = 2.2 * Math.pow(22, r()), yaw = at.yaw + (r() - 0.5) * 2.2, el = Math.max(-0.2, Math.min(0.7, ((pitch - 62) / 30) * 0.6 + (r() - 0.5) * 0.2)), size = 0.07 * Math.pow(d, 0.8) * (0.7 + vel * 0.6);

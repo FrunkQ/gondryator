@@ -18,6 +18,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Eyes on or off | Left X | E |
 | Turn the show to face you | Right B | F |
 | Play even behind a menu | | P |
+| How much goes on: the next level of detail | | D |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -32,6 +33,8 @@ back when the song ends. The show is made ready while you choose, so a song usua
   Steam Frame). The app listens on ports 9000 and 9015 of this PC only; VRChat uses 9000 too, so not both at once.
 - **Steady:** an eye tracker trembles, so the app goes by the average of the last fifth of a second, and ignores it while your
   eyes are shut (`src/steady.ts`).
+- **How much goes on:** the five blocks under the songs run from calm to everything. Look at one for a second to set it
+  there. It is remembered in `detail.json`.
 - **Without eye tracking,** turn your head to a cover.
 - **If it won't choose,** `last-run.log` says every three seconds where your eyes point and what it thinks you are looking at.
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
@@ -58,13 +61,20 @@ trails.
 
 The website's sky is a painting, the same for both eyes. `src/room.ts` and `deepen` in `src/calm.ts` give the headset real
 depth: every flower, star and ring opens at its own distance, from 2 metres to 60 or more, leaning its own way; the tune
-drops solid gems and the bass hoops that hide what is behind them; the show's figures (dot sphere, atom, twister, the
-oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. Towers
-light up with the notes far off, and the ground and its lights never move.
+drops solid gems, and the bass hoops, knots and spools, that hide what is behind them; the show's figures (dot sphere, atom, twister, the
+oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. The
+ground under you never moves.
+
+The show moves between five settings during a song (`src/places.ts`; `PLACE=0` to `4` holds one): a disco of light towers
+(`src/fill.ts`), a bowl of stone columns, a garden of giant flowers, solid things thrown from place to place that land on the
+kicks, and clockwork that turns a tooth a beat. What makes up one flies apart as the next flies together, every piece its own
+way. The floor plays the kick, snare and hats, and glows where you look. Now and
+then a shape opens to one side with something in it (`src/openings.ts`; `OPENING=mirror` holds one kind).
 
 Every so often one big idea leads for a phrase or two (`src/solos.ts`, `--solo flame` holds one): a globe of beads that falls
 into line on the phrase, the tune as a path of cubes in eight mirrors, a fractal flame, dust that forms each note as it
-sounds, curtains of light, and a glitterball let down on a cord. They stand where they are; you look at them or away.
+sounds, curtains of light, a glitterball
+let down on a cord, and four pieces written for any screen in `src/render/showpieces.ts`. They stand where they are; you look at them or away.
 The website's tunnel is left out, and the ball's spots each go their own slow way, because spots that sweep round together
 feel like the room turning.
 

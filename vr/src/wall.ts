@@ -6,6 +6,7 @@ import { basename } from 'node:path';
 import * as THREE from 'three/webgpu';
 import { readTags } from '../../src/audio/tags';
 import { addsLight } from './room';
+import { LEVELS, type Detail } from './detail';
 import { Sign } from './sign';
 
 const FAR = 3.2, W = 1.3, H = W / 3, ACROSS = 0.47, DOWN = 0.2;
@@ -16,6 +17,9 @@ export const MOST = PLACES.length;
 const SETTLE = 0.1, LOOK = 1, HOLD = 2.2;
 /** How far outside a card still counts (1: its own share of the wall; they meet halfway). */
 const REACH = 1.6;
+
+/** The detail slider: how far down, how far apart its steps are, and how long to look at one. */
+const LOW = -0.5, STEP = 0.15, TAKE = 1.2;
 
 type Dir = { yaw: number; pitch: number };
 interface Card { file: string | undefined; title: string; yaw: number; pitch: number; at: THREE.Group; face: THREE.MeshBasicMaterial; ring: THREE.Mesh; near: number; spoilt: boolean }
@@ -30,8 +34,15 @@ export class Wall {
   /** Where we think you are looking: a small soft spot. */
   private spot = new THREE.Mesh(new THREE.CircleGeometry(0.018, 20), new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.55, depthTest: false, depthWrite: false }));
   private v = new THREE.Vector3();
+  private slider = new THREE.Group(); private steps: THREE.Mesh[]; private label = new Sign(1.5); private on2 = -1; private stare2 = 0; private named = '';
 
-  constructor() {
+  constructor(private detail: Detail) {
+    // Five blocks, like a meter: lit up to where it is set. Look at one to set it there.
+    this.steps = LEVELS.map((_, i) => {
+      const h = 0.1 + i * 0.035, b = new THREE.Mesh(new THREE.PlaneGeometry(0.36, h).translate(0, h / 2, 0), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })), yaw = (i - (LEVELS.length - 1) / 2) * STEP;
+      b.position.set(Math.sin(yaw) * Math.cos(LOW) * FAR, Math.sin(LOW) * FAR, -Math.cos(yaw) * Math.cos(LOW) * FAR); b.rotation.set(LOW, -yaw, 0, 'YXZ'); b.renderOrder = 2; b.frustumCulled = false; return b;
+    });
+    this.label.mesh.position.set(0, Math.sin(LOW - 0.2) * FAR, -Math.cos(LOW - 0.2) * FAR); this.label.mesh.rotation.x = LOW - 0.2; /* (well clear of the blocks: reading it must not set it) */ this.slider.add(...this.steps, this.label.mesh); this.group.add(this.slider);
     this.head.mesh.position.set(0, 1.05, -FAR); this.spot.renderOrder = 12; this.spot.frustumCulled = false; this.group.add(this.head.mesh, this.spot);
     // (A few still stars, so it is a place and not a black room.)
     const stars = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 8), addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff })), 500), o = new THREE.Object3D(), c = new THREE.Color();
@@ -84,13 +95,25 @@ export class Wall {
     g.font = '400 38px "Segoe UI"'; g.fillStyle = '#9fd8ff'; if (artist) g.fillText(artist, 256, 200, 490);
   }
 
+  /** The slider, once a frame. Gives back whether it is what you are looking at. */
+  private slide(dt: number, p: Dir | null, from: THREE.Vector3, press: boolean) {
+    let at = -1;
+    if (p && this.age > 1) this.steps.forEach((b, i) => { const { x, y, z } = this.v.copy(b.position).sub(from); if (Math.abs(wrap(p.yaw - Math.atan2(x, -z))) < STEP / 2 && Math.abs(p.pitch - 0.03 - Math.atan2(y, Math.hypot(x, z))) < 0.08) at = i; });
+    if (at !== this.on2) { this.on2 = at; this.stare2 = 0; } else if (at >= 0) this.stare2 += dt;
+    if (at >= 0 && (press || this.stare2 > TAKE)) this.detail.set(at);
+    if (this.named !== this.detail.name) { this.named = this.detail.name; this.label.write(`Detail: ${this.named}`, 'look at a block to change it'); }
+    this.label.fade(1);
+    this.steps.forEach((b, i) => { const lit = i <= this.detail.level, k = (lit ? 0.75 : 0.16) + (i === at ? 0.25 * Math.min(1, this.stare2 / TAKE) : 0); (b.material as THREE.MeshBasicMaterial).color.setHSL(0.62 + i * 0.07, 0.85, k * 0.68); });
+    return at >= 0;
+  }
+
   private place(c: Card) {
     const d = FAR - 0.45 * c.near; // (the one you look at comes to meet you)
     c.at.position.set(Math.sin(c.yaw) * Math.cos(c.pitch) * d, Math.sin(c.pitch) * d, -Math.cos(c.yaw) * Math.cos(c.pitch) * d);
     c.face.color.setScalar(c.spoilt ? 0.15 : 0.5 + 0.5 * c.near);
   }
   /** Up again, to choose another. */
-  again() { this.taken = null; this.on = this.next = -1; this.stare = this.age = 0; this.past = []; this.group.visible = true; }
+  again() { this.taken = null; this.on = this.next = -1; this.stare = this.stare2 = this.age = 0; this.on2 = -1; this.past = []; this.group.visible = true; }
   /** That one can't be played. */
   spoil() { if (this.taken) this.taken.spoilt = true; this.again(); }
 
@@ -103,14 +126,14 @@ export class Wall {
     const now = performance.now(); this.age += dt;
     const text = this.taken ? [this.taken.title, 'getting ready'] : [eyes ? 'Look at a song' : 'Turn to face a song', 'when the circle closes, it starts'];
     if (this.told !== text[0]) { this.told = text[0]; this.head.write(text[0], text[1]); }
-    this.head.fade(1);
+    this.head.fade(1); this.slider.visible = !this.taken;
     this.spot.visible = false;
     if (this.taken) { for (const c of this.cards) { c.near += ((c === this.taken ? 1 : 0) - c.near) * (1 - Math.exp(-dt / 0.15)); this.place(c); if (c !== this.taken) c.face.color.multiplyScalar(0.3); } return null; }
     // What is being looked at (only once it has been for a moment: eyes fly over things on their way).
-    const p = eye ?? (eyes ? null : head);
+    const p = eye ?? (eyes ? null : head); const sliding = this.slide(dt, p, from, press); if (sliding) press = false; // (never a song as well)
     if (p) {
       let at = -1, best = press ? 9 : REACH;
-      this.cards.forEach((c, i) => {
+      if (!sliding) this.cards.forEach((c, i) => {
         const { x, y, z } = this.v.copy(c.at.position).sub(from), yaw = Math.atan2(x, -z), pitch = Math.atan2(y, Math.hypot(x, z));
         const q = Math.max(Math.abs(wrap(p.yaw - yaw)) / (ACROSS / 2), Math.abs(p.pitch - pitch) / (DOWN / 2)) * (i === this.on ? 0.8 : 1);
         if (!c.spoilt && q < best) { best = q; at = i; }

@@ -1,0 +1,176 @@
+// @ts-nocheck -- TSL node typings are too strict for swizzles and number arguments.
+// The settings: whole places that the show moves between during a song, so that it never looks like one room for long.
+//
+//   the disco       towers of lights, strings of lamps, and the shiny floor for ever (fill.ts has these)
+//   the causeway    six-sided stone columns in a bowl all round you, heaved up by the song, under three moons
+//   the garden      flowers taller than you, each opening on its own note, in a field of small lights
+//   the tumble      no ground but your own piece of floor: solid things all round that are thrown across from place to
+//                   place, each landing on a kick (we know when it comes, so they are thrown in time to be there)
+//   the works       clockwork as big as houses, every wheel moving on one tooth to the beat
+//
+// You never move: what makes up a place flies apart as the next flies together, every piece its own way.
+// (A whole view that streamed one way would feel like travelling: see calm.ts.)
+import * as THREE from 'three/webgpu';
+import {
+  Fn, attribute, uniform, varying, varyingProperty, positionGeometry, normalGeometry, normalWorld, positionWorld, cameraPosition,
+  vec2, vec3, vec4, float, mix, max, min, abs, exp, pow, dot, sin, cos, atan, floor, fract, length, normalize, smoothstep, step, clamp,
+} from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Score } from '../../src/score/types';
+import { U } from '../../src/render/shaders';
+import { FLOOR } from './room';
+
+const TAU = Math.PI * 2;
+const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+
+/** What the floor is like in each: the size of a tile (m), how far it goes, how bright. And what stands on it. */
+export const PLACES = [
+  { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7 },
+  { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5 },
+  { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9 },
+  { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2 },
+  { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8 },
+] as const;
+
+/** What they share with fill.ts. */
+export interface Song_ { band: (i: any) => any; paint: (h: any) => any; hue: any; light: any; on: Record<string, any>; air: any; BANDS: number }
+
+/** Where a piece is while its place comes together or flies apart: `h` is its own number, `on` 0 to 1. */
+export const flown = (h: any, on: any) => { const u = on.oneMinus(), a = h.mul(91.7); return vec3(sin(a), sin(h.mul(57.3)).mul(0.5).add(0.62), cos(a)).mul(u.mul(u).mul(38)); };
+export const grown = (on: any) => smoothstep(0, 0.4, on);
+const spin = (p: any, a: any, b: any) => { const c = cos(a), s = sin(a), q = vec3(p.x, p.y.mul(c).sub(p.z.mul(s)), p.y.mul(s).add(p.z.mul(c))), d = cos(b), e = sin(b); return vec3(q.x.mul(d).add(q.z.mul(e)), q.y, q.z.mul(d).sub(q.x.mul(e))); };
+const copies = (g: THREE.BufferGeometry, data: Record<string, number[]>) => {
+  const x = new THREE.InstancedBufferGeometry(); x.index = g.index; for (const k of Object.keys(g.attributes)) x.setAttribute(k, g.attributes[k]);
+  for (const k in data) { x.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(data[k]), 4)); x.instanceCount = data[k].length / 4; }
+  return x;
+};
+const LAMP = vec3(0.35, 0.82, 0.45);
+
+export class Places {
+  /** Kicks so far, and how bright the last still is; the beat's number, moving on with a click; the song's time. */
+  private kick = uniform(new THREE.Vector2()); private cog = uniform(0); private now = uniform(0);
+  private from!: THREE.InstancedBufferAttribute; private to!: THREE.InstancedBufferAttribute;
+  private ptr = 0; private last = -1e9; private thrown = 0; private beat = 0;
+  constructor(private S: Song_) {}
+
+  make(): Record<string, THREE.Mesh[]> { return { causeway: [this.causeway()], garden: [this.garden()], tumble: this.tumble(), works: [this.works()] }; }
+
+  update(s: number, score: Score, frontier: number, kicks: number, bright: number, throwing: boolean) {
+    const ev = score.events, beats = score.beats; this.now.value = s; this.kick.value.set(kicks, bright);
+    if (s < this.last - 0.05 || s > this.last + 1) { this.ptr = 0; while (this.ptr < ev.length && ev[this.ptr].t < s) this.ptr++; this.beat = 0; const A = this.from.array, B = this.to.array; for (let i = 0; i < B.length; i += 4) { A[i + 3] = B[i + 3] = -99; } this.from.needsUpdate = this.to.needsUpdate = true; }
+    this.last = s;
+    while (this.beat < beats.length && beats[this.beat].t <= s) this.beat++;
+    const since = this.beat ? s - beats[this.beat - 1].t : 0, k = Math.min(1, since / 0.16); this.cog.value = this.beat + k * k * (3 - 2 * k) + 0.06 * Math.sin(Math.min(since, 0.5) * 38) * Math.exp(-since * 9) * (k >= 1 ? 1 : 0);
+    // Thrown 0.75 s before the kick it lands on.
+    for (; this.ptr < ev.length && ev[this.ptr].t <= s + 0.75 && ev[this.ptr].t < frontier; this.ptr++) if (ev[this.ptr].kind === 'kick' && throwing) this.toss(s, ev[this.ptr].t);
+  }
+  private toss(s: number, land: number) {
+    const A = this.from, B = this.to, n = B.count, r = Math.random;
+    for (let j = 0; j < n / 6; j++) {
+      const i = (this.thrown++ * 7) % n; if (B.getW(i) > s) continue; // (still in the air)
+      const x = B.getX(i), y = B.getY(i), z = B.getZ(i), a = Math.atan2(x, -z) + (r() < 0.5 ? -1 : 1) * (0.25 + r() * 0.6), d = 7 * Math.pow(5, r());
+      A.setXYZW(i, x, y, z, s); B.setXYZW(i, Math.sin(a) * d, FLOOR + 1 + r() * (3 + d * 0.75), -Math.cos(a) * d, land);
+    }
+    A.needsUpdate = B.needsUpdate = true;
+  }
+
+  // ------------------------------------------------------------------ the causeway
+  private causeway() {
+    const { band, paint, hue, light, on, air, BANDS } = this.S, A: number[] = [], B: number[] = [], W = 1.55, far = 66;
+    for (let j = -50; j <= 50; j++) for (let i = -50; i <= 50; i++) {
+      const x = (i + (j & 1) * 0.5) * W * 1.732, z = j * W * 1.5, d = Math.hypot(x, z); if (d < 9.5 || d > far) continue;
+      // Neighbours go up and down together, a few to a clump, so it is land and not noise.
+      const c = Math.floor((x + Math.sin(z * 0.13) * 4) / 8) * 31 + Math.floor((z + Math.sin(x * 0.11) * 4) / 8) * 17, k = chance(i * 7.1 + j * 3.3), up = Math.max(0, d - 17);
+      A.push(x, z, 0.25 + k * 0.5 + up * 0.24 * (0.3 + chance(c + 3) * 1.3) + up * k * 0.06, 0.6 + up * 0.16); B.push(((c % BANDS) + BANDS) % BANDS, k + 2 * Math.floor(chance(c + 9) * 6), (i + j) & 1, d);
+    }
+    const g = copies(new THREE.CylinderGeometry(W * 0.96, W * 0.96, 1, 6, 1).translate(0, 0.5, 0), { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial(), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4');
+    const lv = varyingProperty('float', 'vLvl'), high = varyingProperty('float', 'vHigh'), own = varying(b, 'vOwn');
+    m.positionNode = Fn(() => {
+      const l = band(b.x).x, flip = fract(b.z.add(this.kick.x).mul(0.5)).mul(2), h = a.z.add(l.mul(a.w)).add(flip.mul(this.kick.y).mul(0.25)), u = on.causeway, leap = air.x.mul(air.x.oneMinus()).mul(4).mul(fract(b.y.mul(7.3)).mul(a.w.mul(1.6)).add(0.3)), p = positionGeometry; lv.assign(l.mul(0.8).add(flip.mul(this.kick.y).mul(0.55))); high.assign(h.mul(p.y.sub(1)));
+      return vec3(p.x.mul(grown(u)).add(a.x), p.y.mul(h).mul(u).add(leap).add(FLOOR), p.z.mul(grown(u)).add(a.y)).add(flown(b.y, u).mul(vec3(0.3, 0.5, 0.3)));
+    })();
+    const top = step(0.5, normalWorld.y), r = length(positionGeometry.xz).div(W), col = paint(hue.add(own.y.mul(0.055))), lit = dot(normalWorld, LAMP).mul(0.5).add(0.5), rim = smoothstep(0.72, 0.86, r);
+    const face = col.mul(lit.mul(0.1).add(0.02)).add(paint(hue.add(own.y.mul(0.055)).add(0.12)).mul(exp(high.mul(1.7))).mul(lv.mul(lv).mul(0.9).add(0.03)).mul(lit.mul(0.7).add(0.3))), lid = col.mul(lv.mul(lv).mul(0.9).add(0.05)).add(col.mul(rim.mul(lv.mul(1.3).add(0.12))));
+    m.colorNode = mix(face, lid, top).mul(exp(own.w.mul(-0.008))).mul(light).mul(grown(on.causeway));
+    return new THREE.Mesh(g, m);
+  }
+
+  // ------------------------------------------------------------------ the garden
+  private garden() {
+    const { band, paint, hue, light, on, BANDS } = this.S, mark = (g: THREE.BufferGeometry, part: number, turn = 0) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = part; a[i * 2 + 1] = turn; } g.setAttribute('aPart', new THREE.BufferAttribute(a, 2)); return g; };
+    // Parts: 0 the stalk (y 0 to 1), 1 the petals (x across, y along, each at its own turn), 2 the heart, 3 the leaves.
+    const petal = () => { const g = new THREE.PlaneGeometry(1, 1, 2, 5).translate(0, 0.5, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (Math.sin(Math.PI * Math.pow(y, 0.75)) * 0.62 + 0.06)); } return g; };
+    const g0 = mergeGeometries([mark(new THREE.CylinderGeometry(0.5, 1, 1, 6, 9, true).translate(0, 0.5, 0), 0), ...Array.from({ length: 12 }, (_, i) => mark(petal(), 1, (i / 6) * TAU + (i > 5 ? 0.52 : 0))), mark(new THREE.IcosahedronGeometry(0.24, 1), 2), ...[0.6, 3.6].map(t => mark(petal(), 3, t))]);
+    const A: number[] = [], B: number[] = [];
+    for (let i = 0; i < 150; i++) { const a = i * 2.39996, d = 5.5 + 50 * Math.pow((i + 0.5) / 150, 0.8) + chance(i) * 2; A.push(Math.sin(a) * d, -Math.cos(a) * d, (1.3 + d * 0.21) * (0.6 + chance(i + 4) * 0.8), (0.5 + d * 0.042) * (0.7 + chance(i + 7) * 0.7)); B.push((i * 7) % BANDS, chance(i + 11), chance(i + 13), a); }
+    const g = copies(g0, { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), part = attribute('aPart', 'vec2'), n = varyingProperty('vec3', 'vNor'), lv = varyingProperty('float', 'vLvl');
+    m.positionNode = Fn(() => {
+      const p = positionGeometry, l = band(b.x).x, t = U.showTime, is = (k: number) => step(abs(part.x.sub(k)), 0.5), u = on.garden, tall = a.z.mul(u), big = a.w.mul(grown(u)); lv.assign(l);
+      // The stalk leans and sways: everything on it goes with it.
+      const bend = (y: any) => { const k = y.mul(y), w = sin(t.mul(b.y.mul(0.5).add(0.5)).add(b.z.mul(TAU))).mul(0.09).add(0.16); return vec3(sin(b.w.mul(5)).mul(k).mul(w), y, cos(b.w.mul(5)).mul(k).mul(w)).mul(vec3(tall, tall, tall)); };
+      const turn = part.y.add(b.z.mul(6)), out = vec3(sin(turn), 0, cos(turn)), side = vec3(cos(turn), 0, sin(turn).negate()), inner = step(3.67, part.y.add(3.14).mod(TAU).add(step(6.4, part.y))), up = vec3(0, 1, 0);
+      const th = mix(float(0.3), float(1.45), l).sub(p.y.mul(0.5)).add(p.y.mul(l).mul(0.75)).sub(step(6.4, part.y).mul(0.3)), reach = p.y.mul(1.25);
+      const open = out.mul(sin(th).mul(reach)).add(up.mul(cos(th).mul(reach))).add(side.mul(p.x.mul(b.y.mul(0.5).add(0.75)))), petal = bend(float(1)).add(open.mul(big));
+      const stalk = bend(p.y).add(vec3(p.x, 0, p.z).mul(a.w.mul(0.09))), heart = bend(float(1)).add(p.mul(big).mul(l.mul(0.7).add(0.9))).add(up.mul(big.mul(0.14)));
+      const la = p.y.mul(1.2).add(0.5), leaf = bend(float(0.3)).add(out.mul(sin(la).mul(p.y)).add(up.mul(cos(la).mul(p.y))).mul(tall.mul(0.3))).add(side.mul(p.x).mul(tall.mul(0.14)));
+      n.assign(out.mul(cos(th).negate()).add(up.mul(sin(th))).mul(is(1)).add(normalGeometry.mul(is(0).add(is(2)))).add(up.mul(is(3))));
+      return stalk.mul(is(0)).add(petal.mul(is(1))).add(heart.mul(is(2))).add(leaf.mul(is(3))).add(vec3(a.x, FLOOR, a.y));
+    })();
+    const k = varying(part.x, 'vKind'), y = varying(positionGeometry.y, 'vAlong'), x = varying(positionGeometry.x, 'vAcross'), own = varying(b.y, 'vOwn'), d = varying(length(a.xy), 'vFar'), is = (q: number) => step(abs(k.sub(q)), 0.5), lit = abs(dot(normalize(n), LAMP)).mul(0.6).add(0.4);
+    const c1 = paint(hue.add(own.mul(0.6))), c2 = paint(hue.add(own.mul(0.6)).add(0.22)), vein = exp(abs(x).mul(-26)).mul(0.6).add(0.55);
+    const petals = mix(c2, c1, y).mul(lit).mul(vein).mul(lv.mul(1.5).add(0.2)).add(c1.mul(smoothstep(0.8, 1, y)).mul(lv)), stem = paint(hue.add(0.3)).mul(lit).mul(0.1).add(c2.mul(exp(abs(fract(y.mul(2).sub(U.beatPhase)).sub(0.5)).mul(-16))).mul(0.35).mul(is(0)));
+    m.colorNode = petals.mul(is(1)).add(stem.mul(is(0).add(is(3).mul(1.5)))).add(mix(c2, vec3(1, 0.95, 0.8), 0.6).mul(lv.mul(1.6).add(0.3)).mul(is(2))).mul(exp(d.mul(-0.011))).mul(light);
+    return new THREE.Mesh(g, m);
+  }
+
+  // ------------------------------------------------------------------ the tumble
+  private tumble() {
+    const { band, paint, hue, light, on, BANDS } = this.S, N = 150, F: number[] = [], T: number[] = [], B: number[] = [];
+    for (let i = 0; i < N; i++) { const a = i * 2.39996, d = 7 * Math.pow(5, chance(i + 2)), y = FLOOR + 1 + chance(i + 5) * (3 + d * 0.75); F.push(Math.sin(a) * d, y, -Math.cos(a) * d, -99); T.push(Math.sin(a) * d, y, -Math.cos(a) * d, -99); B.push((i * 11) % BANDS, chance(i + 1), chance(i + 9), i); }
+    const shapes = [new THREE.BoxGeometry(1.3, 1.3, 1.3), new THREE.IcosahedronGeometry(0.95, 0), new THREE.TorusGeometry(0.75, 0.3, 10, 24), new THREE.CylinderGeometry(0.1, 0.9, 1.5, 4)];
+    this.from = new THREE.InstancedBufferAttribute(new Float32Array(F), 4); this.to = new THREE.InstancedBufferAttribute(new Float32Array(T), 4); for (const x of [this.from, this.to]) x.setUsage(THREE.DynamicDrawUsage);
+    // (One list of places for all four shapes: each shape draws every fourth.)
+    return shapes.map((s, q) => {
+      const g = copies(s, { aB: B }); g.setAttribute('aFrom', this.from); g.setAttribute('aTo', this.to);
+      const m = new THREE.MeshBasicNodeMaterial(), a = attribute('aFrom', 'vec4'), z = attribute('aTo', 'vec4'), b = attribute('aB', 'vec4'), n = varyingProperty('vec3', 'vNor'), glow = varyingProperty('float', 'vGlow');
+      m.positionNode = Fn(() => {
+        const u = clamp(this.now.sub(a.w).div(z.w.sub(a.w).max(0.1)), 0, 1).toVar(), k = u.mul(mix(float(1), u, 0.35)), hit = exp(max(this.now.sub(z.w), 0).mul(-4)).mul(step(1, u)).mul(step(0, z.w)), l = band(b.x).x, d = length(z.xyz);
+        const at = mix(a.xyz, z.xyz, k).add(vec3(0, u.mul(u.oneMinus()).mul(d.mul(0.55).add(4)), 0)), t = this.now.mul(b.y.mul(0.5).add(0.15)), way = (v: any) => spin(v, t.add(u.mul(TAU)).add(b.z.mul(9)), t.mul(0.7).add(u.mul(TAU)).add(b.y.mul(9)));
+        const mine = step(abs(fract(b.w.sub(q).div(4)).sub(0)), 0.01), size = d.mul(0.035).add(0.35).mul(b.z.mul(0.9).add(0.6)).mul(hit.mul(0.45).add(l.mul(0.25)).add(1)).mul(grown(on.tumble)).mul(mine);
+        glow.assign(hit.mul(1.5).add(l.mul(0.6))); n.assign(way(normalGeometry)); return way(positionGeometry).mul(size).add(at).add(flown(b.y, on.tumble));
+      })();
+      const own = varying(b.y, 'vOwn'), N3 = normalize(n), v = normalize(cameraPosition.sub(positionWorld)), lit = dot(N3, LAMP).mul(0.5).add(0.5), col = paint(hue.add(own.mul(0.6)));
+      m.colorNode = col.mul(lit.mul(lit).mul(0.65).add(0.05).add(glow.mul(0.65))).add(col.add(0.2).mul(pow(abs(dot(N3, v)).oneMinus().clamp(0, 1), 3)).mul(0.7)).add(pow(max(dot(N3, normalize(v.add(LAMP))), 0), 50).mul(0.8)).add(glow.mul(glow).mul(0.12)).mul(light);
+      return new THREE.Mesh(g, m);
+    });
+  }
+
+  // ------------------------------------------------------------------ the works
+  private works() {
+    const { band, paint, hue, light, on, BANDS } = this.S, TEETH = 16, outline = new THREE.Shape();
+    for (let i = 0; i < TEETH; i++) for (const [o, r] of [[-0.3, 0.84], [-0.17, 1], [0.17, 1], [0.3, 0.84]]) { const a = ((i + o) / TEETH) * TAU; i || o > -0.3 ? outline.lineTo(Math.sin(a) * r, Math.cos(a) * r) : outline.moveTo(Math.sin(a) * r, Math.cos(a) * r); }
+    for (let i = 0; i < 5; i++) { const h = new THREE.Path(), a0 = ((i + 0.12) / 5) * TAU, a1 = ((i + 0.88) / 5) * TAU; for (let j = 0; j <= 6; j++) { const a = a0 + ((a1 - a0) * j) / 6; j ? h.lineTo(Math.sin(a) * 0.66, Math.cos(a) * 0.66) : h.moveTo(Math.sin(a) * 0.66, Math.cos(a) * 0.66); } for (let j = 6; j >= 0; j--) { const a = a0 + ((a1 - a0) * (0.15 + (0.7 * j) / 6)); h.lineTo(Math.sin(a) * 0.26, Math.cos(a) * 0.26); } h.closePath(); outline.holes.push(h); }
+    const wheel = new THREE.ExtrudeGeometry(outline, { depth: 0.16, bevelEnabled: false }).translate(0, 0, -0.08), A: number[] = [], B: number[] = [];
+    // Trains of wheels, each driving the next: a big one, then smaller and bigger by turns, up and over and down again.
+    for (let t = 0, i = 0; t < 7; t++) {
+      const a0 = (t / 7) * TAU + 0.3, d = 27 + (t % 3) * 12; let x = 0, y = 0, r = 0, way = 1;
+      for (let j = 0; j < 6; j++, i++) {
+        const q = d * (0.1 + chance(i + 3) * 0.13), lean = [0.5, -0.5, 0.9, -0.2, 0.3, -0.8][j] + (chance(i) - 0.5) * 0.4;
+        if (j) { x += Math.cos(lean) * (r + q) * 0.93; y += Math.sin(lean) * (r + q) * 0.93; way = -way; } else y = q * 0.7; r = q;
+        const a = a0 + (x - d * 0.35) / d; A.push(Math.sin(a) * d, FLOOR + Math.max(y, q * 0.5), -Math.cos(a) * d, q); B.push((i * 7) % BANDS, chance(i + 21), way, a);
+      }
+    }
+    const g = copies(wheel, { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial(), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), n = varyingProperty('vec3', 'vNor'), v = varyingProperty('vec4', 'vInfo');
+    m.positionNode = Fn(() => {
+      const u = on.works, turn = this.cog.div(TEETH).mul(TAU).mul(b.z).add(b.y.mul(6)).add(u.oneMinus().mul(5)), c = cos(turn), s = sin(turn), roll = (q: any) => vec3(q.x.mul(c).add(q.y.mul(s)), q.y.mul(c).sub(q.x.mul(s)), q.z), C = cos(b.w), D = sin(b.w), face = (q: any) => vec3(q.x.mul(C).sub(q.z.mul(D)), q.y, q.x.mul(D).add(q.z.mul(C)));
+      const p = roll(positionGeometry); n.assign(face(roll(normalGeometry))); v.assign(vec4(positionGeometry.xy, b.y, band(b.x).x));
+      return face(p.mul(a.w).mul(grown(u))).add(a.xyz).add(flown(b.y, u));
+    })();
+    const r = length(v.xy), ang = atan(v.x, v.y).div(TAU).add(0.5), N3 = normalize(n), eye = normalize(cameraPosition.sub(positionWorld)), lit = dot(N3, LAMP).mul(0.5).add(0.5), col = paint(hue.add(v.z.mul(0.45)));
+    // A ring of lamps on each, one to a tooth, lit round as far as its band is loud; and metal that catches the light.
+    const j = floor(ang.mul(TEETH)).add(0.5), cell = vec2(fract(ang.mul(TEETH)).sub(0.5).mul(TAU / TEETH).mul(0.75), r.sub(0.75)), bulb = smoothstep(0.065, 0.04, length(cell)), lamp = smoothstep(j.div(TEETH).sub(0.03), j.div(TEETH).add(0.03), v.w);
+    const brushed = sin(r.mul(190)).mul(0.06).add(1), metal = mix(vec3(0.5), col, 0.65).mul(lit.mul(lit).mul(0.3).add(0.035)).mul(brushed).add(pow(abs(dot(N3, normalize(eye.add(LAMP)))), 24).mul(0.45)), edge = smoothstep(0.82, 0.86, r).mul(0.16).add(smoothstep(0.24, 0.2, r).mul(0.25));
+    m.colorNode = metal.add(col.mul(edge).mul(this.kick.y.mul(2).add(0.5))).mul(bulb.oneMinus()).add(mix(col, vec3(1), lamp.mul(0.25)).mul(bulb).mul(lamp.mul(1.5).add(0.1))).mul(light);
+    return new THREE.Mesh(g, m);
+  }
+}

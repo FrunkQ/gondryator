@@ -29,10 +29,11 @@ import { Reuse } from './reuse';
 import { Sign } from './sign';
 import { Song } from './song';
 import { Steady } from './steady';
+import { Detail } from './detail';
 import { MOST, Wall } from './wall';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
-const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry', '--yaw'];
+const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry', '--yaw', '--detail'];
 const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -105,6 +106,7 @@ async function main() {
   const draw = (f: any, part: number) => {
     // (three.js sends the sprites' new places to the card once a frame, and only its own animation loop, which we don't use, counts frames.)
     const nf = (renderer as any)._nodes.nodeFrame; nf.update(); (renderer.info as any).frame = nf.frameId;
+    if (show?.group.visible) show.views(renderer, scene); // (what its mirrors show)
     for (let k = 0; k < 2; k++) {
       const e = f.eyes.slice(k * 11, k * 11 + 11), { rt, cam } = eyes[k], n = cam.near;
       m4.compose(p.set(e[0], e[1], e[2]), q.set(e[3], e[4], e[5], e[6]), one).premultiply(faceInv).decompose(cam.position, cam.quaternion, cam.scale);
@@ -142,6 +144,7 @@ async function main() {
   };
   if (!choose) await open(file ?? music.test);
   const settled = new SettledGaze(), pace = new Pace(flat ? null : here(process.env.EYES ?? 'eyes.json'), say, Number(value('--hurry') ?? 1)); scene.add(pace.group);
+  const detail = new Detail(flat ? null : here(process.env.DETAIL ?? 'detail.json'), say, value('--detail') === undefined ? undefined : Number(value('--detail')));
   let eyesOn = true, lids: Lids | null = null;
   const steady = new Steady();
   const lookOf = (f: any, dt: number): Look => {
@@ -158,7 +161,7 @@ async function main() {
   const prepare = async (score: Score) => {
     const s = new CalmShow(score);
     if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
-    s.pinSolo = value('--solo') ?? null;
+    s.pinSolo = value('--solo') ?? null; s.detail = detail.amount;
     s.vis.applyScene(s.vis.makeScene());
     s.mode = Number(value('--mode') ?? 0);
     const t1 = performance.now();
@@ -184,9 +187,9 @@ async function main() {
   Song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, S choose a song, + and - eye speed, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
   lids = new Lids(say);
-  const wall = choose ? new Wall() : null;
+  const wall = choose ? new Wall(detail) : null;
   let choosing = !!wall, songs = false;
   if (wall) {
     scene.add(wall.group);
@@ -198,7 +201,7 @@ async function main() {
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -260,7 +263,7 @@ async function main() {
     if (!preparing) { preparing = hear(song).then(() => prepare(song.score)); preparing.catch(e => { failed = e; }); }
     // (A few frames with everything in them first, so the slow first drawing of each thing is over before the music.)
     if (show && !playing && warm-- > 0) { (show as CalmShow).warming = true; (show as CalmShow).update(-0.1, dt, look, false); sign.fade(1); draw(f, part); xr.show(shown); stats.skip(); await tick(); continue; }
-    if (show) (show as CalmShow).warming = false;
+    if (show) { (show as CalmShow).warming = false; (show as CalmShow).detail = detail.amount; }
     if (show && !playing && ours) { song.play(Number(value('--from') ?? 0)); playing = true; signUntil = wall_ + 4; busyUntil = t0 + 1500; sign.write(title, eyesOn && look.eye!.w > 0 ? 'following your eyes' : 'following your head'); }
     if (show && playing) {
       let s = song.now() + LEAD;
