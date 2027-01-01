@@ -114,6 +114,8 @@ src/
               curtains.ts  the Minterator's endings, each timed backwards from the song's last note: lava lamp, TV switch-off, film burn, llama
                            sunset, the glitterball after the party, a cassette running down (`?end=lava` picks one)
               loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time
+              showpieces.ts  small raymarched worlds (a jelly, a lantern, a puzzle, a storm in a jar, windows), each written once as "what colour is it along
+                           this ray?", so that a headset or a screen can show it; so far only vr/ does
               noise.ts, grain.ts  soft noise and blue noise, made once: look noise up here, because working it out in a big shader is slow to run
                            and can freeze the page while it builds
               foliage.ts   leaves: crowns, hedges and cypresses, on real limbs; models-street.ts  the low rows and streets between the tall houses
