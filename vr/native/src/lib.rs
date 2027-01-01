@@ -96,7 +96,7 @@ struct Running {
     images: Vec<ID3D12Resource>,
     size: (u32, u32),
     set: xr::ActionSet,
-    press: [xr::Action<bool>; 3],
+    press: [xr::Action<bool>; 4],
     gaze: Option<(xr::Action<xr::Posef>, xr::Space)>,
     on: bool,
     focused: bool,
@@ -408,14 +408,14 @@ pub fn start(width: u32, height: u32, want_hz: f64) -> Result<Started> {
         }));
         let images = ok!("the headset's pictures", chain.enumerate_images()).into_iter().map(|p| unsafe { ID3D12Resource::from_raw_borrowed(&(p as *mut c_void)).unwrap().clone() }).collect();
 
-        // Buttons (next test, eyes on or off, face forward), and the eyes.
+        // Buttons (next test, eyes on or off, face forward, the songs), and the eyes.
         let set = ok!("buttons", inst.create_action_set("main", "Gondryator", 0));
-        let press = [ok!("buttons", set.create_action::<bool>("next", "Next test", &[])), ok!("buttons", set.create_action::<bool>("eyes", "Eyes on or off", &[])), ok!("buttons", set.create_action::<bool>("front", "Face forward", &[]))];
+        let press = [ok!("buttons", set.create_action::<bool>("next", "Next test", &[])), ok!("buttons", set.create_action::<bool>("eyes", "Eyes on or off", &[])), ok!("buttons", set.create_action::<bool>("front", "Face forward", &[])), ok!("buttons", set.create_action::<bool>("songs", "Choose another song", &[]))];
         let path = |p: &str| inst.string_to_path(p);
         let offers: [(&str, &[(usize, &str)]); 3] = [
-            ("/interaction_profiles/khr/simple_controller", &[(0, "/user/hand/right/input/select/click"), (1, "/user/hand/left/input/select/click"), (2, "/user/hand/right/input/menu/click")]),
-            ("/interaction_profiles/oculus/touch_controller", &[(0, "/user/hand/right/input/a/click"), (1, "/user/hand/left/input/x/click"), (2, "/user/hand/right/input/b/click")]),
-            ("/interaction_profiles/valve/index_controller", &[(0, "/user/hand/right/input/a/click"), (1, "/user/hand/left/input/a/click"), (2, "/user/hand/right/input/b/click")]),
+            ("/interaction_profiles/khr/simple_controller", &[(0, "/user/hand/right/input/select/click"), (1, "/user/hand/left/input/select/click"), (2, "/user/hand/right/input/menu/click"), (3, "/user/hand/left/input/menu/click")]),
+            ("/interaction_profiles/oculus/touch_controller", &[(0, "/user/hand/right/input/a/click"), (1, "/user/hand/left/input/x/click"), (2, "/user/hand/right/input/b/click"), (3, "/user/hand/left/input/y/click")]),
+            ("/interaction_profiles/valve/index_controller", &[(0, "/user/hand/right/input/a/click"), (1, "/user/hand/left/input/a/click"), (2, "/user/hand/right/input/b/click"), (3, "/user/hand/left/input/b/click")]),
         ];
         for (profile, keys) in offers {
             let mut b = vec![];
@@ -455,7 +455,7 @@ pub struct Frame {
     pub head: Vec<f64>,
     /// Which way the eyes look (a unit vector in the room), or empty when nobody can tell.
     pub gaze: Vec<f64>,
-    /// Buttons pressed since the last frame: next, eyes, front.
+    /// Buttons pressed since the last frame: next, eyes, front, songs.
     pub pressed: Vec<bool>,
     pub focused: bool,
 }
@@ -468,7 +468,7 @@ pub fn frame() -> Result<Frame> {
     STATE.with_borrow_mut(|st| {
         let inst = st.instance.as_ref().map(|i| i.0.clone()).ok_or_else(|| Error::from_reason("no headset"))?;
         let r = st.run.as_mut().ok_or_else(|| Error::from_reason("not started"))?;
-        let mut f = Frame { state: "idle".into(), period: 0.0, eyes: vec![], head: vec![], gaze: vec![], pressed: vec![false; 3], focused: false };
+        let mut f = Frame { state: "idle".into(), period: 0.0, eyes: vec![], head: vec![], gaze: vec![], pressed: vec![false; 4], focused: false };
         let mut buf = xr::EventDataBuffer::new();
         while let Some(e) = ok!("events", inst.poll_event(&mut buf)) {
             match e {

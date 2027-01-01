@@ -47,6 +47,8 @@ export class Pace {
     this.kept.step = Math.max(0, Math.min(STEPS.length - 1, this.kept.step + by)); this.kept.no = []; this.save(); this.stop(REST);
     this.news = `Eyes at ${STEPS[this.kept.step]} times the usual speed`; this.say(this.news);
   }
+  /** The music has stopped: nothing to ask about for now. */
+  calmDown() { if (this.phase !== 'rest') this.stop(REST); this.news = ''; }
   private stop(rest: number) { this.phase = 'rest'; this.left = this.rest(rest); this.group.visible = false; }
 
   answer(better: boolean) {

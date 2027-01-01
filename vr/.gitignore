@@ -4,3 +4,4 @@ mock/target/
 *.png
 dist-*/
 eyes.json
+music.json

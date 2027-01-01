@@ -8,7 +8,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 1. Connect the headset to the PC with Steam Link, so that SteamVR is running.
 2. For your eyes to steer it: in SteamVR's Steam Link settings, turn on "Share eye tracking data to other apps on this PC"
    Without it the show follows your head.
-3. Double-click `Minterator-VR.cmd`, or drop a song on it.
+3. Double-click `Minterator-VR.cmd` and choose a song with your eyes (below), or drop a song on it.
 4. Close any menu in the headset. The music waits until the app is in front, and both the sign in the headset and the black
    window say so. No picture at all? The window, and `last-run.log`, say whether the headset is showing the app.
 
@@ -18,7 +18,25 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Eyes on or off | Left X | E |
 | Turn the show to face you | Right B | F |
 | Play even behind a menu | | P |
+| Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
+
+## Choosing a song with your eyes
+
+Covers hang in front of you. Look at one, shut your eyes for about half a second, open them, and it starts. They come back
+when the song ends. The show is made ready while you choose, so a song starts a second or two after the blink.
+
+- **For blinks:** in SteamVR's settings, set Advanced Settings to Show, then under Steam Link turn on "Enable OSC".
+  OpenXR's gaze goes on pointing somewhere while you blink, but this way SteamVR (2.18.2 or newer, with a Steam Frame) tells
+  other programs on this PC how closed your eyes are. The app listens on ports 9000 and 9015 of this PC only. VRChat uses 9000
+  too, so not both at once.
+- **Without it:** keep looking at a song for two and a half seconds. Without eye tracking, turn your head to it. Right A
+  always chooses what you are looking at.
+- **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
+  own, and a library to find a varied handful in, one to an artist. A library on a drive that is away is left out until it
+  is back. Without the file it offers what is in your Music and Downloads folders. `--test` plays its `test` song straight away.
+
+## The comfort tests
 
 The show comes first, then the comfort tests: **1** bursts everywhere, each with its own centre; **2** the same bursts from
 one centre; **3** test 2 with stars fixed to the room behind; and **an eye check** (yellow: where your eyes are now, blue:

@@ -1,5 +1,5 @@
 @echo off
-rem Double-click for the demo song, or drop a song on this file. Connect the headset first.
+rem Double-click to choose a song in the headset, or drop a song on this file. Connect the headset first.
 title Minterator in the headset
 cd /d "%~dp0"
 where node >nul 2>nul || (echo Node is missing: get it from https://nodejs.org & pause & exit /b 1)
