@@ -185,6 +185,11 @@ export class CalmShow {
     const from = left > 6 && left < 20 && v.rand() < 0.5 ? ['the appointment', 'flame'] as Solo[] : SOLO_FOR[label] ?? SOLO_FOR.verse;
     return from.slice().sort((a, b) => (v.soloUsed.get(a) ?? -1) - (v.soloUsed.get(b) ?? -1))[0];
   }
+  /** Give back what the card holds for it. */
+  letGo() {
+    for (const top of [this.group, this.sky]) top.traverse((o: any) => { if (!o.isMesh) return; o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } if (o.isInstancedMesh) o.dispose(); });
+    for (const k of ['wave', 'notes', 'scroll']) this.V[k]?.dispose?.();
+  }
   get showing(): string[] { return [...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
