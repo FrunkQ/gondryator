@@ -10,6 +10,7 @@
 //   --trace lists where the time of every late frame went (with a headset, real or stand-in)
 //   --solo flame holds one of the big single ideas on (solos.ts); --hurry 8 asks about your eyes eight times as soon
 //   --yaw 90 turns the head that many degrees right for the pictures
+//   --ahead 20 plays that many seconds up to each picture instead of 6; LOOK=sun looks at the rain's sun (payoffs.ts) once it is ready
 //   --elements 45,12 holds some elements on; --run 20 stops after that many seconds; --from 60 starts there
 import './shims';
 import { acceptCanvases } from './shims';
@@ -23,7 +24,7 @@ import { SettledGaze } from '../../src/ui/eyes';
 import { emptyScore, type Score } from '../../src/score/types';
 import { buildTogether, tuneRenderer } from '../../src/render/three-tuning';
 import { CalmShow, TESTS, type Look } from './calm';
-import { Glass } from './glass';
+import { Glass, seen as onVisor } from './glass';
 import { Lids } from './lids';
 import { Music } from './music';
 import { Pace } from './pace';
@@ -40,7 +41,7 @@ import { STAGES } from './shape';
 import { ELEMENTS } from '../../src/render/visualiser';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
-const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry', '--yaw', '--detail'];
+const args = process.argv.slice(2), VALUED = ['--shots', '--mode', '--size', '--elements', '--run', '--from', '--sky', '--sharp', '--solo', '--hurry', '--yaw', '--ahead', '--detail'];
 const flag = (n: string) => args.includes(n), value = (n: string) => { const i = args.indexOf(n); return i < 0 ? undefined : args[i + 1]; };
 const file = args.find((a, i) => !a.startsWith('--') && !VALUED.includes(args[i - 1]));
 const tick = () => new Promise<void>(r => setImmediate(r)), wait = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -142,8 +143,10 @@ async function main() {
     renderer.setRenderTarget(skyRT); renderer.render(show?.group.visible ? show.sky : nothing, skyCam);
     renderer.setRenderTarget(null);
     const kx = Math.round(skyW * k) / skyW, ky = Math.round(skyH * k) / skyH;
-    glass.wash = show?.group.visible ? show.wash : null;
-    glass.draw(out, part, rays.map(M => m3b.set(kx / (r - l), 0, (kx * l) / (r - l), 0, ky / (d - u), (ky * u) / (d - u), 0, 0, -1).multiply(M).toArray()), eyes.map(({ cam }, k) => { const [l, r, u, d] = f.eyes.slice(k * 11 + 7, k * 11 + 11); return m3.setFromMatrix4(m4.makeRotationFromQuaternion(cam.quaternion)).multiply(m3b.set(r - l, 0, l, 0, d - u, u, 0, 0, -1)).toArray(); }));
+    glass.wash = show?.group.visible ? show.wash : null; glass.rain = show?.group.visible ? show.payoffs.rain : null;
+    const mid = new THREE.Vector3().addVectors(eyes[0].cam.position, eyes[1].cam.position).multiplyScalar(0.5), turned = skyCam.quaternion.clone().invert();
+    glass.draw(out, part, rays.map(M => m3b.set(kx / (r - l), 0, (kx * l) / (r - l), 0, ky / (d - u), (ky * u) / (d - u), 0, 0, -1).multiply(M).toArray()), eyes.map(({ cam }, k) => { const [l, r, u, d] = f.eyes.slice(k * 11 + 7, k * 11 + 11); return m3.setFromMatrix4(m4.makeRotationFromQuaternion(cam.quaternion)).multiply(m3b.set(r - l, 0, l, 0, d - u, u, 0, 0, -1)).toArray(); }),
+      eyes.map(({ cam }, k) => { const [l, r, u, d] = f.eyes.slice(k * 11 + 7, k * 11 + 11); return { seen: onVisor(rays[k].toArray(), p.subVectors(cam.position, mid).applyQuaternion(turned)), lens: [1 / (r - l), 1 / (d - u)] }; }));
   };
 
   const music = new Music(here(process.env.MUSIC ?? 'music.json'), say), choose = !flat && !file && !flag('--test');
@@ -160,17 +163,17 @@ async function main() {
   const steady = new Steady();
   const lookOf = (f: any, dt: number): Look => {
     q.set(f.head[3], f.head[4], f.head[5], f.head[6]); m4.makeRotationFromQuaternion(q).premultiply(faceInv); eul.setFromRotationMatrix(m4, 'YXZ');
-    let raw: Look['raw'] = null;
+    let raw: Look['raw'] = null; const roll = eul.z;
     const g = steady.feed(f.gaze.length ? p.set(f.gaze[0], f.gaze[1], f.gaze[2]).normalize() : null, !!lids?.down, dt);
     if (g) { p.copy(g).transformDirection(faceInv); raw = { yaw: Math.atan2(p.x, -p.z), pitch: Math.asin(Math.max(-1, Math.min(1, p.y))) }; }
     // (Its clock run faster or slower makes it settle sooner or later; a blink is as long as ever.)
     settled.feed(raw, raw ? dt * pace.speed : dt);
-    return { yaw: -eul.y, pitch: eul.x, eye: eyesOn ? { yaw: settled.yaw, pitch: settled.pitch, w: settled.w } : null, raw };
+    return { yaw: -eul.y, pitch: eul.x, eye: eyesOn ? { yaw: settled.yaw, pitch: settled.pitch, w: settled.w } : null, raw, roll };
   };
   /** Enough of the song heard for the show to begin. */
   const hear = async (x: Song) => { const t = performance.now(); await Promise.race([x.heard, (async () => { while (x.score.frontierSec < Math.min(25, x.seconds)) await wait(20); })()]); say(`Listened ahead in ${Math.round(performance.now() - t)} ms`); };
   const prepare = async (score: Score) => {
-    const s = new CalmShow(score); s.shape.tell = say;
+    const s = new CalmShow(score); s.shape.tell = say; s.payoffs.rain.say = say;
     if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
     s.pinSolo = value('--solo') ?? null; s.detail = detail.amount;
     s.vis.applyScene(s.vis.makeScene());
@@ -198,7 +201,7 @@ async function main() {
   Song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), T the other ride, S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), T the other ride, S choose a song, R rain now, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
   lids = new Lids(say);
   const wall = choose ? new Wall(detail) : null;
   // The train (train-trip.ts) is a ride of its own, with its own way of drawing: while there is a trip, the frame is its.
@@ -215,7 +218,7 @@ async function main() {
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 't' && choosing) ride.set(ride.at + 1); if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 't' && choosing) ride.set(ride.at + 1); if (c === 'r' && show && !trip) { show.payoffs.ask = 'rain'; pace.news = 'Rain'; } if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -359,8 +362,9 @@ class Stats {
 async function rehearse(x: any) {
   const { draw, song, show, lookOf, device, both, w, h } = x, G = globalThis as any, t = Math.tan(0.87);
   const frame = (yaw = (Number(value('--yaw') ?? 0) * Math.PI) / 180) => {
+    const { sun, light } = show.payoffs.rain; if (process.env.LOOK === 'sun' && light.visible) yaw = Math.atan2(sun.x, -sun.z) - 0.1;
     const q = [0, Math.sin(-yaw / 2), 0, Math.cos(yaw / 2)], eye = (d: number) => [d * Math.cos(yaw), 0, d * Math.sin(yaw), ...q, -t, t, t, -t];
-    return { eyes: [...eye(-0.032), ...eye(0.032)], head: [0, 0, 0, ...q], gaze: [Math.sin(yaw + 0.1), 0.05, -Math.cos(yaw + 0.1)] };
+    return { eyes: [...eye(-0.032), ...eye(0.032)], head: [0, 0, 0, ...q], gaze: process.env.LOOK === 'sun' && light.visible ? sun.toArray() : [Math.sin(yaw + 0.1), 0.05, -Math.cos(yaw + 0.1)] };
   };
   x.sign.fade(0); x.faceFront([0, 0, 0, 0, 0, 0, 1]);
   show.warming = true; for (let i = 0; i < 4; i++) { show.update(-0.1, 1 / 120, lookOf(frame(), 1 / 120), false); draw(frame(), 1); } show.warming = false;
@@ -408,9 +412,9 @@ async function rehearse(x: any) {
     }
     return;
   }
-  mkdirSync(here('shots/'), { recursive: true });
+  say(show.shape.story); mkdirSync(here('shots/'), { recursive: true });
   for (const at of value('--shots')!.split(',').map(Number)) {
-    await run(Math.max(0, at - 6), at);
+    await run(Math.max(0, at - Number(value('--ahead') ?? 6)), at);
     draw(frame(), 1); draw(frame(), 1);
     const { px, row } = await pixels(), c = createCanvas(w * 2, h), g = c.getContext('2d'), im = g.createImageData(w * 2, h);
     for (let y = 0; y < h; y++) im.data.set(px.subarray(y * row, y * row + w * 8), y * w * 8);
