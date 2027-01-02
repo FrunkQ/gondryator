@@ -93,8 +93,8 @@ Some of those settings are the website's own backgrounds, built solid so that yo
 (`src/render/solid-forms.ts`, which pairs each with its flat form): the plasma as a room of swelling beads, the truchet tiles
 as a maze of pipes that turns on the beat, the honeycomb, stained glass at four distances, a kaleidoscope with you in the
 middle, and the LED wall as cubes of lights. Some are new: a circuit board as big as a town, where every note runs away along its own tracks; a night meadow, whose flowers open on their own notes while the bass climbs the trees; and a desert of rock columns, where each layer of the rock beats with its own band and each seam shines on its own note. Seven more go in the sky of the other settings when the show calls for them
-(`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies, fire, and the surface of the water over your head. Nothing in
-them drifts one way: they boil where they are. `--bench --compare` times each by itself.
+(`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies or one great one, a planet whose rings are a level meter, fire, and the surface of the water over your head. Nothing in
+them drifts one way: they boil where they are. `--bench --each` times everything by itself: every place, painted element, sky, solo and wash.
 
 They borrow from each other: each may come back wearing another effect as its surface (`COATS`; `COAT=2` holds lava), and a
 setting has something far behind it (`BACK="bass mountains+lightning"`). Now and then, when the song changes mood, a colour lies

@@ -20,6 +20,9 @@
 //     fire           flames with depth, as tall as the bass
 //     nebula         clouds you can see between
 //     galaxy         six wheels of stars, all round, each tilted and turning its own way
+//     great galaxy   one so near that it fills half the sky (no flat form)
+//     stars below    the rest of the night sky, for when there is no ground (no flat form)
+//     planets        a striped planet, whose rings are a level meter, and its moons (no flat form)
 //     bass mountains a range that stands up with the bass, and far behind it peaks that light up like level meters
 //     aurora         curtains hung across the sky
 //     lightning      forked bolts that come down among the mountains on the snares, and light them up
@@ -725,7 +728,7 @@ const clouds: Form['make'] = (F, S, on) => [[150, 0.0042, 0, 0.8], [75, 0.0078, 
 // ------------------------------------------------------------------ galaxy
 /** Each one: how many stars, how big (m), which way and how high it is, how far off, its two tilts, how fast it goes round, its colour. */
 const WHEELS = [[17000, 44, -0.3, 0.5, 92, 0.75, 0.35, 0.075, 0], [6000, 30, 1.35, 0.34, 118, 1.15, -0.5, -0.12, 0.3], [6000, 38, 2.7, 0.62, 120, 0.35, 0.7, 0.1, 0.55], [4500, 24, -1.75, 0.25, 105, 1.3, 0.9, 0.16, 0.75], [3000, 17, 0.55, 0.95, 110, 0.5, -0.9, -0.18, 0.15], [2800, 17, -2.5, 0.8, 100, 0.95, 0.2, 0.17, 0.42]];
-const galaxy: Form['make'] = (F, S, on) => {
+const wheels = (WHEELS: number[][]): Form['make'] => (F, S, on) => {
   const m = glowing(), g = new THREE.InstancedBufferGeometry(), id = uint(instanceIndex), h = (k: number) => hash(id.add(uint(k))), hue = varyingProperty('float', 'vH'), lit = varyingProperty('float', 'vW');
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1.74, -1, 0, 1.74, -1, 0, 0, 2, 0], 3)); g.instanceCount = WHEELS.reduce((n, w) => n + w[0], 0);
   const turned = (w: number[]) => new THREE.Matrix4().makeRotationY(-w[2]).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(w[5], 0, w[6])));
@@ -752,6 +755,48 @@ const galaxy: Form['make'] = (F, S, on) => {
   d.colorNode = S.paint(S.hue.add(r.mul(0.42)).add(own.x)).mul(arm).mul(exp(r.mul(-2.3))).mul(smoothstep(1.05, 0.55, r)).mul(l.mul(0.7).add(0.42)).mul(0.75).add(S.paint(S.hue.add(own.x)).add(0.3).mul(heart).mul(0.6)).mul(S.light).mul(on);
   const disc = new THREE.Mesh(copies(new THREE.PlaneGeometry(2, 2), { aA: A, aB: B, aC: C, aD: D }), d);
   return [disc, new THREE.Mesh(g, m)];
+};
+const galaxy = wheels(WHEELS);
+/** One so near that it fills half the sky, with three small ones about it: for when there is nothing else out there. */
+const greatGalaxy = wheels([[52000, 300, 0.25, 0.62, 330, 0.95, 0.3, 0.03, 0], [3500, 34, -1.5, 0.3, 190, 0.5, -0.9, -0.1, 0.3], [3500, 30, 2.1, 0.45, 180, 1.2, 0.4, 0.12, 0.6], [3000, 26, -2.7, 0.15, 170, 0.35, 0.8, -0.14, 0.45]]);
+
+// ------------------------------------------------------------------ stars below
+/** The other half of the night, under your feet, for when there is no ground. A few of the stars twinkle on the hats. */
+const starsBelow: Form['make'] = (F, S, on) => {
+  const A: number[] = [], B: number[] = []; for (let i = 0; i < 2600; i++) { const y = 0.12 - 1.12 * chance(i * 1.3 + 2), a = chance(i * 2.7 + 9) * TAU, q = Math.sqrt(Math.max(0, 1 - y * y)), d = 420; A.push(Math.sin(a) * q * d, y * d, -Math.cos(a) * q * d, 0.45 + 1.5 * Math.pow(chance(i * 3.9), 9)); B.push(chance(i + 5), chance(i + 77), 0, 0); }
+  const m = glowing(), a = attribute('aA', 'vec4'), b = varying(attribute('aB', 'vec4'), 'vB'), q = varying(positionGeometry.xy, 'vQ'), right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz, above = cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz;
+  m.positionNode = a.xyz.add(right.mul(positionGeometry.x).add(above.mul(positionGeometry.y)).mul(a.w).mul(2));
+  m.colorNode = mix(vec3(0.8, 0.88, 1), S.paint(S.hue.add(b.x)), 0.3).mul(smoothstep(1, 0, length(q).mul(2))).mul(b.y.mul(0.8).add(0.3).add(step(0.85, b.x).mul(S.band(22).x).mul(1.5))).mul(S.light).mul(on);
+  return [new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1), { aA: A, aB: B }), m)];
+};
+
+// ------------------------------------------------------------------ planets
+/** A great striped planet, whose rings are the song: each ringlet as bright as its band, the bass next to the planet and the tune further out. Its moons light with the kick. */
+const planets: Form['make'] = (F, S, on) => {
+  const SUN = normalize(vec3(-0.75, 0.3, 0.35)), R = 88, at = vec3(150, 190, -330), size = grown(on), axis = new THREE.Vector3(0.38, 0.9, 0.22).normalize(), e1 = new THREE.Vector3().crossVectors(axis, new THREE.Vector3(0, 0, 1)).normalize(), e2 = new THREE.Vector3().crossVectors(axis, e1), N = vec3(axis.x, axis.y, axis.z), E1 = vec3(e1.x, e1.y, e1.z), E2 = vec3(e2.x, e2.y, e2.z);
+  const ball = new THREE.SphereGeometry(1, 72, 48), lit = (n: any) => smoothstep(-0.12, 0.75, dot(n, SUN)), edge = (n: any) => pow(dot(n, normalize(cameraPosition.sub(positionWorld))).abs().oneMinus().clamp(0, 1), 3);
+  const m = solid(), n = varying(positionGeometry, 'vN');
+  m.positionNode = positionGeometry.mul(size).mul(R).add(at);
+  m.colorNode = (() => {
+    // Stripes of cloud, each blown its own way a little and back; a seam between two of them shines on its own note.
+    const u = normalize(n), lat = dot(u, N), lon = atan(dot(u, E2), dot(u, E1)).div(TAU), band = lat.mul(7), i = floor(band.add(20)), wind = sin(S.t.mul(0.05).add(i.mul(2.1))).mul(0.05), c = soft(vec2(lon.mul(3).add(wind).add(i.mul(0.37)), lat.mul(1.3))), fine = soft(vec2(lon.mul(8).add(wind.mul(2)), lat.mul(5).add(c.r.mul(0.25)))), stripe = sin(lat.mul(24).add(c.g.mul(5))).mul(0.5).add(0.5);
+    const seam = exp(abs(fract(band.add(c.r.mul(0.5))).sub(0.5)).mul(-15)).mul(F.rings(i.mod(12).add(12), 0.9)), cloud = mix(S.paint(S.hue.add(0.05)), S.paint(S.hue.add(0.3)), stripe).mul(fine.r.mul(0.8).add(0.35)).add(c.a.mul(0.12));
+    return cloud.mul(lit(u)).mul(0.85).add(cloud.mul(0.018)).add(S.paint(S.hue.add(0.2).add(lat.mul(0.3))).add(0.1).mul(seam).mul(1.2)).add(S.paint(S.hue.add(0.5)).mul(edge(u)).mul(lit(u).mul(0.7).add(0.05))).mul(S.light);
+  })();
+  const r = veiled(), ring = new THREE.RingGeometry(1.35, 2.55, 128, 1), q = varying(positionGeometry.xy, 'vQ');
+  r.positionNode = E1.mul(positionGeometry.x).add(E2.mul(positionGeometry.y)).mul(size).mul(R).add(at);
+  r.colorNode = Fn(() => {
+    const d = length(q), k = d.sub(1.35).div(1.2), i = floor(k.mul(20)).clamp(0, 19), l = S.band(i).x, f = fract(k.mul(20)), grain = soft(vec2(d.mul(3.7), 0.3)).r, gap = smoothstep(0, 0.14, f).mul(smoothstep(1, 0.86, f)), division = smoothstep(0.012, 0.03, abs(k.sub(0.62)));
+    // (The planet's shadow lies across them.)
+    const p = E1.mul(q.x).add(E2.mul(q.y)), along = dot(p, SUN), shade_ = mix(0.1, 1, max(step(0, along), smoothstep(0.97, 1.04, length(p.sub(SUN.mul(along)))))), body = gap.mul(division).mul(smoothstep(0, 0.02, k)).mul(smoothstep(1, 0.97, k)), dust = soft(vec2(atan(q.y, q.x).mul(2.2), d.mul(1.4))).g.mul(0.5).add(0.6);
+    const c = S.paint(S.hue.add(k.mul(0.5)).add(0.1)).mul(grain.mul(0.22).add(0.1).mul(shade_).add(l.mul(l).mul(1.05))).mul(dust).mul(body); return vec4(c.mul(S.light), body.mul(grain.mul(0.5).add(0.35))).mul(smoothstep(0, 0.4, on));
+  })();
+  const A: number[] = [], MOONS = [[-2.2, 0.35, 260, 15, 0.1], [-0.75, 0.62, 300, 9, 0.5], [2.5, 0.2, 340, 24, 0.75]]; for (const [a, up, far_, big, h] of MOONS) A.push(Math.sin(a) * Math.cos(up) * far_, Math.sin(up) * far_, -Math.cos(a) * Math.cos(up) * far_, big);
+  const o = solid(), a = attribute('aA', 'vec4'), v = varying(positionGeometry, 'vM'), id = varying(float(instanceIndex), 'vI');
+  o.positionNode = positionGeometry.mul(a.w).mul(size).add(a.xyz);
+  o.colorNode = (() => { const u = normalize(v), ii = floor(id.add(0.5)), c = soft(vec2(atan(u.z, u.x).mul(0.32), u.y.mul(0.6)).add(ii.mul(0.31))), pit = smoothstep(0.35, 0.6, c.g).mul(0.6).add(0.4), hit = F.rings(ii, 1.4), crack = pow(c.b, 6); return vec3(0.5, 0.48, 0.52).mul(c.r.mul(0.7).add(0.3)).mul(pit).mul(lit(u)).add(S.paint(S.hue.add(ii.mul(0.2))).mul(crack.mul(2.2).add(edge(u).mul(0.7))).mul(hit)).mul(S.light); })();
+  const ringMesh = new THREE.Mesh(ring, r); ringMesh.renderOrder = 1;
+  return [new THREE.Mesh(ball, m), new THREE.Mesh(copies(new THREE.SphereGeometry(1, 36, 24), { aA: A }), o), ringMesh];
 };
 
 // ------------------------------------------------------------------ bass mountains
@@ -847,6 +892,9 @@ export const FORMS: Form[] = [
   { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
   { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },
   { name: 'galaxy', element: 31, where: 'sky', wild: 0.25, make: galaxy },
+  { name: 'great galaxy', element: -1, where: 'sky', wild: 0.2, make: greatGalaxy },
+  { name: 'stars below', element: -1, where: 'sky', wild: 0.1, make: starsBelow },
+  { name: 'planets', element: -1, where: 'sky', wild: 0.2, make: planets },
   { name: 'fire', element: 34, where: 'sky', wild: 0.85, make: fire },
   { name: 'caustics', element: 35, where: 'sky', wild: 0.1, make: water },
   { name: 'lightning', element: 5, where: 'sky', wild: 0.95, make: lightning },
