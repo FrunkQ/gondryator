@@ -3,6 +3,9 @@
 A test app for Windows: the website's own effects, drawn by Node on Dawn (Chrome's WebGPU, without Chrome) and handed to
 any OpenXR headset, following your real eyes where the headset shares them. The website doesn't use anything in this folder.
 
+**Just want to try it?** [TRY-IT.md](TRY-IT.md) has the download and every step, eye tracking included. What follows is for
+running it from the source.
+
 ## Try it
 
 1. Connect the headset to the PC with Steam Link, so that SteamVR is running.
@@ -140,5 +143,6 @@ node prove.mjs                       # does Dawn's picture cross over intact?
 node dist/app.mjs --shots 12,35      # pictures of those moments, in shots/ (--mode 1 for a test)
 node dist/app.mjs --skycheck         # is the shared sky where each eye would have drawn it?
 node dist/app.mjs --bench            # how long a frame takes on this card
+node pack.mjs 0.1                   # the download for other people, in release/ (no songs, logs or names go in)
 npm run mock && bash try-mock.sh full   # the whole headset path, with a stand-in for the headset (mock/)
 ```

@@ -14,9 +14,10 @@
   "license": "Unlicense",
   "scripts": {
     "build": "node build.mjs",
-    "native": "cargo build --release --manifest-path native/Cargo.toml && node -e \"process.getBuiltinModule('fs').copyFileSync('native/target/release/gondryator_xr.dll','native/gondryator-xr.node')\"",
+    "native": "node native/build.mjs",
     "mock": "cargo build --release --manifest-path mock/Cargo.toml",
     "start": "node --max-semi-space-size=2 dist/app.mjs",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "pack": "node pack.mjs"
   }
 }

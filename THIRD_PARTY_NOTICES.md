@@ -20,7 +20,7 @@ The standalone build (one HTML file) carries both licence texts in a comment at 
 
 ## Used by the headset version (`vr/`) only
 
-The website includes none of these; `npm install` and `cargo` fetch them.
+The website includes none of these; `npm install` and `cargo` fetch them. The ready-to-run download (`vr/pack.mjs`) includes them, and [Node.js](https://nodejs.org) (MIT), with their licences.
 
 | What | Used for | Licence |
 |---|---|---|
