@@ -359,7 +359,7 @@ export class CalmShow {
     // (An empty pool still costs a draw for each eye.)
     for (const p of [...vis.pools, ...this.kicks, ...this.voices, this.motes, this.sparks]) p.mesh.visible = this.warming || p.items.some(Boolean);
     this.starLight.opacity += (stars - this.starLight.opacity) * (1 - Math.exp(-dt / 0.4));
-    const ground = show ? 0.55 * this.fill.floor : this.mode === 3 ? 0.8 : 0;
+    const ground = show ? 0.55 * this.fill.floor * (1 - this.fill.water) : this.mode === 3 ? 0.8 : 0;
     this.floorLight.opacity += (ground - this.floorLight.opacity) * (1 - Math.exp(-dt / 0.4)); this.floor.visible = this.warming || this.floorLight.opacity > 0.01; 
     this.stars.visible = this.warming || this.starLight.opacity > 0.01;
     const check = this.mode === 4;
@@ -412,8 +412,8 @@ export class CalmShow {
   private voice(t: number, pitch: number, vel: number, stay: number) {
     const r = Math.random, { at } = this, stage = PLACES[this.fill.place].stage, hue = this.vis.palHue().hue, yaw = at.yaw + (r() - 0.5) * 2.4, el = Math.max(-0.1, Math.min(0.95, ((pitch - 60) / 30) * 0.6 + 0.1 + (r() - 0.5) * 0.25));
     const sp = { t0: t, pop: 0.3, grow: 0, wobble: 0, vAz: 0, vEl: 0, spin: 0, az: yaw, el, hue, sat: 0.7, vel };
-    if (stage === 'space' || (stage === 'inside' && r() < 0.5)) this.wheels.add({ ...sp, el: stage === 'space' ? el - 0.25 + (r() - 0.5) * 0.9 : el, life: 2.5 + stay, fadeOut: 2, size: 4 + r() * 5 + vel * 2, spin: (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.5), hue: hue + r() * 0.3, sat: 0.55 });
-    else if (stage === 'floor') { const d = 5 * Math.pow(8, r()); this.beams.add({ ...sp, d, el: Math.asin(FLOOR / d), life: 0.5 + stay * 0.6, pop: 0.12, fadeOut: 0.5 + stay * 0.3, size: (60 / d) * (0.5 + 0.9 * Math.max(0.1, Math.min(1, (pitch - 40) / 50))) * Math.pow(d / 5, 0.4), hue: hue + ((pitch % 12) / 12) * 0.3, sat: 0.85 }); }
+    if (stage === 'space' || (stage === 'circuit' && r() < 0.4) || (stage === 'inside' && r() < 0.5)) this.wheels.add({ ...sp, el: stage === 'space' ? el - 0.25 + (r() - 0.5) * 0.9 : el, life: 2.5 + stay, fadeOut: 2, size: 4 + r() * 5 + vel * 2, spin: (r() < 0.5 ? -1 : 1) * (0.35 + r() * 0.5), hue: hue + r() * 0.3, sat: 0.55 });
+    else if (stage === 'floor' || stage === 'circuit') { const d = 5 * Math.pow(8, r()); this.beams.add({ ...sp, d, el: Math.asin(FLOOR / d), life: 0.5 + stay * 0.6, pop: 0.12, fadeOut: 0.5 + stay * 0.3, size: (60 / d) * (0.5 + 0.9 * Math.max(0.1, Math.min(1, (pitch - 40) / 50))) * Math.pow(d / 5, 0.4), hue: hue + ((pitch % 12) / 12) * 0.3, sat: 0.85 }); }
     else this.lanterns.add({ ...sp, el: Math.max(0.02, el * 0.7), life: 3 + stay, fadeOut: 1.6, size: 1.5 + r() * 1.5 + vel, vEl: 0.012 + r() * 0.012, wobble: 0.003, hue: 0.04 + r() * 0.07 + (r() < 0.25 ? 0.5 : 0), sat: 0.8 });
   }
 

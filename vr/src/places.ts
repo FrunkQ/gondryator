@@ -32,8 +32,8 @@ const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.54
 
 /** What the floor is like in each: the size of a tile (m), how far it goes, how bright. And what stands on it. */
 const ROUND: Record<string, { tile: number; reach: number; bright: number; wild: number }> = {
-  plasma: { tile: 1.5, reach: 6, bright: 0.7, wild: 0.35 }, truchet: { tile: 1.5, reach: 7, bright: 0.8, wild: 0.6 }, 'hex pulse': { tile: 1.5, reach: 8, bright: 0.7, wild: 0.95 },
-  'stained glass': { tile: 1.5, reach: 7, bright: 0.45, wild: 0.35 }, 'fractal kaleidoscope': { tile: 1.5, reach: 5, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
+  plasma: { tile: 1.5, reach: 0, bright: 0.7, wild: 0.35 }, truchet: { tile: 1.5, reach: 7, bright: 0.8, wild: 0.6 }, 'hex pulse': { tile: 1.5, reach: 8, bright: 0.7, wild: 0.95 },
+  'stained glass': { tile: 1.5, reach: 0, bright: 0.45, wild: 0.35 }, 'fractal kaleidoscope': { tile: 1.5, reach: 0, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
 };
 const RANGE = 'bass mountains', GALAXY = 'galaxy';
 export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; /** What it is to stand there (shape.ts). */ stage: Stage; /** Kept for the finale. */ only?: 'finale'; /** Full of plain solid shapes. */ solid?: boolean; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
@@ -50,7 +50,7 @@ export const PLACES: { name: string; parts: readonly string[]; tile: number; rea
   // (For after the last note: endings.ts puts something on it.)
   { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },
   // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
-  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : 'inside') as Stage, ...ROUND[f.name] })),
+  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : f.name === 'circuits' ? 'circuit' : 'inside') as Stage, ...(f.name === 'circuits' ? { backs: [GALAXY] } : {}), ...ROUND[f.name] })),
   // (The kaleidoscope again, with solid things thrown about inside it.)
   { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, stage: 'inside', solid: true, often: 0.25 },
 ];

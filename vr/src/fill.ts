@@ -48,6 +48,7 @@ export class Fill {
   private ptr = 0; private last = -1e9;
   /** Which place this is, since when, and the floor it has. */
   private place_ = 0; private since = -99; private phrase = -1; private size = uniform(1.5); private reach = uniform(900); private bright = uniform(1);
+  /** 1: the ground is not tiles but still water (anywhere but the disco). */ private lake = uniform(0); get water() { return this.lake.value; }
   /** The towers' blocks in the air: how far through (0 to 1), for the vertex shaders. */
   private air = uniform(new THREE.Vector2()); private up = { from: -99, to: -98 };
   private places: Places;
@@ -99,8 +100,9 @@ export class Fill {
     let leap = false, f = this.phrase; const P = score.phrases; if (f >= P.length || (f >= 0 && P[f].t > s)) f = -1; while (f + 1 < P.length && P[f + 1].t <= s) f++;
     if (f !== this.phrase) { const first = this.phrase < 0; this.phrase = f; if (!first && frontier > 0 && s - this.since > 5 && this.level > 0.5) leap = true; }
     const here = PLACES[this.place_], F = this.flash2; for (const p of PARTS) this.want[p] = p === 'tiles' || (here.parts as readonly string[]).includes(p) ? 1 : 0;
-    // (Another size of tile comes in while the floor is dark.)
-    if (this.size.value !== here.tile) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) this.size.value = here.tile; } else F.value = Math.min(1, F.value + dt / 0.25);
+    // (Another size of tile, or another kind of ground, comes in while it is dark.)
+    const lake = here.stage === 'floor' ? 0 : 1;
+    if (this.size.value !== here.tile || this.lake.value !== lake) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) { this.size.value = here.tile; this.lake.value = lake; } } else F.value = Math.min(1, F.value + dt / 0.25);
     this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach ? -dt / 0.9 : dt / 1.8)));
     if (here.reach) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
     // Something big, or a new phrase in the same place: up they go, to land four beats later.
@@ -239,10 +241,14 @@ export class Fill {
     const ck = this.paint(this.hue.add(k2.mul(0.16))), cs = this.paint(this.hue.add(0.42).add(k2.mul(0.12))), cn = this.paint(this.hue.add(k2.mul(0.9)));
     const tiles = ck.mul(kick.mul(1.25)).add(cs.mul(snare.mul(1.15))).add(vec3(0.9, 0.95, 1).mul(hat.mul(1.1))).add(cn.mul(note.mul(0.9).add(0.045))).add(mix(cn, vec3(1), 0.45).mul(spot.mul(1.1)));
     const even = ck.mul(K.y.mul(0.35)).add(cs.mul(S.y.mul(0.3))).mul(0.55);
-    m.colorNode = mix(tiles.mul(lit), even, blur).add(this.paint(this.hue).mul(seam).mul(blur.oneMinus()).mul(0.06)).mul(exp(d.mul(-0.022))).mul(this.flash).mul(this.flash2).mul(this.bright).mul(this.on.tiles).mul(this.light);
+    // Anywhere but the disco: still, dark water. Small glints that come and go where they are, brighter with the tune, and a rim where it ends.
+    const t = U.showTime, calm = smoothstep(0.9, 0.2, aa), wave = sin(p.x.mul(1.3).add(sin(p.y.mul(0.9).add(t.mul(0.31))).mul(1.8))).mul(sin(p.y.mul(1.7).add(sin(p.x.mul(0.8).sub(t.mul(0.27))).mul(1.9)))), glint = pow(wave.max(0), 7).mul(calm).mul(this.band(9).x.mul(0.5).add(this.band(14).x.mul(0.4)).add(0.1)), brim = smoothstep(this.reach.sub(0.12), this.reach.sub(0.05), d).mul(step(this.reach, 120));
+    const water = this.paint(this.hue.add(0.08)).mul(glint.mul(0.8).add(brim.mul(0.5)).add(K.y.mul(0.035)).add(0.012)).mul(exp(d.mul(-0.03)));
+    const floor_ = mix(tiles.mul(lit), even, blur).add(this.paint(this.hue).mul(seam).mul(blur.oneMinus()).mul(0.06)).mul(exp(d.mul(-0.022))).mul(this.bright);
+    m.colorNode = mix(floor_, water, this.lake).mul(this.flash).mul(this.flash2).mul(this.on.tiles).mul(this.light);
     // (You see more of the sky and of the mirrored things at a low angle, as on any wet floor.)
     const low = normalize(cameraPosition.sub(positionWorld)).y.abs(); // (In some places it is only a piece of floor: whole tiles, out as far as `reach`.)
-    const far = length(cell.add(0.5).mul(SIZE)); m.opacityNode = mix(float(0.66), float(0.9), smoothstep(0.05, 0.6, low)).mul(max(step(far, this.reach), step(120, this.reach))).mul(mix(step(max(f.x, f.y), left.mul(1.001)), left, blur));
+    const far = length(cell.add(0.5).mul(SIZE)); m.opacityNode = mix(float(0.66), float(0.9), smoothstep(0.05, 0.6, low)).mul(select(this.lake.greaterThan(0.5), max(step(d, this.reach), step(120, this.reach)).mul(this.gone.oneMinus()), max(step(far, this.reach), step(120, this.reach))).mul(mix(step(max(f.x, f.y), left.mul(1.001)), left, blur)));
     const g = new THREE.Mesh(new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2), m); g.position.y = FLOOR; g.renderOrder = -6;
     return g;
   }
