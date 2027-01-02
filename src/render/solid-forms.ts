@@ -14,6 +14,7 @@
 //     LED wall       cubes of lights with a new pattern every bar, and the Kefrens bars as leaning towers
 //     circuits       you stand on a circuit board as big as a town, and every note runs away along its own tracks (this one has no flat form)
 //     meadow         a night meadow: flowers that open on their own notes, trees the bass runs up into the leaves of, ponds, mushrooms, butterflies, fireflies (no flat form)
+//     desert         rock columns and arches, all cut through the same layers: each layer beats with its own band, each seam shines on its own note (no flat form)
 //   in the sky or on the horizon (round whatever place it is)
 //     caustics       the surface of the water, over your head, with light coming down through it
 //     fire           flames with depth, as tall as the bass
@@ -90,7 +91,7 @@ const RIPPLES = 8, STRIKES = 9, LINES = 24;
 /** What a form's surface can be made of: its own look, or another effect's. */
 export const COATS = ['its own', 'plasma', 'lava', 'stars', 'sparks', 'water light', 'aurora'] as const;
 const WEARS: Record<string, number[]> = {
-  plasma: [0, 2, 3, 5], truchet: [0, 1, 4, 3], 'hex pulse': [0, 1, 5, 2, 4], 'stained glass': [0, 5, 1, 6], 'fractal kaleidoscope': [0, 3, 1, 4, 6], 'bass mountains': [0, 2, 5, 4, 1],
+  plasma: [0, 2, 3, 5], truchet: [0, 1, 4, 3], 'hex pulse': [0, 1, 5, 2, 4], 'stained glass': [0, 5, 1, 6], 'fractal kaleidoscope': [0, 3, 1, 4, 6], 'bass mountains': [0, 2, 5, 4, 1], desert: [0, 2, 1, 5, 4, 6, 3],
 };
 export class Forms {
   /** Where the last bolts of lightning came down: which way round (radians), how far (m), its own number, how long ago (s). */
@@ -144,6 +145,10 @@ export class Forms {
   }
   /** How much light the bolts throw on something that way round from you (in a vertex shader: `x`, `z` its place). */
   flare(x: any, z: any) { const d = normalize(vec2(x, z)); let f: any = float(0); for (let i = 0; i < STRIKES; i++) { const k = this.strikes.element(int(i)); f = f.add(exp(dot(d, vec2(sin(k.x), cos(k.x).negate())).sub(1).mul(26)).mul(exp(max(k.w, 0).mul(-5)))); } return f.min(1.5); }
+  /** How brightly the last notes on a line (see `runs`) still ring. */
+  rings(line: any, fade = 1.1) { const n = this.runs.element(int(line)), one = (a: any, v: any) => smoothstep(0, 0.07, a).mul(exp(a.mul(-fade))).mul(v); return one(n.x, n.y).add(one(n.z, n.w).mul(0.6)).min(1.3); }
+  /** Each kick as a ring of light going out over the ground, from one of three places. */
+  spread(x: any, z: any) { let f: any = float(0); [[-6, -13], [13, -5], [-5, 12]].forEach(([a, b], i) => { const n = this.runs.element(int(i)), d = length(vec2(x.sub(a), z.sub(b))), one = (age: any, v: any) => { const e = d.sub(age.mul(15)); return exp(e.mul(e).mul(-0.35)).mul(exp(age.mul(-1.5))).mul(v); }; f = f.add(one(n.x, n.y)).add(one(n.z, n.w)); }); return f.min(1.4); }
   /** The number of the coat it has on. */ wears(name: string) { return this.worn.get(name)!.coat; }
   /** Whether bolts are falling. */ storm = uniform(0);
 
@@ -438,11 +443,10 @@ const meadow: Form['make'] = (F, S, on) => {
   const PONDS = [[7.5, -10, 4.6], [-15, -13, 6], [-9, 15, 5], [22, 12, 8], [4, -44, 13]], wet = (x: number, z: number) => Math.min(...PONDS.map(([a, b, q]) => Math.hypot(x - a, z - b) - q * (1 + 0.13 * Math.sin(Math.atan2(z - b, x - a) * 3 + a))));
   const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
   const land = (x: number, z: number) => { const q = Math.hypot(x, z), k = ease((q - 9) / 55) * (1 - ease((q - 150) / 60)); return Y + k * ease(wet(x, z) / 9) * (2.4 + 2.4 * Math.sin(x * 0.043 + 1) * Math.cos(z * 0.051) + 1.1 * Math.sin(x * 0.11 + z * 0.07)); };
-  // How brightly the last notes on a line still ring there; and, for a thing with length, the note running along it.
-  const rings = (line: any, fade = 1.1) => { const n = F.runs.element(int(line)), one = (a: any, v: any) => smoothstep(0, 0.07, a).mul(exp(a.mul(-fade))).mul(v); return one(n.x, n.y).add(one(n.z, n.w).mul(0.6)).min(1.3); };
+  const rings = (line: any, fade?: number) => F.rings(line, fade);
   const climbs = (along: any, line: any, go: number, tail: number) => { const n = F.runs.element(int(line)), one = (a: any, v: any) => { const x = along.sub(a.mul(go)); return step(x, 0).mul(exp(x.mul(tail))).mul(v).mul(exp(a.mul(-0.5))); }; return one(n.x, n.y).add(one(n.z, n.w)); };
-  // Each kick spreads through the grass as a ring of light, from one of three places.
-  const FROM = [[-6, -13], [13, -5], [-5, 12]], pulse = (x: any, z: any) => { let f: any = float(0); FROM.forEach(([a, b], i) => { const n = F.runs.element(int(i)), d = length(vec2(x.sub(a), z.sub(b))), one = (age: any, v: any) => { const e = d.sub(age.mul(15)); return exp(e.mul(e).mul(-0.35)).mul(exp(age.mul(-1.5))).mul(v); }; f = f.add(one(n.x, n.y)).add(one(n.z, n.w)); }); return f.min(1.4); };
+  // Each kick spreads through the grass as a ring of light.
+  const pulse = (x: any, z: any) => F.spread(x, z);
   const haze = (c: any, d: any) => mix(c, S.paint(S.hue.add(0.45)).mul(0.035), d.mul(-0.011).exp().oneMinus());
   const breeze = (x: any, z: any, h: any) => vec2(sin(t.mul(0.9).add(h.mul(6.28))).add(sin(x.mul(0.21)).mul(sin(t.mul(0.55)))), cos(t.mul(0.77).add(h.mul(9))).add(sin(z.mul(0.19)).mul(cos(t.mul(0.47)))));
 
@@ -572,6 +576,99 @@ const meadow: Form['make'] = (F, S, on) => {
   fm.positionNode = xp.add(right.mul(positionGeometry.x).add(above.mul(positionGeometry.y)).mul(fd.mul(0.0042).add(0.045)).mul(grown(on))); fm.colorNode = (() => { const d = length(xv).mul(2), g_ = exp(d.mul(d).mul(-26)).mul(3).add(exp(d.mul(-5)).mul(0.5)).mul(smoothstep(1, 0.6, d)); return mix(vec3(0.9, 0.95, 0.35), S.paint(S.hue.add(xc.mul(0.2))), 0.4).mul(g_).mul(xb).mul(S.light); })();
   const sparks = new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1), { aA: XA }), fm);
   return [ground, grass, trees, leaves, stems, petals, hearts, pads, shrooms, flies, sparks];
+};
+
+// ------------------------------------------------------------------ desert
+const desert: Form['make'] = (F, S, on) => {
+  const Y = S.floor, rnd = (() => { let k = 23; return () => chance(k++ * 2.11); })(), up = smoothstep(0, 0.95, on), t = S.t, SUN = vec3(-0.66, 0.36, -0.42), V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+  const dune = (x: number, z: number) => { const q = Math.hypot(x, z), k = ease((q - 8) / 50) * (1 - ease((q - 260) / 90)), a = Math.sin(x * 0.037 + Math.sin(z * 0.021) * 1.7), b = Math.sin(z * 0.029 - x * 0.017 + 2); return Y + k * (3.6 * (1 - Math.abs(a)) ** 1.5 + 2.2 * (1 - Math.abs(b)) ** 2); };
+  // The layers of the rock. They were laid down flat before the wind cut the columns out, so they run on from one to the next. For each: how hard it is (how far it stands out), its colour, whether light shows in it, and the band it beats to.
+  const BEDS = 64, beds = Array.from({ length: BEDS }, (_, i) => new THREE.Vector4(chance(i + 3), chance(i + 91), chance(i * 7 + 5), (i * 7) % 20)), bedsU = uniformArray(beds);
+  const bedAt = (x: number, y: number, z: number) => (y - Y) * 1.25 + 1.5 * Math.sin(x * 0.045 + 1) + 1.2 * Math.cos(z * 0.05) + 8, bedOf = (p: any) => p.y.sub(Y).mul(1.25).add(sin(p.x.mul(0.045).add(1)).mul(1.5)).add(cos(p.z.mul(0.05)).mul(1.2)).add(8);
+
+  // ---- Columns, buttes and arches: each a path swept by a ring, cut back where a layer is soft.
+  const P: number[] = [], K: number[] = [], I: number[] = [], RING = 28;
+  const sweep = (path: (v: number) => THREE.Vector3, steps: number, girth: (v: number) => number, side: THREE.Vector3, id: number, cut: number) => {
+    const first = P.length / 3, q = id * 50;
+    for (let i = 0; i <= steps; i++) {
+      const v = i / steps, c = path(v), T = path(Math.min(1, v + 0.01)).sub(path(Math.max(0, v - 0.01))).normalize(), B = T.clone().cross(side).normalize();
+      for (let j = 0; j < RING; j++) {
+        const a = (j / RING) * TAU, o = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(B, Math.sin(a)), R = girth(v), bed = bedAt(c.x + o.x * R, c.y + o.y * R, c.z + o.z * R), n = Math.floor(bed), f = bed - n, hard = (k: number) => beds[((k % BEDS) + BEDS) % BEDS].x, h = hard(n) + (hard(n + 1) - hard(n)) * ease((f - 0.78) / 0.22);
+        const lump = 1 + 0.13 * Math.sin(a * 2 + q + c.y * 0.17) + 0.08 * Math.sin(a * 5 + q * 3 + c.y * 0.4) + 0.04 * Math.sin(a * 9 + q + c.y * 1.1), r_ = R * lump * (1 - cut + cut * 2 * h * (1 - 0.25 * Math.abs(f - 0.5)));
+        const p = c.clone().addScaledVector(o, r_); P.push(p.x, p.y, p.z); K.push(c.x, c.z, id, Math.hypot(c.x, c.z));
+        if (i < steps) { const A = first + i * RING + j, N = first + i * RING + ((j + 1) % RING); I.push(A, A + RING, N, N, A + RING, N + RING); }
+      }
+    }
+  };
+  const stood: number[][] = [];
+  for (let i = 0; i < 400 && stood.length < 54; i++) {
+    const n = stood.length, a = rnd() * TAU, q = 10 + 210 * Math.pow((n + 0.5) / 54, 1.7), x = Math.sin(a) * q, z = -Math.cos(a) * q, kind = n % 5, h = (4.5 + rnd() * 5 + q * (0.1 + rnd() * 0.13)) * (kind === 2 ? 0.75 : 1), R = h * (kind === 2 ? 0.42 : 0.12 + rnd() * 0.07);
+    if (q - R * 1.5 < 6.5 || stood.some(o => Math.hypot(o[0] - x, o[1] - z) < (o[2] + R) * 1.7)) continue; stood.push([x, z, R]);
+    const y0 = dune(x, z) - 1, leanX = (rnd() - 0.5) * 0.12 * h, leanZ = (rnd() - 0.5) * 0.12 * h, neck = 0.66 + rnd() * 0.14;
+    // A spire, a column with a cap of harder rock balanced on it, or a butte with a flat top.
+    const girth = (v: number) => { const foot = 1 + 1.1 * Math.exp(-v * 9), end = Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (v - 0.94) / 0.06), 2))); return R * foot * end * (kind === 2 ? 1 - 0.28 * v : kind % 2 ? (v < neck ? 1 - 0.55 * ease(v / neck) : 0.45 + 0.75 * ease((v - neck) / 0.07)) : 1 - 0.68 * v ** 1.2); };
+    sweep(v => V(x + leanX * v * v, y0 + v * (h + 1), z + leanZ * v * v), Math.min(88, Math.ceil(h / 0.26)), girth, V(1, 0, 0), rnd(), kind === 2 ? 0.14 : 0.24);
+  }
+  [[0.55, 27, 15, 11], [2.5, 34, 20, 13], [4.1, 24, 12, 10], [5.35, 62, 34, 24]].forEach(([a, q, wide, high], i) => {
+    const x = Math.sin(a) * q, z = -Math.cos(a) * q, along = V(Math.cos(a + 0.5), 0, Math.sin(a + 0.5)), side = V(-along.z, 0, along.x), R = wide * 0.13, y0 = dune(x, z) - 1.5;
+    sweep(v => { const k = v * Math.PI; return V(x, y0, z).addScaledVector(along, -Math.cos(k) * wide * 0.5 * (1 - 0.1 * Math.sin(k * 3))).add(V(0, Math.sin(k) ** 0.8 * high, 0)); }, 84, v => R * (1 + 0.9 * Math.pow(Math.abs(v - 0.5) * 2, 4) - 0.25 * Math.sin(v * Math.PI)), side, i * 0.23 + 0.1, 0.2);
+  });
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); rg.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4)); rg.setIndex(I); rg.computeVertexNormals();
+  const haze = (c: any, d: any) => mix(c, S.paint(S.hue.add(0.1)).mul(0.05).add(vec3(0.012, 0.006, 0.008)), d.mul(-0.0065).exp().oneMinus());
+  const rm = solid(THREE.DoubleSide), k = varying(attribute('aK', 'vec4'), 'vK'), q = varying(positionGeometry, 'vP'), n0 = varying(normalGeometry, 'vN');
+  // (Each comes up out of the sand.)
+  rm.positionNode = vec3(positionGeometry.x, mix(float(Y - 1), positionGeometry.y, smoothstep(attribute('aK', 'vec4').z.mul(0.4), attribute('aK', 'vec4').z.mul(0.4).add(0.58), on)), positionGeometry.z);
+  rm.colorNode = Fn(() => {
+    Discard(on.lessThan(0.02));
+    const n = normalize(n0), grit = soft(vec2(q.x.add(q.z), q.y.mul(1.7)).mul(0.11)), fineGrit = soft(vec2(q.x.sub(q.z), q.y.mul(3)).mul(0.43)), bed = bedOf(q).add(grit.r.sub(0.5).mul(0.35)), i = floor(bed), f = fract(bed), b = bedsU.element(int(i.mod(BEDS))), aa = fwidth(bed).clamp(0.001, 0.5);
+    const rock = mix(mix(vec3(0.44, 0.15, 0.07), vec3(0.66, 0.4, 0.2), b.y), vec3(0.2, 0.075, 0.08), step(0.72, b.x)).mul(grit.g.mul(0.7).add(0.45)).mul(fineGrit.r.mul(0.8).add(0.6));
+    // A low sun on one side, the colour of the scene on the other, and dark in the cracks between layers.
+    const sun = max(dot(n, normalize(SUN)), 0), back = max(dot(n, normalize(vec3(0.7, 0.2, 0.5))), 0), crack = smoothstep(0, 0.16, f).mul(smoothstep(1, 0.9, f)).mul(0.65).add(0.35), lit = rock.mul(crack).mul(vec3(1.25, 0.92, 0.68).mul(sun).mul(0.75).add(0.075).add(S.paint(S.hue.add(0.55)).mul(back).mul(0.38)).add(n.y.max(0).mul(0.06)));
+    // The beat through the layers: some shine with their own band, in whatever the rock wears now.
+    const y = q.y.sub(Y), vein = step(0.5, b.z), level = S.band(b.w).x, own = S.paint(S.hue.add(b.y.mul(0.4)).add(k.z.mul(0.12))).mul(fineGrit.g.mul(0.8).add(0.5)), coat = F.coat('desert', own, q.mul(0.55), k.z.mul(0.3)), body = smoothstep(0, 0.2, f).mul(smoothstep(1, 0.8, f)), shine = coat.mul(vein).mul(body).mul(level.mul(level.mul(0.6).add(0.4)).mul(1.7).add(0.14));
+    // The seams between them: one note of the scale each, all across the desert at once. And each kick climbs the columns.
+    const seam = smoothstep(aa.add(0.07), 0.02, min(f, f.oneMinus())), note = F.rings(i.mod(12).add(12), 1.3), tune = S.paint(S.hue.add(0.25).add(i.mod(12).mul(0.04))).add(0.12).mul(seam).mul(note).mul(1.7);
+    const kick = F.runs.element(int(floor(k.z.mul(2.99)))), climb = (age: any, v: any) => { const e = y.sub(age.mul(24)); return exp(e.mul(e).mul(-0.22)).mul(v).mul(exp(age.mul(-1.1))); }, wave = climb(kick.x, kick.y).add(climb(kick.z, kick.w)).mul(body.mul(0.8).add(0.2));
+    return haze(lit.add(shine).add(tune).add(S.paint(S.hue.add(0.1)).mul(wave).mul(rock.add(0.25)).mul(1.1)), k.w).mul(S.light);
+  })();
+  const rocks = new THREE.Mesh(rg, rm);
+
+  // ---- The sand, in dunes, with the wind's ripples on it.
+  const gP: number[] = [], gI: number[] = [], SPOKES = 150, HOOPS = 70, reach = (i: number) => 520 * Math.pow(i / HOOPS, 2.2);
+  for (let i = 0; i <= HOOPS; i++) for (let j = 0; j < SPOKES; j++) { const a = (j / SPOKES) * TAU, x = Math.sin(a) * reach(i), z = -Math.cos(a) * reach(i); gP.push(x, dune(x, z), z); if (i < HOOPS) { const p = i * SPOKES + j, o = i * SPOKES + ((j + 1) % SPOKES); gI.push(p, o, p + SPOKES, o, o + SPOKES, p + SPOKES); } }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gP, 3)); gg.setIndex(gI); gg.computeVertexNormals(); { const N = gg.attributes.normal; if (N.getY(SPOKES * 5) < 0) for (let i = 0; i < N.count; i++) N.setXYZ(i, -N.getX(i), -N.getY(i), -N.getZ(i)); }
+  const g = solid(THREE.DoubleSide), w = positionWorld, gd = length(w.xz), gn = varying(normalGeometry, 'vN');
+  g.colorNode = Fn(() => {
+    Discard(on.lessThan(hash(floor(w.x.mul(2)).mul(151).add(floor(w.z.mul(2)).mul(313)).add(70000)).mul(0.7).add(0.02)));
+    const big = soft(w.xz.mul(0.017)), grain = soft(w.xz.mul(0.31)), phase = w.x.mul(8.2).add(w.z.mul(3.7)).add(big.r.mul(44)).add(grain.r.mul(2.4)), aa = smoothstep(1.6, 0.4, fwidth(phase)), rip = sin(phase).mul(aa), slope = cos(phase).mul(aa), n = normalize(normalize(gn).add(vec3(0.91, 0, 0.41).mul(slope).mul(-0.3)));
+    const sun = max(dot(n, normalize(SUN)), 0), sand = mix(vec3(0.5, 0.24, 0.12), vec3(0.62, 0.36, 0.19), big.g).mul(grain.g.mul(0.4).add(0.7)), ring = F.spread(w.x, w.z), eye = normalize(cameraPosition.sub(w)), glint = pow(soft(w.xz.mul(1.9)).a, 14).mul(exp(gd.mul(-0.09))).mul(S.band(22).x.mul(2).add(0.25));
+    // (The bass lights the sand from under its ripples, here and there.)
+    const under = smoothstep(0.55, 0.9, big.b).mul(rip.mul(0.5).add(0.5)).mul(S.band(1).x).mul(0.2);
+    return haze(sand.mul(vec3(1.2, 0.85, 0.62).mul(sun).mul(0.34).add(0.03).add(S.paint(S.hue.add(0.55)).mul(pow(eye.y.max(0).oneMinus(), 4)).mul(0.12))).add(S.paint(S.hue.add(0.1)).mul(ring).mul(rip.mul(0.5).add(0.5)).mul(0.5)).add(S.paint(S.hue.add(0.15)).mul(under)).add(glint.mul(0.5)), gd).mul(S.light);
+  })();
+  const sand = new THREE.Mesh(gg, g);
+
+  // ---- Cacti, whose ribs light on the snare and whose flowers open with it.
+  const cactus = new THREE.BufferGeometry(); P.length = K.length = I.length = 0;
+  const tube = (path: (v: number) => THREE.Vector3, R: number, side: THREE.Vector3, id: number, steps = 12) => {
+    const first = P.length / 3, M = 24; for (let i = 0; i <= steps; i++) { const v = i / steps, c = path(v), T = path(Math.min(1, v + 0.02)).sub(path(Math.max(0, v - 0.02))).normalize(), B = T.clone().cross(side).normalize(), end = Math.sqrt(Math.max(0, 1 - Math.pow(Math.max(0, (v - 0.86) / 0.14), 2))); for (let j = 0; j < M; j++) { const a = (j / M) * TAU, rib = j % 2, o = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(B, Math.sin(a)), p = c.clone().addScaledVector(o, R * end * (rib ? 1 : 0.8)); P.push(p.x, p.y, p.z); K.push(rib, v, id, Math.hypot(c.x, c.z)); if (i < steps) { const A = first + i * M + j, N = first + i * M + ((j + 1) % M); I.push(A, A + M, N, N, A + M, N + M); } } }
+  };
+  const FA: number[] = [], FB: number[] = [];
+  for (let i = 0, made = 0; i < 300 && made < 30; i++) {
+    const a = i * 2.39996 + 0.9, d = 7 + 65 * Math.pow(rnd(), 1.3), x = Math.sin(a) * d, z = -Math.cos(a) * d; if (stood.some(o => Math.hypot(o[0] - x, o[1] - z) < o[2] * 2.6 + 1)) continue; stood.push([x, z, 1]); made++;
+    const y = dune(x, z) - 0.15, h = (1.5 + rnd() * 2.4) * (1 + d * 0.012), R = h * 0.085, id = rnd(), bloom = (p: THREE.Vector3) => { for (let j = 0; j < 7; j++) { FA.push(p.x, p.y - R * 0.15, p.z, R * 1.5); FB.push((j / 7) * TAU, 3 + (made % 2), id, d); } };
+    tube(v => V(x, y + v * h, z), R, V(1, 0, 0), id); bloom(V(x, y + h, z));
+    for (let j = 0, n = Math.floor(rnd() * 3.4); j < n; j++) { const b = rnd() * TAU, D = V(Math.cos(b), 0, Math.sin(b)), y1 = h * (0.3 + rnd() * 0.25), out = h * (0.16 + rnd() * 0.06), rise = h * (0.22 + rnd() * 0.25), at = (v: number) => { const e = Math.min(1, v / 0.5), k_ = (e * Math.PI) / 2; return V(x, y + y1, z).addScaledVector(D, Math.sin(k_) * out).add(V(0, (1 - Math.cos(k_)) * out + Math.max(0, v - 0.5) * 2 * rise, 0)); }; tube(at, R * 0.68, V(-D.z, 0, D.x), id, 16); bloom(at(1)); }
+  }
+  cactus.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cactus.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4)); cactus.setIndex(I); cactus.computeVertexNormals();
+  const cm = solid(THREE.DoubleSide), ck = varying(attribute('aK', 'vec4'), 'vK'), cn = varying(normalGeometry, 'vN'), cy = varying(positionGeometry.y, 'vY'), beat = F.rings(float(3).add(step(0.5, ck.z)), 2.4);
+  cm.positionNode = vec3(positionGeometry.x, mix(float(Y - 0.2), positionGeometry.y, up), positionGeometry.z);
+  cm.colorNode = (() => { const n = normalize(cn), sun = max(dot(n, normalize(SUN)), 0), spine = smoothstep(0.8, 1, ck.x), dash = smoothstep(0.25, 0.12, abs(fract(cy.mul(7)).sub(0.5))); return haze(vec3(0.1, 0.24, 0.13).mul(ck.x.mul(0.6).add(0.4)).mul(vec3(1.2, 1, 0.75).mul(sun).mul(0.8).add(0.14)).add(S.paint(S.hue.add(0.4).add(ck.z.mul(0.2))).mul(spine).mul(dash).mul(beat.mul(1.9).add(0.08))), ck.w).mul(S.light); })();
+  const bm = solid(THREE.DoubleSide), fa = attribute('aA', 'vec4'), fb = attribute('aB', 'vec4'), go = F.rings(fb.y, 1.2), v = positionGeometry.y, tilt = mix(0.25, 1.2, go.min(1)).add(v.mul(0.5)), u = positionGeometry.x.mul(sin(pow(v, 0.7).mul(3.1).add(0.05))).mul(0.7), ox = sin(tilt).mul(v).add(0.1), fl = varying(vec4(v, go, fb.z, fb.w), 'vF');
+  bm.positionNode = vec3(ox.mul(cos(fb.x)).sub(u.mul(sin(fb.x))), cos(tilt).mul(v), ox.mul(sin(fb.x)).add(u.mul(cos(fb.x)))).mul(fa.w).mul(up).add(vec3(fa.x, mix(float(Y - 0.2), fa.y, up), fa.z));
+  bm.colorNode = haze(S.paint(S.hue.add(0.8).add(fl.z.mul(0.2))).add(0.08).mul(fl.x.mul(0.4).add(0.35)).mul(fl.y.mul(2.2).add(0.5)), fl.w).mul(S.light);
+  return [sand, rocks, new THREE.Mesh(cactus, cm), new THREE.Mesh(copies(PETAL(), { aA: FA, aB: FB }), bm)];
 };
 
 // ------------------------------------------------------------------ caustics
@@ -745,6 +842,7 @@ export const FORMS: Form[] = [
   { name: 'LED wall', element: 46, where: 'round', make: lights },
   { name: 'circuits', element: -1, where: 'round', make: circuits },
   { name: 'meadow', element: -1, where: 'round', make: meadow },
+  { name: 'desert', element: -1, where: 'round', make: desert },
   { name: 'bass mountains', element: 9, where: 'sky', wild: 0.45, make: mountains },
   { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
   { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },
