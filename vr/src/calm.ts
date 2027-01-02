@@ -27,6 +27,7 @@ import { FLOOR, Room, addsLight } from './room';
 import { AROUND } from './skins';
 import { PLACES } from './places';
 import { Blast } from './blast';
+import { ATOM, Payoffs } from './payoffs';
 import { AFTER, ENDINGS, Endings, type Ending } from './endings';
 import { suits } from './grades';
 import { Shape, type Now } from './shape';
@@ -36,7 +37,7 @@ import { SOLOS, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
 const OUT = new Map<number, string>([
-  [43, 'the small atom: there is a real one now (blast.ts)'],
+  [43, 'the small atom: there is a better one now, which comes before the cloud (payoffs.ts)'],
   [3, 'stars streaming past'], [4, 'rings flung out of one point'], [7, 'a floor streaming towards you'], [10, 'the whole sky swelling'],
   [16, 'the whole sky zooming'], [22, 'falling down a tunnel'], [23, 'some of its bars are rings round one point'], [26, 'the whole view turning'],
   [28, 'rings filling the view'], [30, 'a ripple out of one point'], [36, 'the whole view spinning and zooming'],
@@ -51,10 +52,13 @@ const DOME = Array.from({ length: 51 }, (_, i) => i);
 const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
+/** Stages it can rain on, and the places that have a sun of their own (which way it is). */
+const DAMP = ['floor', 'horizon', 'circuit', 'city'], SUNS: Record<string, THREE.Vector3> = { 'the desert': new THREE.Vector3(-0.66, 0.36, -0.42) };
+
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
 
 /** Where you look: the head, and the eyes once settled (radians; right and up are positive). */
-export interface Look { yaw: number; pitch: number; eye: { yaw: number; pitch: number; w: number } | null; raw: { yaw: number; pitch: number } | null }
+export interface Look { yaw: number; pitch: number; eye: { yaw: number; pitch: number; w: number } | null; raw: { yaw: number; pitch: number } | null; /** The head tipped to one side. */ roll?: number }
 
 const AHEAD = 0.35; // (as visualiser.ts PREROLL: things may start opening this long before their note)
 const toward = (yaw: number, pitch: number, r = 1) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(r);
@@ -89,7 +93,7 @@ function beam() {
 /** Paintings that look well with open ground in front of them: lightning, ribbons, the sun, oil, a wave, blobs, fireworks. */
 const BEHIND = [5, 24, 44, 11, 25, 45, 2, 21];
 /** Figures made of dots. */
-const DOTS = [49, 50, 43];
+const DOTS = [49, 50];
 
 export class CalmShow {
   readonly group = new THREE.Group();
@@ -139,10 +143,13 @@ export class CalmShow {
   /** What comes after the last note, if it has. */
   readonly endings = new Endings(); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
   readonly blast = new Blast(this.fill.scene3); /** The one big scene of this part of the song, if it has one. */ get scene() { return this.mode === 0 && !this.pin && !this.warming ? this.now.act.scene : null; }
+  /** What is set up and pays off: the rain and its rainbow, the atom and its cloud. */
+  readonly payoffs = new Payoffs();
   private wheels: any; private lanterns: any; private beams: any;
 
   constructor(private score: Score) {
-    this.shape = new Shape(score, PLACES, 1, AFTER); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp or stars)
+    this.shape = new Shape(score, PLACES, 1, { ...AFTER, [ATOM]: 'still water' }); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp or stars)
+    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
     this.shape.hold = (process.env.STAGE as any) ?? null; this.now = this.shape.at(0); // (STAGE=space holds one stage)
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
     this.cam = new THREE.PerspectiveCamera();
@@ -161,7 +168,7 @@ export class CalmShow {
     vis.applyScene = (sc: any) => applyScene.call(vis, this.calm(sc));
     vis.applyScene(vis.makeScene());
     this.group.add(vis.group);
-    this.sky.add(vis.dome); vis.dome.frustumCulled = false;
+    this.sky.add(vis.dome, this.payoffs.rain.light); vis.dome.frustumCulled = false;
 
     // Real depth: every single thing opens at a distance of its own, between these (in metres, by kind).
     const reach: [string, number, number][] = [['flowers', 3, 60], ['bubbles', 2, 25], ['bursts', 8, 90], ['confetti', 2, 14], ['flakes', 8, 80], ['comets', 15, 120], ['fireflies', 1.5, 20], ['petals', 2, 18], ['rings', 5, 60], ['stars', 4, 70], ['frost', 4, 60]];
@@ -182,7 +189,7 @@ export class CalmShow {
     for (const k of this.kicks) this.deepen(k, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
     for (const p of [...vis.pools, ...this.kicks, ...this.voices, this.motes, this.sparks]) addsLight(p.mesh.material);
-    this.group.add(this.endings.group, this.blast.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
+    this.group.add(this.endings.group, this.blast.group, this.payoffs.atom.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
     this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -213,7 +220,7 @@ export class CalmShow {
   private get voices(): any[] { return [this.wheels, this.lanterns, this.beams]; }
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, ...this.blast.meshes, this.stars, this.floor, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, ...this.blast.meshes, ...this.payoffs.atom.meshes, this.stars, this.floor, this.spot, this.settled]; }
 
   /**
    * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
@@ -281,8 +288,10 @@ export class CalmShow {
     if (core) els = [...core.els, ...els.filter(e => !core.els.includes(e))];
     els = els.filter(e => (fit(e) > 0.4 || (core?.els.includes(e) && fit(e) > 0.1)) && (this.book.has(e) || !full));
     for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
-    if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 7 % 3]);
+    if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 2]);
     if (!place.round && (place.stage === 'horizon' || place.stage === 'city') && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
+    // (An atom is coming: no other figure made of dots beside it.)
+    if (this.shape.visits.some(v => v.name === ATOM && !v.big && v.hit === this.now.act.a)) els = els.filter(e => !Room.figure(e));
     els = els.slice(0, n);
     // (What it has in its first showing is what it is known by; each time round it takes one more with it.)
     if (!this.pin && !this.warming && role !== 'finale') { for (const e of els) this.book.add(e); if (!core) this.cores.set(theme, { els: els.slice(0, 3), take }); else if (take > core.take || core.els.length < 2) { core.take = take; const more = els.find(e => !core.els.includes(e)); if (more !== undefined) core.els.push(more); } }
@@ -318,8 +327,8 @@ export class CalmShow {
     this.trim(s);
   }
   /** Another song: back to the beginning. */
-  again(seed: number) { this.shape.reset(seed); this.past = this.book; this.book = new Set(); this.cores.clear(); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
-  get showing(): string[] { return [`in ${this.fill.name}`, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
+  again(seed: number) { this.shape.reset(seed); this.past = this.book; this.book = new Set(); this.cores.clear(); this.payoffs.reset(); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
+  get showing(): string[] { return [`in ${this.fill.name}`, ...this.payoffs.showing, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
 
@@ -362,7 +371,11 @@ export class CalmShow {
     }
     const { act } = this.now, mid = this.scene && this.scene !== 'the blast' ? this.scene as Ending : null;
     this.endings.update(show ? mid ?? this.ending : null, s, dt, mid ? act.a : this.shape.bow, mid ? act.b : this.shape.close, this.at.yaw, this.warming);
-    this.blast.update(show && this.scene === 'the blast' ? act.a : null, act.b, s, score, this.at.yaw, this.warming);
+    // (It goes up where the last atom hung, unless you have turned away from that since. It may also be on the song's last note.)
+    const hung = this.payoffs.atom.yaw, there = hung !== null && Math.abs(Math.atan2(Math.sin(hung - this.at.yaw), Math.cos(hung - this.at.yaw))) < 0.9 ? hung : this.at.yaw, bow = show && this.ending === ATOM as string;
+    this.blast.update(show && this.scene === ATOM ? act.a : bow ? this.shape.bow : null, bow ? this.shape.close : act.b, s, score, there, this.warming);
+    const stand = PLACES[this.fill.place]; this.payoffs.update({ s, dt, score, shape: this.shape, look, hue: this.roomHue, light: dark, show, running, warming: this.warming,
+      dry: act.bare || !!act.scene || act.role === 'finale' || act.role === 'tail' || !DAMP.includes(stand.stage), lamp: SUNS[stand.name] ?? null, high: stand.stage === 'city' ? 0.72 : 0.42 });
     if (running) this.notes(s, frontier, show);
     if (show && running) this.gather(s);
     const light = (show ? 0.7 + this.now.level * 0.5 : 1) * dark;
