@@ -17,6 +17,7 @@ import type { Score } from '../../src/score/types';
 import { SettledGaze } from '../../src/ui/eyes';
 import { Glass } from './glass';
 import { HeadGaze } from './train-gaze';
+import { Twin } from './train-twin';
 import { oneParcel, placeExactly, shareValues } from './train-fast';
 
 /** Seconds from standing at the name board to full speed: twice the website's, as your whole view pulls away here. */
@@ -51,7 +52,7 @@ export class TrainRide {
   async init(title: string, artist: string, withOther = true) {
     const { world, rig, renderer } = this, g = globalThis as any;
     g.devicePixelRatio ??= 1;
-    this.undo = shareValues(); oneParcel(renderer);
+    this.undo = shareValues(); oneParcel(renderer); this.twin = new Twin(renderer);
     await world.init(renderer.domElement as HTMLCanvasElement, false, renderer);
     (renderer.domElement as any).height = this.h; // (the wires ask how big a pixel is)
     placeExactly((world as any).carriage.group);
@@ -89,7 +90,7 @@ export class TrainRide {
   }
 
   private undo = () => {};
-  close() { this.undo(); this.world.dispose(); }
+  close() { this.twin?.dispose(); this.undo(); this.world.dispose(); }
   /** What is still being built (0: ready to go). */
   get left() { return this.world.opened ? this.world.warmPending : this.world.warmPending + this.world.openLeft + 1; }
   sign(text: string, done: number | null = null) { this.world.setDeparture(text, done); }
@@ -134,6 +135,8 @@ export class TrainRide {
   draw(f: Views, part: number, out: any, faceInv: THREE.Matrix4) { this.now = { f, part, out, faceInv }; this.world.render(); }
 
   shadeEvery = 2; private shade = 0;
+  /** Draw each eye from the start, as three.js would (to check the quicker way against). */
+  apart = false; private twin: Twin | null = null;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
   private both() {
     const { renderer, world, m4, q, p } = this, { f, part, out, faceInv } = this.now!;
@@ -146,8 +149,9 @@ export class TrainRide {
       cam.projectionMatrix.makePerspective(e[7] * n, e[8] * n, e[9] * n, e[10] * n, n, cam.far, THREE.WebGPUCoordinateSystem);
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
       rt.viewport.set(0, 0, Math.round(this.w * part), Math.round(this.h * part));
-      renderer.setRenderTarget(rt); renderer.render(world.scene, cam);
+      if (this.apart) { renderer.setRenderTarget(rt); renderer.render(world.scene, cam); }
     }
+    if (!this.apart) this.twin!.render(world.scene, this.eyes);
     renderer.setRenderTarget(null);
     this.glass.exposure = renderer.toneMappingExposure;
     const flat = [0, 0, 0, 0, 0, 0, 0, 0, 1];

@@ -1,7 +1,7 @@
 // What makes the train quick enough for two eyes. Nearly all of its time went on handing the graphics card small parcels of
 // numbers, one for every object and eye, most of them the same numbers again: the light, the beat, the rain.
 import * as THREE from 'three/webgpu';
-import { cameraProjectionMatrix, highpModelViewMatrix, positionLocal, renderGroup, vec4 } from 'three/tsl';
+import { cameraProjectionMatrix, positionLocal, renderGroup, uniform, vec4 } from 'three/tsl';
 import * as shaders from '../../src/render/shaders';
 import * as sky from '../../src/render/sky';
 import * as weather from '../../src/render/weather';
@@ -28,7 +28,8 @@ export function shareValues(): () => void {
 /** Kilometres down the line the card's numbers are only good to a millimetre. That can't be seen in the scenery, but the
  * carriage is at arm's length: this one thing is placed by the processor, which has digits to spare. */
 export function placeExactly(root: THREE.Object3D) {
-  root.traverse((m: any) => { if (m.isMesh && m.material?.isNodeMaterial && !m.material.positionNode) m.material.vertexNode = (cameraProjectionMatrix as any).mul((highpModelViewMatrix as any).mul(vec4(positionLocal as any, 1))); });
+  const exact = (uniform as any)('mat4').setName('exactView').onObjectUpdate(({ object, camera }: any) => object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld)); // (named, for train-twin.ts)
+  root.traverse((m: any) => { if (m.isMesh && m.material?.isNodeMaterial && !m.material.positionNode) m.material.vertexNode = (cameraProjectionMatrix as any).mul(exact.mul(vec4(positionLocal as any, 1))); });
 }
 
 /** When several numbers of one parcel change, three.js sends each by itself. A call costs far more than the few bytes between
