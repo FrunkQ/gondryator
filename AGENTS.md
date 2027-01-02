@@ -116,6 +116,8 @@ src/
               loom.ts      the trails (video feedback, moved by a map of velocities); homage.ts  the Minterator's solos, one big idea at a time
               showpieces.ts  small raymarched worlds (a jelly, a lantern, a puzzle, a storm in a jar, windows), each written once as "what colour is it along
                            this ray?", so that a headset or a screen can show it; so far only vr/ does
+              solid-forms.ts  the Minterator's effects as real 3D things, for a headset (only vr/ shows them); fireworks.ts, lasers.ts and
+                           floors.ts (wet pavement, a pool) are the bigger ones, each a file of its own
               noise.ts, grain.ts  soft noise and blue noise, made once: look noise up here, because working it out in a big shader is slow to run
                            and can freeze the page while it builds
               foliage.ts   leaves: crowns, hedges and cypresses, on real limbs; models-street.ts  the low rows and streets between the tall houses
