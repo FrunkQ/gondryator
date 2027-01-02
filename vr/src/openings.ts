@@ -24,14 +24,14 @@ interface Opening { t0: number; stay: number; at: THREE.Vector3; q: THREE.Quater
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 1.7) * 43758.5453; return x - Math.floor(x); };
 
 /** A picture of the show from somewhere else: what stands there, and the sky behind it (kept apart, as in main.ts: each then uses the shaders the eyes do). */
-class View {
-  readonly cam = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1000);
-  readonly things = new THREE.RenderTarget(VIEW, VIEW, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
-  readonly sky = new THREE.RenderTarget(VIEW, VIEW, { type: THREE.HalfFloatType, depthBuffer: false });
-  constructor() { this.cam.coordinateSystem = THREE.WebGPUCoordinateSystem; this.cam.updateProjectionMatrix(); }
+export class View {
+  readonly cam: THREE.PerspectiveCamera; readonly things: THREE.RenderTarget; readonly sky: THREE.RenderTarget;
+  constructor(size = VIEW, private fov = FOV) {
+    this.cam = new THREE.PerspectiveCamera(fov, 1, 0.1, 1000); this.things = new THREE.RenderTarget(size, size, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true }); this.sky = new THREE.RenderTarget(size, size, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.cam.coordinateSystem = THREE.WebGPUCoordinateSystem; this.cam.updateProjectionMatrix(); }
   /** Its light in direction `d`, as the camera sees directions (-z ahead). */
   light(d: any) {
-    const p = d.xy.div(max(d.z.negate(), 0.05)).div(Math.tan((FOV * Math.PI) / 360)), uv = vec2(p.x, p.y.negate()).mul(0.5).add(0.5), c = texture(this.things.texture, uv).level(0), edge = smoothstep(1, 0.85, max(abs(p.x), abs(p.y))).mul(step(0.05, d.z.negate()));
+    const p = d.xy.div(max(d.z.negate(), 0.05)).div(Math.tan((this.fov * Math.PI) / 360)), uv = vec2(p.x, p.y.negate()).mul(0.5).add(0.5), c = texture(this.things.texture, uv).level(0), edge = smoothstep(1, 0.85, max(abs(p.x), abs(p.y))).mul(step(0.05, d.z.negate()));
     return c.rgb.add(texture(this.sky.texture, uv).level(0).rgb.mul(c.a.clamp(0, 1).oneMinus())).min(6).mul(edge);
   }
 }

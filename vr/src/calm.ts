@@ -27,6 +27,7 @@ import { FLOOR, Room, addsLight } from './room';
 import { AROUND } from './skins';
 import { PLACES } from './places';
 import { Blast } from './blast';
+import { CRACK } from './crack';
 import { ATOM, Payoffs, RAIN } from './payoffs';
 import { AFTER, ENDINGS, Endings, type Ending } from './endings';
 import { suits } from './grades';
@@ -53,6 +54,7 @@ const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
 /** Stages it can rain on, and the places that have a sun of their own (which way it is). */
+const OPEN: Stage[] = ['floor', 'horizon', 'circuit', 'city', 'space'];
 const DAMP: Stage[] = ['floor', 'horizon', 'circuit', 'city'], SUNS: Record<string, THREE.Vector3> = { 'the desert': new THREE.Vector3(-0.66, 0.36, -0.42) };
 
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
@@ -149,7 +151,7 @@ export class CalmShow {
 
   constructor(private score: Score) {
     this.shape = new Shape(score, PLACES, 1, { ...AFTER, [ATOM]: 'still water' }); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp, set, film, cassette or stars)
-    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }, { name: RAIN, seeds: 2, at: 'drop', subtle: true, times: 2, winds: 20, stages: DAMP }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
+    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }, { name: RAIN, seeds: 2, at: 'drop', subtle: true, times: 2, winds: 20, stages: DAMP }, { name: CRACK, seeds: 3, at: 'drop', subtle: true, times: 1, winds: 13, stages: OPEN }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; if (process.env.PAY === 'crack') this.shape.pay = CRACK; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
     this.shape.hold = (process.env.STAGE as any) ?? null; this.now = this.shape.at(0); // (STAGE=space holds one stage)
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
     this.cam = new THREE.PerspectiveCamera();
@@ -189,7 +191,7 @@ export class CalmShow {
     for (const k of this.kicks) this.deepen(k, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
     for (const p of [...vis.pools, ...this.kicks, ...this.voices, this.motes, this.sparks]) addsLight(p.mesh.material);
-    this.group.add(this.endings.group, this.blast.group, this.payoffs.atom.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
+    this.group.add(this.endings.group, this.blast.group, this.payoffs.atom.group, this.payoffs.crack.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
     this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -220,7 +222,7 @@ export class CalmShow {
   private get voices(): any[] { return [this.wheels, this.lanterns, this.beams]; }
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, ...this.blast.meshes, ...this.payoffs.atom.meshes, this.stars, this.floor, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, ...this.blast.meshes, ...this.payoffs.atom.meshes, ...this.payoffs.crack.meshes, this.stars, this.floor, this.spot, this.settled]; }
 
   /**
    * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
@@ -254,6 +256,7 @@ export class CalmShow {
   /** Called before the eyes are drawn: what the mirrors show. */
   views(renderer: any, scene: THREE.Object3D) { if (this.group.visible && (this.mode === 0 || this.warming)) {
     // (Never more than one small picture a frame: two for what the openings show, then one for what the mirrors and the glass do.)
+    if (this.payoffs.crack.views(renderer, scene, this.sky, this.group, this.fill, this.warming) && !this.warming) return;
     const turn = this.drawn++ % 3;
     if (this.warming || turn) this.openings.views(renderer, scene, this.sky, this.drawn, this.warming);
     if (this.warming || (!turn && AROUND.wanted)) AROUND.draw(renderer, scene, this.sky, this.warming);
@@ -375,8 +378,10 @@ export class CalmShow {
     const hung = this.payoffs.atom.yaw, there = hung !== null && Math.abs(Math.atan2(Math.sin(hung - this.at.yaw), Math.cos(hung - this.at.yaw))) < 0.9 ? hung : this.at.yaw, bow = show && this.ending === ATOM as string;
     this.blast.update(show && this.scene === ATOM ? act.a : bow ? this.shape.bow : null, bow ? this.shape.close : act.b, s, score, there, this.warming);
     const stand = PLACES[this.fill.place]; this.payoffs.update({ s, dt, score, shape: this.shape, look, hue: this.roomHue, light: dark, show, running, warming: this.warming,
-      dry: act.bare || !!act.scene || act.role === 'finale' || act.role === 'tail' || !DAMP.includes(stand.stage), lamp: SUNS[stand.name] ?? null, high: stand.stage === 'city' ? 0.72 : 0.42 });
+      dry: act.bare || !!act.scene || act.role === 'finale' || act.role === 'tail' || !DAMP.includes(stand.stage), lamp: SUNS[stand.name] ?? null, high: stand.stage === 'city' ? 0.72 : 0.42, floor: this.fill.floor, other: () => { const P = PLACES.map((_, i) => i).filter(i => i !== this.fill.place && OPEN.includes(PLACES[i].stage) && !PLACES[i].only), place = P[Math.floor(Math.random() * P.length)]; return { place, back: PLACES[place].backs?.[0] ?? '' }; } });
     if (running) this.notes(s, frontier, show);
+    // (The glass has just broken: what is behind it is there already.)
+    const { crack } = this.payoffs; if (crack.breaks(s) && crack.next) { if (this.fill.place !== crack.next.place) this.fill.go(crack.next.place, crack.next.back, s); this.fill.snap(); }
     if (show && running) this.gather(s);
     const light = (show ? 0.7 + this.now.level * 0.5 : 1) * dark;
     for (const k of this.kicks) k.update(s, light);

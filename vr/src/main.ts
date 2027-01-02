@@ -114,6 +114,7 @@ async function main() {
   const draw = (f: any, part: number) => {
     // (three.js sends the sprites' new places to the card once a frame, and only its own animation loop, which we don't use, counts frames.)
     const nf = (renderer as any)._nodes.nodeFrame; nf.update(); (renderer.info as any).frame = nf.frameId;
+    if (show) show.payoffs.crack.head.value.set(f.head[0], f.head[1], f.head[2]).applyMatrix4(faceInv);
     if (show?.group.visible) show.views(renderer, scene); // (what its mirrors show)
     for (let k = 0; k < 2; k++) {
       const e = f.eyes.slice(k * 11, k * 11 + 11), { rt, cam } = eyes[k], n = cam.near;
@@ -170,7 +171,7 @@ async function main() {
   /** Enough of the song heard for the show to begin. */
   const hear = async (x: Song) => { const t = performance.now(); await Promise.race([x.heard, (async () => { while (x.score.frontierSec < Math.min(25, x.seconds)) await wait(20); })()]); say(`Listened ahead in ${Math.round(performance.now() - t)} ms`); };
   const prepare = async (score: Score) => {
-    const s = new CalmShow(score); s.shape.tell = say; s.payoffs.rain.say = say;
+    const s = new CalmShow(score); s.shape.tell = say; s.payoffs.rain.say = s.payoffs.crack.say = say;
     if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
     s.pinSolo = value('--solo') ?? null; s.detail = detail.amount;
     s.vis.applyScene(s.vis.makeScene());
@@ -198,7 +199,7 @@ async function main() {
   Song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), S choose a song, R rain now, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), S choose a song, R rain now, K crack the sky, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
   lids = new Lids(say);
   const wall = choose ? new Wall(detail) : null;
   let choosing = !!wall, songs = false;
@@ -212,7 +213,7 @@ async function main() {
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 'r' && show) { show.payoffs.ask = 'rain'; pace.news = 'Rain'; } if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 'r' && show) { show.payoffs.ask = 'rain'; pace.news = 'Rain'; } if (c === 'k' && show) { show.payoffs.ask = 'crack'; pace.news = 'The sky cracks'; } if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -344,7 +345,7 @@ async function rehearse(x: any) {
   };
   x.sign.fade(0); x.faceFront([0, 0, 0, 0, 0, 0, 1]);
   show.warming = true; for (let i = 0; i < 4; i++) { show.update(-0.1, 1 / 120, lookOf(frame(), 1 / 120), false); draw(frame(), 1); } show.warming = false;
-  const run = async (from: number, to: number, each?: () => Promise<void> | void) => { show.vis.reset(from); for (let s = from; s < to; s += 1 / 120) { show.update(s, 1 / 120, lookOf(frame(), 1 / 120), true); if (each) await each(); } };
+  const run = async (from: number, to: number, each?: () => Promise<void> | void) => { show.vis.reset(from); for (let s = from; s < to; s += 1 / 120) { show.update(s, 1 / 120, lookOf(frame(), 1 / 120), true); if (show.payoffs.crack.due) draw(frame(), 1); if (each) await each(); } };
   if (flag('--bench')) {
     if (flag('--compare')) {
       const at = Number(value('--from') ?? 75), time = async (name: string, place: number, els: number[]) => {
