@@ -21,7 +21,7 @@ export class Skies {
   update(dt: number, V: any, weights: ArrayLike<number>, room: number, back: string, warming: boolean) {
     let most = 0;
     for (const m of this.made) {
-      const [e, c] = slot(m.element), to = back.split('+').includes(m.name) ? 1 : Math.min(1, weights[m.element] ?? 0) * room, on = m.on; if (m.element >= 0) V[e].value[c] = 0;
+      const [e, c] = slot(m.element), to = back.split('+').includes(m.name) ? 1 : m.name === 'galaxy' && back.includes('stars below') ? 0 /* (something else has that sky) */ : Math.min(1, weights[m.element] ?? 0) * room, on = m.on; if (m.element >= 0) V[e].value[c] = 0;
       on.value += (to - on.value) * (1 - Math.exp(-dt / 0.25)); if (to < 0.01 && on.value < 0.01) on.value = 0;
       for (const x of m.meshes) x.visible = warming || on.value > 0;
       most = Math.max(most, on.value);

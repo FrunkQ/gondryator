@@ -48,7 +48,7 @@ export const PLACES: { name: string; parts: readonly string[]; tile: number; rea
   { name: 'the far city', parts: ['city'], tile: 3, reach: 900, bright: 0.3, wild: 0.35, stage: 'horizon', backs: [GALAXY, ''] },
   { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, stage: 'floor', backs: [RANGE, ''] },
   { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, stage: 'space', backs: [GALAXY] },
-  { name: 'the deep', parts: ['deep'], tile: 1.5, reach: 0, bright: 1, wild: 0.1, stage: 'space', backs: [GALAXY] },
+  { name: 'the deep', parts: ['deep'], tile: 1.5, reach: 0, bright: 1, wild: 0.1, stage: 'space', backs: ['great galaxy+stars below', 'planets+stars below', 'galaxy+stars below'] },
   { name: 'the finale', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1.15, wild: 1, stage: 'floor', only: 'finale', backs: [`${RANGE}+${GALAXY}`] },
   // (For after the last note: endings.ts puts something on it.)
   { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },

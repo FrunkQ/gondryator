@@ -19,7 +19,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Turn the show to face you | Right B | F |
 | Play even behind a menu | | P |
 | How much goes on: the next level of detail | | D |
-| Hold one stage: floor, horizon, space, inside, or as the song goes | | G |
+| Hold one stage: floor, horizon, circuit, space, inside, or as the song goes | | G |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -62,9 +62,14 @@ trails.
 
 `src/shape.ts` reads the whole song ahead and plans the show like a story: it opens calm, climbs, empties where the song
 breaks, winds up before each lift, and is only ever at its fullest in the finale. Each part of the song gets a **stage** (the
-disco floor; a horizon with something far off; space, with no floor at all; or something all round you), a **place** on it, and
-sometimes a **guest**, one big idea for a quarter of a minute. The longest break is always in space. The plan is written to the
+disco floor; a horizon, as in the meadow, the desert and the far city; the circuit board; space, with no floor at all; or something all round you), a **place** on it, and
+sometimes a **guest**, one big idea for a quarter of a minute. The longest break is always bare space and galaxies, with
+nothing in front. The plan is written to the
 log as the song starts, so you can see what comes when.
+
+Parts that sound alike (the score's `group`) share a **theme**: the same place, guest and effects each time they come round, with
+another thing behind, one effect more and a step more intensity. A song keeps to three to six places and about nine effects until
+its finale, and the next song leans towards others, so there is always something left.
 
 A level from 0 to 1 says how much goes on at each moment. Everything has a grade to go with it (`src/grades.ts`, and `wild` on
 places and backdrops): flowers and fireflies when it is quiet, lasers and fireworks when it is full. Give anything new its grade.
@@ -80,8 +85,8 @@ drops solid gems, and the bass hoops, knots and spools, that hide what is behind
 oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. The
 ground under you never moves.
 
-The show moves between its settings during a song (`src/places.ts`; `PLACE=0` upwards holds one): a disco of light towers
-(`src/fill.ts`), a bowl of stone columns, a garden of giant flowers, solid things thrown from place to place that land on the
+The show moves between its settings during a song (`src/places.ts`; `PLACE=meadow`, or a number, holds one): a disco of light towers
+(`src/fill.ts`), a bowl of stone columns, a meadow at night, solid things thrown from place to place that land on the
 kicks, clockwork that turns a tooth a beat, and the void, where the floor goes tile by tile and leaves you among stars. What makes up one flies apart as the next flies together, every piece its own
 way. The floor plays the kick, snare and hats, and glows where you look. Now and
 then a shape opens to one side with something in it (`src/openings.ts`; `OPENING=mirror` holds one kind).
