@@ -371,7 +371,9 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming, rest: this.ending === 'the ball' ? Math.min(1, Math.max(0.001, (s - this.shape.bow) / (this.shape.close - 1 - this.shape.bow))) : 0 });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.warming ? 1 : this.amount; this.fill.most = this.detail; this.fill.level = this.now.level; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, (running || this.warming ? 0.7 + this.now.level * 0.45 : 0.4) * dark, this.warming, this.at, vis.lifts);
-      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * (this.fill.wet ? 1 : this.fill.floor), this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      // (The explosion has the sky to itself: what hangs there goes in the last moments before it, not after.)
+      const soon = this.shape.visits.find(v => v.name === ATOM && v.big && s < v.hit && s > v.hit - 2.2); this.clearing = !!soon; if (soon) for (const f of this.wheels.items) if (f) f.life = Math.min(f.life, soon.hit - f.t0);
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (soon || this.scene === ATOM || (this.ending as string) === ATOM ? 0 : 1 - round) * (this.fill.wet ? 1 : this.fill.floor), soon && s > soon.hit - 1.5 ? '' : this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
       this.wash.want = this.ending || this.scene ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
       U.kick.value *= 0.3;
     }
@@ -445,7 +447,9 @@ export class CalmShow {
     (r() < 0.5 ? room.gems : room.shards).add({ t0: t, stay, at: where, size, axis, turn, spin: 0.6 + r() * 1.2, hue, sat: 0.85, light: 1.2 });
   }
 
+  private clearing = false;
   private voice(t: number, pitch: number, vel: number, stay: number) {
+    if (this.clearing) return;
     const r = Math.random, { at } = this, stage = PLACES[this.fill.place].stage, hue = this.vis.palHue().hue, yaw = at.yaw + (r() - 0.5) * 2.4, el = Math.max(-0.1, Math.min(0.95, ((pitch - 60) / 30) * 0.6 + 0.1 + (r() - 0.5) * 0.25));
     const sp = { t0: t, pop: 0.3, grow: 0, wobble: 0, vAz: 0, vEl: 0, spin: 0, az: yaw, el, hue, sat: 0.7, vel };
     if (stage === 'sea') return; // (no galaxies nor lanterns in the sea)
