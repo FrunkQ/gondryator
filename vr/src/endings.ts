@@ -22,7 +22,7 @@ import { FLOOR, addsLight } from './room';
 export const ENDINGS = ['the stars', 'the ball', 'the llama', 'the lamp'] as const;
 export type Ending = (typeof ENDINGS)[number];
 /** Where each of them is (places.ts). How long they last is LASTS in shape.ts. */
-export const AFTER = ['the deep', 'the empty floor', 'the empty floor', 'the empty floor'];
+export const AFTER = ['the deep', 'the empty floor', 'still water', 'still water'];
 
 const TAU = Math.PI * 2, BLOBS = 9;
 const ease = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
@@ -73,7 +73,7 @@ export class Endings {
     sky.colorNode = warm.mul(exp(h.mul(-7)).mul(pow(ahead, 3)).mul(0.6)).add(dusk.mul(exp(h.mul(-2.6))).mul(ahead.mul(0.45).add(0.12))).add(vec3(1, 0.55, 0.2).mul(exp(near.mul(-4.5)).mul(0.6))).add(warm.mul(pow(streak, 5)).mul(exp(h.mul(-6))).mul(smoothstep(0.03, 0.12, h)).mul(pow(ahead, 4)).mul(0.28)).mul(smoothstep(-0.01, 0.005, d.y)).mul(on);
     G.add(new THREE.Mesh(new THREE.SphereGeometry(372, 64, 40), sky));
     const disc = addsLight(new THREE.MeshBasicNodeMaterial()), y = positionGeometry.y.div(52);
-    disc.colorNode = mix(vec3(0.95, 0.25, 0.06), vec3(1, 0.78, 0.36), smoothstep(-1, 0.7, y)).mul(smoothstep(1, 0.985, length(positionGeometry.xy).div(52))).mul(on.mul(0.9));
+    disc.colorNode = mix(vec3(0.95, 0.25, 0.06), vec3(1, 0.78, 0.36), smoothstep(-1, 0.7, y)).mul(smoothstep(1, 0.985, length(positionGeometry.xy).div(52))).mul(smoothstep(-0.001, 0.001, normalize(positionWorld.sub(cameraPosition)).y)).mul(on.mul(0.9)); // (nothing of it under the horizon)
     this.sun = new THREE.Mesh(new THREE.CircleGeometry(52, 96), disc); this.sun.position.set(0, 50, -340); G.add(this.sun);
     // Three rows of hills, darker as they are nearer, standing up out of the dark as it begins.
     [[300, 9, 20, 0.3], [215, 5, 13, 0.14], [150, 2, 8, 0.05]].forEach(([r, low, tall, bright], i) => {

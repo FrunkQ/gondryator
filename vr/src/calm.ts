@@ -269,8 +269,7 @@ export class CalmShow {
   private suit(els: number[], solo: Solo | null) {
     const n = this.room_, k = this.scenes++, place = PLACES[this.fill.place]; els = els.slice();
     const first = (e: number) => { els = [e, ...els.filter(x => x !== e && !(PAINT.has(x) && PAINT.has(e)))]; };
-    const { role, bare, theme, take } = this.now.act; if (role === 'tail') return [12];
-    if (bare) return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
+    const { role, bare, theme, take } = this.now.act; if (bare || role === 'tail') return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
     // What suits the level it will be (each has a grade, grades.ts); in place of what does not, something that does and has not been lately.
     const level = this.now.level, fit = (e: number) => suits(ELEMENTS[e].name, level);
     // A part that comes back has the effects it had, and one more each time; and the song keeps to a handful until its finale.
@@ -385,7 +384,7 @@ export class CalmShow {
       if (s - e.t > 0.3 || (show ? e.kind !== 'kick' && e.kind !== 'note' : e.kind !== 'kick' && e.kind !== 'snare')) continue;
       if (show) {
         if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
-        if (this.now.act.bare) continue;
+        if (this.now.act.bare || this.now.act.role === 'tail') continue;
         const much = this.amount, n = this.kicked++, side = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 1.1), hue = this.vis.palHue().hue;
         // (Every fourth kick opens something worth looking into, where you will see it but not in the very middle; two in eight an outline, further out. The floor has all of them.)
         if (n % 4 === 0 && much > 0.2 && this.openings.count < (much > 0.7 ? 3 : much > 0.45 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
@@ -405,7 +404,7 @@ export class CalmShow {
    */
   private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
     const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
-    const much = this.amount, solid = this.solids; if (this.now.act.bare) { if (!bass && r() < 0.6) this.voice(t, pitch, vel, stay); return; }
+    const much = this.amount, solid = this.solids; if (this.now.act.role === 'tail' && this.ending !== 'the stars') return; if (this.now.act.bare || this.now.act.role === 'tail') { if (!bass && r() < 0.6) this.voice(t, pitch, vel, stay); return; }
     if (!solid && r() > (bass ? 0.06 : 0.1) * much) { if (!bass && !(on[12] > 0 && r() < 0.5) && r() < 0.3 + much * 0.5) this.voice(t, pitch, vel, stay); return; }
     if (r() > (bass ? 0.35 + much * 0.4 : 0.3 + much * 0.45) || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
     const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
