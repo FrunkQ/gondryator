@@ -22,6 +22,7 @@ import { sampleEnvelope, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
 import { FORMS, Forms, type Scene3 } from '../../src/render/solid-forms';
 import { PLACES, Places, flown, grown } from './places';
+import { soft } from '../../src/render/noise';
 import { FLOOR } from './room';
 import { AROUND } from './skins';
 
@@ -246,7 +247,7 @@ export class Fill {
     const tiles = ck.mul(kick.mul(1.25)).add(cs.mul(snare.mul(1.15))).add(vec3(0.9, 0.95, 1).mul(hat.mul(1.1))).add(cn.mul(note.mul(0.9).add(0.045))).add(mix(cn, vec3(1), 0.45).mul(spot.mul(1.1)));
     const even = ck.mul(K.y.mul(0.35)).add(cs.mul(S.y.mul(0.3))).mul(0.55);
     // Anywhere but the disco: still, dark water. Small glints that come and go where they are, brighter with the tune, and a rim where it ends.
-    const t = U.showTime, calm = smoothstep(0.9, 0.2, aa), wave = sin(p.x.mul(1.3).add(sin(p.y.mul(0.9).add(t.mul(0.31))).mul(1.8))).mul(sin(p.y.mul(1.7).add(sin(p.x.mul(0.8).sub(t.mul(0.27))).mul(1.9)))), glint = pow(wave.max(0), 7).mul(calm).mul(this.band(9).x.mul(0.5).add(this.band(14).x.mul(0.4)).add(0.1)), brim = smoothstep(this.reach.sub(0.12), this.reach.sub(0.05), d).mul(step(this.reach, 120));
+    const t = U.showTime, calm = smoothstep(0.9, 0.2, aa), wave = sin(p.x.mul(1.3).add(sin(p.y.mul(0.9).add(t.mul(0.31))).mul(1.8))).mul(sin(p.y.mul(1.7).add(sin(p.x.mul(0.8).sub(t.mul(0.27))).mul(1.9)))), ripple = smoothstep(0.5, 0.95, soft(p.mul(vec2(0.27, 0.71)).add(vec2(sin(t.mul(0.13)), cos(t.mul(0.11))).mul(0.06))).b), glint = pow(wave.max(0), 7).mul(ripple).mul(1.7).mul(calm).mul(this.band(9).x.mul(0.5).add(this.band(14).x.mul(0.4)).add(0.1)), brim = smoothstep(this.reach.sub(0.12), this.reach.sub(0.05), d).mul(step(this.reach, 120));
     const water = this.paint(this.hue.add(0.08)).mul(glint.mul(0.8).add(brim.mul(0.5)).add(K.y.mul(0.035)).add(0.012)).mul(exp(d.mul(-0.03)));
     const floor_ = mix(tiles.mul(lit), even, blur).add(this.paint(this.hue).mul(seam).mul(blur.oneMinus()).mul(0.06)).mul(exp(d.mul(-0.022))).mul(this.bright);
     m.colorNode = mix(floor_, water, this.lake).mul(this.flash).mul(this.flash2).mul(this.on.tiles).mul(this.light);
