@@ -287,7 +287,7 @@ export class CalmShow {
   }
   /** The elements in step with the song between scenes: one more as it climbs, one fewer as it sinks. */
   private trim(s: number) {
-    const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5) return;
+    const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5 || this.now.act.bare || this.now.act.role === 'tail') return;
     const n = this.room_, have = cur.elements.length; if (Math.abs(n - have) < 1) return;
     this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
     const els = n > have ? [...cur.elements, ...more.slice(0, 1)] : cur.elements.slice(0, have - 1); if (els.length === have) return;
