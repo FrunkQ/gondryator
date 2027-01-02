@@ -269,7 +269,8 @@ export class CalmShow {
   private suit(els: number[], solo: Solo | null) {
     const n = this.room_, k = this.scenes++, place = PLACES[this.fill.place]; els = els.slice();
     const first = (e: number) => { els = [e, ...els.filter(x => x !== e && !(PAINT.has(x) && PAINT.has(e)))]; };
-    const { role, bare, theme, take } = this.now.act; if (bare || role === 'tail') return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
+    const { role, bare, theme, take } = this.now.act; if (role === 'tail' && this.ending !== 'the stars') return [39]; // (fireflies, which come with the hats: there are none now)
+    if (bare || role === 'tail') return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
     // What suits the level it will be (each has a grade, grades.ts); in place of what does not, something that does and has not been lately.
     const level = this.now.level, fit = (e: number) => suits(ELEMENTS[e].name, level);
     // A part that comes back has the effects it had, and one more each time; and the song keeps to a handful until its finale.
