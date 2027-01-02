@@ -91,6 +91,18 @@ export class Fill {
   /** The song's level now, 0 to 1 (shape.ts): towers stand up as it climbs. */
   level = 1; private grow = uniform(1);
 
+  /** For the length of `draw`, stand in this place instead, all of it there (crack.ts looks through a hole at the next one). */
+  ahead(place: number, back: string, draw: () => void) {
+    const P = PLACES[place], U = [this.size, this.lake, this.reach, this.bright, this.flash2, this.gone], was = U.map(u => u.value), on = PARTS.map(p => this.on[p].value), seen = this.group.children.map(m => m.visible);
+    this.stand_(P, back); draw(); U.forEach((u, i) => { u.value = was[i]; }); PARTS.forEach((p, i) => { this.on[p].value = on[i]; }); this.group.children.forEach((m, i) => { m.visible = seen[i]; });
+  }
+  /** Be there at once, with nothing flying in (behind breaking glass). */
+  snap() { this.stand_(PLACES[this.place_], this.back); }
+  private stand_(P: (typeof PLACES)[number], back: string) {
+    const wet = WET.some(w => back.split('+').includes(w)); this.size.value = P.tile; this.lake.value = P.stage === 'floor' ? 0 : 1; this.gone.value = P.reach && !wet ? 0 : 1; if (P.reach) this.reach.value = Math.min(P.reach, 130); this.bright.value = P.bright; this.flash2.value = 1;
+    for (const p of PARTS) { const k = p === 'tiles' || (P.parts as readonly string[]).includes(p) ? 1 : 0; this.on[p].value = k; for (const m of this.meshes[p]) m.visible = p === 'tiles' ? this.gone.value < 1 : k > 0; }
+  }
+
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);
   private band = (i: any) => this.bands.element(int(i));

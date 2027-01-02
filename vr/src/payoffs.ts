@@ -6,6 +6,7 @@
 //               comes up behind it. From the drop on, the next time you look at the sun its light breaks in every drop and a huge
 //               rainbow stands round it. If you never look, it opens all the same a few bars later, and it is so wide that
 //               its near side comes into view
+//   the sky     cracks on the kicks, loses a piece with the next place behind it, and on the drop breaks altogether (crack.ts)
 //   the atom    a heart of balls with lights running round it, a heavier one each time it comes back, until the last: too big to
 //               hold together, it shakes, and on the drop it splits, and there is the cloud (blast.ts)
 //
@@ -14,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import { exp, length, positionGeometry, smoothstep, uniform, vec3 } from 'three/tsl';
 import type { Score } from '../../src/score/types';
+import { CRACK, Crack } from './crack';
 import { addsLight, many, solid } from './room';
 import type { Shape, Visit } from './shape';
 import { HALF, type Drop } from './visor';
@@ -176,17 +178,21 @@ export class Atom {
 
 /** All of them, for calm.ts. */
 export class Payoffs {
-  readonly rain = new Rain(); readonly atom = new Atom();
-  /** Start the rain, or the atom, by hand at the next update (for trying them out). */ ask: 'rain' | 'atom' | null = (process.env.PAY as any) ?? null; private byHand: Visit | null = null;
-  get showing() { return [...(this.rain.bow > 0.05 ? ['RAINBOW'] : this.rain.showing ? ['rain'] : []), ...(this.atom.showing ? ['the atom'] : [])]; }
-  reset() { this.rain.clear(); this.byHand = null; }
+  readonly rain = new Rain(); readonly atom = new Atom(); readonly crack = new Crack();
+  /** Start the rain, or the atom, by hand at the next update (for trying them out). */ ask: 'rain' | 'crack' | null = process.env.PAY === 'rain' ? 'rain' : null; private byHand: Visit | null = null;
+  get showing() { return [...(this.rain.bow > 0.05 ? ['RAINBOW'] : this.rain.showing ? ['rain'] : []), ...(this.atom.showing ? ['the atom'] : []), ...(this.crack.showing ? ['the cracked sky'] : [])]; }
+  reset() { this.rain.clear(); this.crack.clear(); this.byHand = null; }
 
-  update(x: { s: number; dt: number; score: Score; shape: Shape; look: Seen; hue: number; light: number; show: boolean; running: boolean; dry: boolean; lamp: THREE.Vector3 | null; /** How high a sun has to be to be seen here. */ high: number; warming: boolean }) {
+  update(x: { s: number; dt: number; score: Score; shape: Shape; look: Seen; hue: number; light: number; show: boolean; running: boolean; dry: boolean; lamp: THREE.Vector3 | null; /** How high a sun has to be to be seen here. */ high: number; warming: boolean; /** How much floor there is, and a fit place to break through to if the song has none of its own ready. */ floor: number; other: () => { place: number; back: string } }) {
     const { s, dt, score, shape } = x;
     if (this.ask === 'rain' && x.running && s > 0) { const hit = score.beats.find(b => b.downbeat && b.t > s + 13)?.t ?? s + 14; this.byHand = { name: RAIN, step: 1, of: 0, hit, from: s, to: hit + 40, big: true }; this.ask = null; this.rain.clear(); }
+    if (this.ask === 'crack' && x.running && s > 0) { const hit = score.beats.find(b => b.downbeat && b.t > s + 12)?.t ?? s + 13; this.byHand = { name: CRACK, step: 1, of: 0, hit, from: s, to: hit + 8, big: true }; this.ask = null; this.crack.clear(); }
     if (this.byHand && (s > this.byHand.to || s < this.byHand.from - 1)) this.byHand = null;
     const now = (name: string) => shape.visits.find(v => v.name === name && s >= v.from && s < v.to) ?? null;
     const by = this.byHand?.name === RAIN ? this.byHand : null;
+    const broken = x.show && x.running ? (this.byHand?.name === CRACK ? this.byHand : now(CRACK)) : null; this.crack.update(broken, s, x.running ? dt : 0, score, x.look, x.hue, x.floor, x.warming);
+    // (What is behind it is the next part's own place. Started by hand, it is another one that would do.)
+    if (broken?.big && s < broken.hit) { const a = shape.acts.find(a => Math.abs(a.a - broken.hit) < 0.5); if (a) this.crack.next = { place: a.place, back: a.back }; else this.crack.next ??= x.other(); }
     this.rain.update(x.show && x.running ? by ?? now(RAIN) : null, s, x.running ? dt : 0, score, x.look, x.show && (!!by || !x.dry), x.lamp, x.high, x.warming);
     this.atom.update(x.show && x.running ? now(ATOM) : null, s, score, x.look, x.hue, x.light, x.warming);
   }

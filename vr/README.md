@@ -21,6 +21,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | How much goes on: the next level of detail | | D |
 | Hold one stage: floor, horizon, circuit, sea, city, space, inside, or as the song goes | | G |
 | Make it rain now | | R |
+| Crack the sky now | | K |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -96,8 +97,14 @@ plan when).
 - **The atom** is helium, then carbon, then iron. The last is uranium: it shakes, splits on the drop, and the mushroom cloud (`src/blast.ts`)
   goes up where it hung. In some songs that is kept for the last note.
 
+- **The cracked sky** (`src/crack.ts`) is a hairline at first, a step further on each bar's kick, and it heals. Before its drop the cracks run over the
+  whole sky, a few pieces fall out, and through the hole is the place that really comes next. On the drop it all breaks, and each piece takes
+  its own part of the old world down with it. K in the window starts it at once.
+
+A song of more than about three minutes has two of the quieter ones (rain, sky), one big moment each.
+
 The drops are stuck to the glass, so they turn with your head; few, and small in the middle. The sun and the rainbow belong to the world. `PAY=atom`, `PAY=last`
-(on the last note) and `PAY=rain` hold them, and `bash soft.sh 97` draws small pictures without the graphics card.
+(on the last note), `PAY=rain` and `PAY=crack` hold them, and `bash soft.sh 97` draws small pictures without the graphics card.
 
 ## Why it isn't a giant television
 
