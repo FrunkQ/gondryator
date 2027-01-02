@@ -19,7 +19,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Turn the show to face you | Right B | F |
 | Play even behind a menu | | P |
 | How much goes on: the next level of detail | | D |
-| Hold one stage: floor, horizon, circuit, sea, space, inside, or as the song goes | | G |
+| Hold one stage: floor, horizon, circuit, sea, city, space, inside, or as the song goes | | G |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -62,7 +62,7 @@ trails.
 
 `src/shape.ts` reads the whole song ahead and plans the show like a story: it opens calm, climbs, empties where the song
 breaks, winds up before each lift, and is only ever at its fullest in the finale. Each part of the song gets a **stage** (the
-disco floor; a horizon, as in the meadow, the desert and the far city; the circuit board; under the sea; space, with no floor at all; or something all round you), a **place** on it, and
+disco floor; a horizon, as in the meadow and the desert; the circuit board; under the sea; one of four cities; space, with no floor at all; or something all round you), a **place** on it, and
 sometimes a **guest**, one big idea for a quarter of a minute. The longest break is always bare space and galaxies, with
 nothing in front. The plan is written to the
 log as the song starts, so you can see what comes when.

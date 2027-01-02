@@ -279,7 +279,7 @@ export class CalmShow {
     els = els.filter(e => (fit(e) > 0.4 || (core?.els.includes(e) && fit(e) > 0.1)) && (this.book.has(e) || !full));
     for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
     if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 7 % 3]);
-    if (!place.round && place.stage === 'horizon' && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
+    if (!place.round && (place.stage === 'horizon' || place.stage === 'city') && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
     els = els.slice(0, n);
     // (What it has in its first showing is what it is known by; each time round it takes one more with it.)
     if (!this.pin && !this.warming && role !== 'finale') { for (const e of els) this.book.add(e); if (!core) this.cores.set(theme, { els: els.slice(0, 3), take }); else if (take > core.take || core.els.length < 2) { core.take = take; const more = els.find(e => !core.els.includes(e)); if (more !== undefined) core.els.push(more); } }

@@ -41,12 +41,18 @@ const ROUND: Record<string, { tile: number; reach: number; bright: number; wild:
   'neon city': { tile: 1.5, reach: 0, bright: 1, wild: 0.7 }, 'hill town': { tile: 1.5, reach: 0, bright: 1, wild: 0.25 }, 'city above': { tile: 1.5, reach: 0, bright: 1, wild: 0.55 },
 };
 const RANGE = 'bass mountains', GALAXY = 'galaxy';
+/** Which stage each of the show's round backgrounds is, if not 'inside', and what stands behind it. */
+const STANDS: Record<string, { stage: Stage; backs?: string[] }> = {
+  'LED wall': { stage: 'floor' }, circuits: { stage: 'circuit', backs: [GALAXY] }, reef: { stage: 'sea' },
+  meadow: { stage: 'horizon', backs: [RANGE] }, desert: { stage: 'horizon', backs: [GALAXY, ''] },
+  'neon city': { stage: 'city' }, 'hill town': { stage: 'city', backs: [GALAXY] }, 'city above': { stage: 'city' },
+};
 export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; /** What it is to stand there (shape.ts). */ stage: Stage; /** Kept for the finale. */ only?: 'finale'; /** Full of plain solid shapes. */ solid?: boolean; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
   { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7, stage: 'floor', backs: [RANGE, GALAXY, ''] },
   { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5, stage: 'horizon', backs: [GALAXY, RANGE] },
   { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9, stage: 'inside', solid: true, backs: [GALAXY, RANGE] },
   { name: 'the plain', parts: [], tile: 3, reach: 900, bright: 0.22, wild: 0.12, stage: 'horizon', backs: [RANGE] },
-  { name: 'the far city', parts: ['city'], tile: 3, reach: 900, bright: 0.3, wild: 0.35, stage: 'horizon', backs: [GALAXY, ''] },
+  { name: 'the far city', parts: ['city'], tile: 3, reach: 900, bright: 0.3, wild: 0.35, stage: 'city', backs: [GALAXY, ''] },
   { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, stage: 'floor', backs: [RANGE, ''] },
   { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, stage: 'space', backs: [GALAXY] },
   { name: 'the deep', parts: ['deep'], tile: 1.5, reach: 0, bright: 1, wild: 0.1, stage: 'space', backs: ['great galaxy+stars below', 'planets+stars below', 'galaxy+stars below'] },
@@ -55,7 +61,7 @@ export const PLACES: { name: string; parts: readonly string[]; tile: number; rea
   { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },
   { name: 'still water', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'horizon', only: 'finale', backs: [''] },
   // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
-  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : f.name === 'circuits' ? 'circuit' : f.name === 'reef' ? 'sea' : f.name === 'meadow' || f.name === 'desert' ? 'horizon' : 'inside') as Stage, ...(f.name === 'circuits' ? { backs: [GALAXY] } : f.name === 'meadow' ? { backs: [RANGE] } : f.name === 'desert' ? { backs: [GALAXY, ''] } : {}), ...ROUND[f.name] })),
+  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: 'inside' as Stage, ...STANDS[f.name], ...ROUND[f.name] })),
   // (The kaleidoscope again, with solid things thrown about inside it.)
   { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, stage: 'inside', solid: true, often: 0.25 },
 ];
