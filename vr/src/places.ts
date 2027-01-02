@@ -37,6 +37,7 @@ const ROUND: Record<string, { tile: number; reach: number; bright: number; wild:
   circuits: { tile: 1.5, reach: 0, bright: 1, wild: 0.6 },
   meadow: { tile: 1.5, reach: 0, bright: 1, wild: 0.2 },
   desert: { tile: 1.5, reach: 0, bright: 1, wild: 0.65 },
+  reef: { tile: 1.5, reach: 0, bright: 1, wild: 0.3 },
 };
 const RANGE = 'bass mountains', GALAXY = 'galaxy';
 export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; /** What it is to stand there (shape.ts). */ stage: Stage; /** Kept for the finale. */ only?: 'finale'; /** Full of plain solid shapes. */ solid?: boolean; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
