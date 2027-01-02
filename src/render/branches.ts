@@ -15,20 +15,10 @@ import { nearCell } from './noise';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sampleEnvelope, sectionAt, type Score } from '../score/types';
 import type { CameraRig } from './rig';
+import type { Line } from '../packs/types';
 import type { EyeRest } from '../ui/eyes';
 
-interface Lane {
-  /** Resting distance from our track (negative: the main window's side). */
-  z: number;
-  /** The track it branches from, and joins again. */
-  from: number;
-  /** Scenery themes it runs through. */
-  themes: string[];
-  /** The line right beside ours: always there, always straight. */
-  main?: boolean;
-}
-
-const LANES: Lane[] = [
+const USUAL: Line[] = [
   { z: -4.3, from: -4.3, themes: [], main: true },
   { z: -10.2, from: -4.3, themes: ['town', 'industrial'] },
   { z: -13.2, from: -10.2, themes: ['industrial'] },
@@ -50,8 +40,9 @@ export class BranchLines {
   private readonly n = Math.ceil((BEHIND + AHEAD) / SEG);
   private readonly margin = Math.ceil(PEEL / SEG);
 
-  constructor(private themeForX: (x: number) => string) {
-    const per = this.n * (LANES.length + 1); // (one more lane's worth, for the crossings)
+  /** `lanes`: a pack's own lines, if it has them. */
+  constructor(private themeForX: (x: number) => string, private lanes: Line[] = USUAL) {
+    const per = this.n * (lanes.length + 1); // (one more lane's worth, for the crossings)
     this.rails = new THREE.InstancedMesh(railGeometry(SEG + 0.03), makeRailMaterial(), 2 * per);
     this.ties = new THREE.InstancedMesh(sleepers(), makeSleeperMaterial(), per);
     this.bed = new THREE.InstancedMesh(bedGeometry(SEG + 0.04), makeBallastMaterial(), per);
@@ -85,7 +76,7 @@ export class BranchLines {
   }
 
   /** Do any of the branches run here (as well as the line beside ours)? */
-  runsAt(x: number) { const th = this.themeForX(x); return LANES.some(l => !l.main && l.z < 0 && l.themes.includes(th)); }
+  runsAt(x: number) { const th = this.themeForX(x); return this.lanes.some(l => !l.main && l.z < 0 && l.themes.includes(th)); }
 
   /** Crossings laid for the eyes: where the middle of each one stands, and which way it goes over. */
   private points: { x: number; bar: number; out: boolean }[] = [];
@@ -98,9 +89,21 @@ export class BranchLines {
     const b = beats.find(q => q.downbeat && q.bar % 2 === 0 && q.t > s + 1.6);
     if (!b || b.t > s + 2.2 || b.bar === this.lastBar || b.t > (this.score!.frontierSec ?? 0)) return;
     this.lastBar = b.bar;
-    const deep = -(LANES[0].z + LANES[1].z) / 2, x = rig.travel(b.t) + deep * Math.tan(Math.max(-1.2, Math.min(1.2, eye.yaw)));
+    const deep = -(this.lanes[0].z + this.lanes[1].z) / 2, x = rig.travel(b.t) + deep * Math.tan(Math.max(-1.2, Math.min(1.2, eye.yaw)));
     if (this.points.some(p => Math.abs(p.x - x) < CROSS * 1.1)) return;
     this.points.push({ x, bar: b.bar, out: (b.bar >> 1) % 2 === 0 });
+  }
+
+  /** A line that comes and goes: is this one of its stretches? (Never through a station.) */
+  private inSpell(lane: Line, x: number, t: number) {
+    const sc = this.score;
+    return x > 150 && Math.abs(Math.floor(x / lane.spell!)) % 2 === (lane.turn ?? 0) && !(sc?.final && t > sc.track.durationSec - 7);
+  }
+  private beds: Float32Array[] = []; private first = 0;
+  /** Is there a track bed at x, `d` metres out on the main window's side (give or take `pad`)? Known from just behind the train to well ahead. */
+  covers(x: number, d: number, pad = 0) {
+    const j = Math.round(x / SEG) - this.first;
+    return j >= 0 && j <= this.n && this.beds.some(b => Math.abs(b[j] + d) < 2.75 + pad);
   }
 
   private laid = '';
@@ -110,7 +113,7 @@ export class BranchLines {
     const n = this.n, mg = this.margin, k0 = Math.floor((trainX - BEHIND) / SEG / 8) * 8 - mg, total = n + 2 * mg;
     const now = `${k0} ${this.score?.track.hash} ${this.score?.frontierSec} ${this.score?.sections.length} ${this.points.map(p => p.bar).join()}`;
     if (now === this.laid) return;
-    this.laid = now;
+    this.laid = now; this.first = k0 + mg;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     const on = new Float32Array(total), up = new Float32Array(total), dn = new Float32Array(total);
     const ts = new Float32Array(total);
@@ -132,8 +135,8 @@ export class BranchLines {
         one.set(1, 1, 1);
       }
     };
-    LANES.forEach((lane, li) => {
-      for (let i = 0; i < total; i++) on[i] = lane.main || lane.themes.includes(themes[i]) ? 1 : 0;
+    this.lanes.forEach((lane, li) => {
+      for (let i = 0; i < total; i++) on[i] = lane.main || (lane.themes.includes(themes[i]) && (!lane.spell || this.inSpell(lane, (k0 + i) * SEG, ts[i]))) ? 1 : 0;
       // Peel off after the change, run back in before the next one (stable in the world, not the screen).
       for (let i = 0; i < total; i++) up[i] = on[i] ? Math.min(1, (i ? up[i - 1] : 1) + SEG / PEEL) : 0;
       for (let i = total - 1; i >= 0; i--) dn[i] = on[i] ? Math.min(1, (i < total - 1 ? dn[i + 1] : 1) + SEG / PEEL) : 0;
@@ -141,10 +144,11 @@ export class BranchLines {
         const i = Math.min(total - 1, j + mg), x = (k0 + i) * SEG, t = ts[i];
         const pres = Math.min(up[i], dn[i]), e = pres * pres * (3 - 2 * pres);
         // (The outer yard line moves half as much: the near houses start not far beyond it.)
-        const z = lane.main ? lane.z : lane.z + (li === 2 ? 0.5 : 1) * (this.shiftAt(t, x, rig, li) + this.weaveAt(t, x, li));
+        const z = lane.main ? lane.z : lane.z + (lane.sway ?? (li === 2 ? 0.5 : 1)) * (this.shiftAt(t, x, rig, li) + this.weaveAt(t, x, li));
         zs[j] = pres > 0 ? lane.from + (z - lane.from) * e : NaN;
       }
       if (li < 2) lines[li].set(zs);
+      (this.beds[li] ??= new Float32Array(n + 1)).set(zs);
       run(zs, li * 0.004);
     });
     // The crossings, from the next line over to the first branch, where both are there to be joined.

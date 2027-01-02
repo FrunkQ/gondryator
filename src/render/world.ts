@@ -418,7 +418,7 @@ export class World {
   /** The grass and flowers beside the line (render/meadow.ts). */
   private meadow: Meadow | null = null;
   private buildGrass() {
-    this.meadow = new Meadow(x => !!this.branches?.runsAt(x), this.cart ? 0.35 : 1);
+    this.meadow = new Meadow(x => !!this.branches?.runsAt(x), this.cart ? 0.35 : 1, this.pack.lines ? (x, d) => !!this.branches?.covers(x, d, 0.1) : undefined);
     this.scene.add(this.meadow.group);
   }
 
@@ -432,12 +432,13 @@ export class World {
     bed.position.set(0, 0.05, 0);
     this.scene.add(bed);
     // The next track, and branch lines beside it: more of them in towns and yards than in the country (render/branches.ts).
-    this.branches = new BranchLines(x => this.themeForX(x));
+    this.branches = new BranchLines(x => this.themeForX(x), this.pack.lines);
     this.scene.add(this.branches.group);
     // Contact and catenary wire over the line beside ours, out of sight unless you look up.
     const wireMat = new THREE.MeshStandardMaterial({ color: 0x1c1e20 });
     const w = new THREE.Mesh(new THREE.BoxGeometry(800, 0.02, 0.02), wireMat);
-    w.position.set(0, 6.1, -4.45);
+    // (A pack's own lines: over the one its poles stand beside, the furthest that is always there.)
+    w.position.set(0, 6.1, this.pack.lines ? Math.min(...this.pack.lines.filter(l => l.main).map(l => l.z)) - 0.15 : -4.45);
     this.scene.add(w);
     this.followers.push(w);
     if (this.phys) {
@@ -1273,7 +1274,7 @@ export class World {
   weather: Weather | null = null;
   private wasWeather = false;
   private lastS = -1e9;
-  private branches: BranchLines | null = null;
+  branches: BranchLines | null = null;
   /** Where the eyes have settled, when they are known (ui/eyes.ts): the points are laid for them. */
   eye: EyeRest | null = null;
 

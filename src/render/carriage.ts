@@ -22,9 +22,8 @@ import type { Pack } from '../packs/types';
 const FIN = { laminate: 0, metal: 1, rubber: 2, cloth: 3, wood: 4, lamp: 5 } as const;
 /** The carriage's own lamps: off by day, on at dusk (or always, on a winter's night). */
 export const LAMPS = uniform(new THREE.Color(0, 0, 0));
-const BACK = 2.5;
 
-export interface CarriageShape { width: number; height: number; pitch: number; bottom: number; front: number; count: number; radius: number }
+export interface CarriageShape { width: number; height: number; pitch: number; bottom: number; front: number; back: number; count: number; radius: number }
 
 /** Is the window plane open at (x, y)? 1 inside a rounded window, 0 at the wall. */
 const windowAt = (S: CarriageShape, x: any, y: any, soft: any) => {
@@ -42,14 +41,14 @@ function makeCarriageMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
     const fin = attribute('fin', 'float');
     const is = (k: number) => step(abs(fin.sub(k)), 0.5);
     // Which side the sun is on, and where the ray to it leaves the carriage.
-    const plane = select(L.z.lessThan(0), float(-S.front), float(BACK));
+    const plane = select(L.z.lessThan(0), float(-S.front), float(S.back));
     const t = plane.sub(P.z).div(select(abs(L.z).lessThan(0.02), float(0.02), L.z));
     const sunIn = windowAt(S, P.x.add(L.x.mul(t)), P.y.add(L.y.mul(t)), float(0.006).add(abs(t).mul(0.006)))
       .mul(step(0.0, t)).mul(max(dot(N, L), 0)).mul(sunReaching(vec3(cameraPosition.x, 0, 0)));
     // Daylight from the windows: more on what faces them and is near them.
     const mid = S.bottom + S.height / 2;
     const toMain = pow(max(N.z.negate().mul(0.6).add(0.4), 0), 1.5).div(float(1).add(P.z.add(S.front).mul(1.1)));
-    const toFar = pow(max(N.z.mul(0.6).add(0.4), 0), 1.5).div(float(1).add(float(BACK).sub(P.z).mul(1.1)));
+    const toFar = pow(max(N.z.mul(0.6).add(0.4), 0), 1.5).div(float(1).add(float(S.back).sub(P.z).mul(1.1)));
     const high = exp(abs(P.y.sub(mid)).mul(-0.55));
     const up = N.y.mul(0.15).add(0.85);
     // Close to a window's edge the wall catches light from it; corners of the room go dark.
@@ -81,7 +80,7 @@ function makePaneMaterial(S: CarriageShape): THREE.MeshBasicNodeMaterial {
     const P = positionGeometry;
     const v = normalize(positionWorld.sub(cameraPosition)).toVar();
     // Follow the reflection back across the carriage to the windows on the other side.
-    const across = float(BACK + S.front).div(max(abs(v.z), 0.05));
+    const across = float(S.back + S.front).div(max(abs(v.z), 0.05));
     const image = (dx: number) => {
       const x = P.x.add(dx).add(v.x.mul(across)), y = P.y.add(v.y.mul(across));
       const open = windowAt(S, x, y, float(0.02));
@@ -175,8 +174,9 @@ export interface Carriage { group: THREE.Group; rain: THREE.Mesh }
 
 export function buildCarriage(pack: Pack): Carriage {
   const W = pack.window, eye = pack.rig.eyeHeight;
-  const S: CarriageShape = { width: W.width, height: W.height, pitch: W.width + W.pillar, bottom: eye + W.bottom, front: W.distance, count: 7, radius: 0.1 };
-  const floorY = eye - 1.45, ceilY = eye + 1.05, top = S.bottom + S.height, half = S.count * S.pitch / 2 + 0.6;
+  const S: CarriageShape = { width: W.width, height: W.height, pitch: W.width + W.pillar, bottom: eye + W.bottom, front: W.distance, back: W.back ?? 2.5, count: W.count ?? 7, radius: 0.1 };
+  const BACK = S.back, solo = BACK < 1.5;
+  const floorY = eye - 1.45, ceilY = eye + (W.roof ?? 1.05), top = S.bottom + S.height, half = S.count * S.pitch / 2 + (solo ? 0.25 : 0.6);
   const parts: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry, colour: THREE.ColorRepresentation, fin: number) => {
     const q = g.index ? g.toNonIndexed() : g;
@@ -214,6 +214,7 @@ export function buildCarriage(pack: Pack): Carriage {
     box(half * 2, 0.022, 0.075, 0, S.bottom - 0.05, zc + inn * 0.07, alu, FIN.metal);
     box(half * 2, 0.05, 0.02, 0, S.bottom - 0.42, zc + inn * 0.045, dark, FIN.laminate);
     box(half * 2, 0.06, 0.05, 0, top + 0.075, zc + inn * 0.06, trim, FIN.metal);
+    if (solo) { box(half * 1.5, 0.012, 0.05, 0, ceilY - 0.032, zc + inn * 0.16, '#ffffff', FIN.lamp); continue; }
     box(half * 2, 0.02, 0.34, 0, ceilY - 0.2, zc + inn * 0.22, trim, FIN.metal);
     box(half * 2, 0.03, 0.03, 0, ceilY - 0.17, zc + inn * 0.4, alu, FIN.metal);
     box(half * 2, 0.012, 0.07, 0, ceilY - 0.217, zc + inn * 0.25, '#ffffff', FIN.lamp);
@@ -230,7 +231,18 @@ export function buildCarriage(pack: Pack): Carriage {
   box(half * 2, 0.05, depth, 0, floorY, mid, dark, FIN.laminate);
   box(half * 2, 0.05, depth, 0, ceilY, mid, wall, FIN.laminate);
   for (const sx of [-1, 1]) box(0.1, ceilY - floorY, depth, sx * half, (ceilY + floorY) / 2, mid, wall, FIN.laminate);
-  box(0.72, 0.03, 0.42, 0, S.bottom - 0.27, -S.front + 0.25, '#7a5a3a', FIN.wood);
+  if (solo) {
+    // A carriage for one: a stool to turn round on, a wooden ledge under each window, a door drawn on each end.
+    add(new THREE.CylinderGeometry(0.19, 0.17, 0.09, 28).translate(0, eye - 0.8, 0), seat, FIN.cloth);
+    add(new THREE.CylinderGeometry(0.035, 0.05, eye - 0.84 - floorY, 14).translate(0, (eye - 0.84 + floorY) / 2, 0), alu, FIN.metal);
+    add(new THREE.CylinderGeometry(0.17, 0.19, 0.03, 28).translate(0, floorY + 0.04, 0), alu, FIN.metal);
+    for (const z of [-S.front + 0.1, BACK - 0.1]) box(S.width * 0.8, 0.025, 0.13, 0, S.bottom - 0.1, z, '#7a5a3a', FIN.wood);
+    for (const sx of [-1, 1]) {
+      const x = sx * (half - 0.055), w = (BACK + S.front) * 0.62, h = ceilY - floorY - 0.24, y = floorY + h / 2 + 0.03;
+      box(0.012, h, w, x, y, mid, trim, FIN.laminate); box(0.02, h * 0.36, w * 0.66, x, y + h * 0.24, mid, wall, FIN.laminate); box(0.02, h * 0.3, w * 0.66, x, y - h * 0.24, mid, wall, FIN.laminate);
+      box(0.05, 0.03, 0.14, x - sx * 0.03, y, mid + w * 0.36, alu, FIN.metal);
+    }
+  } else box(0.72, 0.03, 0.42, 0, S.bottom - 0.27, -S.front + 0.25, '#7a5a3a', FIN.wood);
   const merged = mergeGeometries(parts.map(p => { for (const k of Object.keys(p.attributes)) if (!['position', 'normal', 'color', 'fin'].includes(k)) p.deleteAttribute(k); return p; }), false)!;
 
   const group = new THREE.Group();

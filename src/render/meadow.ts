@@ -75,13 +75,13 @@ function tuft(n: number, spread: number, tall: number, wide: number, heads: numb
   return g;
 }
 
-interface Patch { inst: Instances; full: number; lane: boolean }
+interface Patch { inst: Instances; full: number; lane: boolean; spots: number[][] }
 export class Meadow {
   readonly group = new THREE.Group();
   private tiles: { index: number; group: THREE.Group; patches: Patch[] }[] = [];
 
-  /** `lanesAt(x)`: do the branch lines run here? The meadow keeps off their ballast. */
-  constructor(private lanesAt: (x: number) => boolean, dark = 1) {
+  /** `lanesAt(x)`: do the branch lines run here? The meadow keeps off their ballast. `bedAt`, if given, says so exactly, tuft by tuft. */
+  constructor(private lanesAt: (x: number) => boolean, dark = 1, private bedAt?: (x: number, d: number) => boolean) {
     const mat = makeBladeMaterial(dark), tint = new THREE.Color();
     const kinds: [THREE.BufferGeometry, number, number][] = [[tuft(11, 0.3, 0.42, 0.026, 0, 0, 1), 260, 0], [tuft(8, 0.24, 0.6, 0.022, 3, 1, 2), 80, 0], [tuft(5, 0.2, 0.36, 0.022, 4, 2, 3), 34, 0],
       [tuft(9, 0.45, 0.46, 0.052, 0, 0, 4, true), 1150, 1], [tuft(6, 0.35, 0.62, 0.04, 3, 1, 5, true), 340, 1], [tuft(3, 0.25, 0.36, 0.04, 4, 2, 6, true), 140, 1]];
@@ -96,15 +96,17 @@ export class Meadow {
         const deep = Array.from({ length: n }, () => lane
           ? (away ? 10 + rnd() * (LANES[1] - 10) : LANES[0] + rnd() * (10 - LANES[0]))
           : (away ? LANES[1] + Math.pow(rnd(), 1.4) * (FAR - LANES[1]) : NEAR + rnd() * (LANES[0] - NEAR))).sort((a, b) => a - b);
+        const spots: number[][] = [];
         deep.forEach((d, i) => {
           const s = (0.7 + rnd() * 0.75) * (1 + Math.max(0, d - 14) * 0.03);
           tint.setRGB(t * TILE, 1, 1);
-          inst.set(i, rnd() * TILE, 0, -d, s, s * (0.75 + rnd() * 0.6), s, rnd() * 6.283, tint, rnd());
+          const x = rnd() * TILE; spots.push([x, d]);
+          inst.set(i, x, 0, -d, s, s * (0.75 + rnd() * 0.6), s, rnd() * 6.283, tint, rnd());
         });
         inst.count = n; inst.flush();
         inst.mesh.receiveShadow = true;
         group.add(inst.mesh);
-        patches.push({ inst, full: n, lane });
+        patches.push({ inst, full: n, lane, spots });
       }
       this.tiles.push({ index: -999, group, patches });
       this.group.add(group);
@@ -119,10 +121,14 @@ export class Meadow {
     this.view.setFromProjectionMatrix(this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (let j = 0; j < this.tiles.length; j++) {
       const idx = g0 + j, n = this.tiles.length, tile = this.tiles[((idx % n) + n) % n];
-      if (tile.index !== idx) { tile.index = idx; tile.group.position.x = idx * TILE; }
+      if (tile.index !== idx) {
+        tile.index = idx; tile.group.position.x = idx * TILE;
+        // (Out of sight, for the ones a track runs over.)
+        if (this.bedAt) for (const p of tile.patches) { p.inst.count = p.full; p.spots.forEach(([tx, d], i) => { p.inst.array[i * 16 + 7] = this.bedAt!(idx * TILE + tx, d) ? -50 : 0; }); p.inst.flush(); }
+      }
       this.box.min.set(idx * TILE - 1, 0, -FAR); this.box.max.set((idx + 1) * TILE + 1, 1.2, -NEAR);
       tile.group.visible = this.view.intersectsBox(this.box);
-      const busy = this.lanesAt(idx * TILE - 60) || this.lanesAt(idx * TILE + TILE / 2) || this.lanesAt(idx * TILE + TILE + 60);
+      const busy = !this.bedAt && (this.lanesAt(idx * TILE - 60) || this.lanesAt(idx * TILE + TILE / 2) || this.lanesAt(idx * TILE + TILE + 60));
       for (const p of tile.patches) { p.inst.count = p.lane && busy ? 0 : p.full; p.inst.thin(k); }
     }
   }

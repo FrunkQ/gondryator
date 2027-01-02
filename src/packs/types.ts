@@ -282,5 +282,24 @@ export interface Pack {
   storm?: { rain?: string; lightning?: number; pulse?: string };
   /** The far window's disco takeover on breaks and drops (render/otherside.ts). Default true. */
   farTakeover?: boolean;
-  window: { width: number; height: number; bottom: number; pillar: number; distance: number; frame: string; wall: string; /** Seat cloth. */ seat?: string };
+  window: { width: number; height: number; bottom: number; pillar: number; distance: number; frame: string; wall: string; /** Seat cloth. */ seat?: string;
+    /** How far behind you the other window is, m (default 2.5). Under 1.5 it is a carriage for one: a stool, and no racks or seats. */ back?: number; /** Windows along each side (default 7). */ count?: number; /** The ceiling's height above your eyes, m (default 1.05). */ roof?: number };
+  /** The lines beside ours, in place of the usual ones (render/branches.ts). */
+  lines?: Line[];
+}
+
+/** A line beside ours (render/branches.ts). */
+export interface Line {
+  /** Resting distance from our track (negative: the main window's side). */
+  z: number;
+  /** The track it branches from, and joins again. */
+  from: number;
+  /** Scenery themes it runs through. */
+  themes: string[];
+  /** Always there, always straight. */
+  main?: boolean;
+  /** It comes and goes: stretches this long (m), built where `turn` says (0 the even ones, 1 the odd ones). */
+  spell?: number; turn?: number;
+  /** How much of the weaving it takes part in (default 1). */
+  sway?: number;
 }
