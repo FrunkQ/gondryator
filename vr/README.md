@@ -23,6 +23,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Make it rain now | | R |
 | Crack the sky now | | K |
 | Choose another song | Left Y (B on Index) | S |
+| The Minterator or the train, while you choose a song | | T |
 | Leave | | Q |
 
 ## Choosing a song with your eyes
@@ -43,6 +44,20 @@ back when the song ends. The show is made ready while you choose, so a song usua
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
   own, and a library to find a varied handful in, one to an artist. A library on a drive that is away is left out until it
   is back. After those come the newest songs in your Music and Downloads folders. `--test` plays its `test` song straight away.
+
+## The train
+
+Look at the train's plate over the songs, or press T, then choose a song. `--train "song.mp3"` goes straight to it.
+
+It is a carriage for one, with a big window on each side and a stool to turn round on. The beats happen in the middle
+distance, where your eyes can follow them, and each thing is timed to where your gaze settles (`src/train-gaze.ts`). Close by
+there are only spare tracks, low bushes and verge. This ride does travel: the rule below against it is the Minterator's.
+
+- `src/train-pack.ts` has the distances, the speed and the carriage; `src/train-trip.ts` runs a ride, and makes the picture
+  smaller or plainer when frames come late.
+- `src/train-fast.ts` keeps down what the processor sends to the graphics card, which was what made it slow.
+- `node try-train.mjs "song.mp3" --shots 30,60@180 --bench` makes pictures and timings without a headset (60@180 looks out
+  of the other window). `bash null.sh "song.mp3"` times the processor's part without using the graphics card.
 
 ## The comfort tests
 
