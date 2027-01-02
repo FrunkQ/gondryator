@@ -64,8 +64,8 @@ export class Shape {
   /** Does this song save it for its last note? */
   private get last_() { const f = this.family; return !!f && (f.at === 'last note' || (f.at === 'either' && this.turn % 3 === 0)); }
   /** The staged scene that a quiet part of this song may have, and how the song ends. */
-  get interlude() { return this.turn % 4 < 2 ? 'the llama' : 'the lamp'; }
-  get ending(): string { return this.end ?? (this.last_ ? this.family!.name : this.turn % 2 === 0 ? 'the stars' : this.turn % 4 === 1 ? 'the ball' : 'the llama'); } // (the lamp ends a song only if asked: it has its place in the middle)
+  get interlude() { const i = ['the llama', 'the set', 'the lamp', 'the cassette'][this.turn % 4]; return i === this.ending ? 'the lamp' : i; }
+  get ending(): string { return this.end ?? (this.last_ ? this.family!.name : this.turn % 2 === 0 ? 'the stars' : ['the ball', 'the llama', 'the set', 'the film', 'the cassette'][(this.turn >> 1) % 5]); } // (the lamp ends a song only if asked: it has its place in the middle)
   get close() { const end = this.score.track.durationSec; return this.bow < Infinity ? Math.max(end, this.bow + LASTS) : end + 3.5; }
   /** Keep to one stage, or null for the song to choose. */
   hold: Stage | null = null;

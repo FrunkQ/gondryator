@@ -137,12 +137,12 @@ export class CalmShow {
   /** Is this a place, or a moment, for plain solid shapes in numbers? */
   get solids() { const p = PLACES[this.fill.place]; return !!p.solid || this.now.level > 0.85; }
   /** What comes after the last note, if it has. */
-  readonly endings = new Endings(); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
+  readonly endings = new Endings(this.fill.scene3); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
   readonly blast = new Blast(this.fill.scene3); /** The one big scene of this part of the song, if it has one. */ get scene() { return this.mode === 0 && !this.pin && !this.warming ? this.now.act.scene : null; }
   private wheels: any; private lanterns: any; private beams: any;
 
   constructor(private score: Score) {
-    this.shape = new Shape(score, PLACES, 1, AFTER); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp or stars)
+    this.shape = new Shape(score, PLACES, 1, AFTER); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp, set, film, cassette or stars)
     this.shape.hold = (process.env.STAGE as any) ?? null; this.now = this.shape.at(0); // (STAGE=space holds one stage)
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
     this.cam = new THREE.PerspectiveCamera();

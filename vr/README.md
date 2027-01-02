@@ -74,8 +74,14 @@ its finale, and the next song leans towards others, so there is always something
 A level from 0 to 1 says how much goes on at each moment. Everything has a grade to go with it (`src/grades.ts`, and `wild` on
 places and backdrops): flowers and fireflies when it is quiet, lasers and fireworks when it is full. Give anything new its grade.
 
-After the last note comes an ending (`src/endings.ts`), another for each song: left among the stars, the glitterball after the
-party, a llama at sunset, or a giant lava lamp. `END=llama` (`ball`, `lamp`, `stars`) holds one, and `STAGE=space` holds a stage.
+After the last note comes an ending (`src/endings.ts`). Every other song is left among the stars. The rest take turns: the
+glitterball after the party, a llama at sunset, a television switched off, a film that jams and burns, a cassette that runs down
+(those three are `src/machines.ts`). A quiet part in the middle of a song may have one of them too, or a giant lava lamp, and a
+mushroom cloud may go up on a big drop (`src/blast.ts`). `END=llama` (`ball`, `lamp`, `set`, `film`, `cassette`, `stars`) holds an
+ending, and `STAGE=space` holds a stage. An effect can also be planned to pay off: small versions of it early in the song, and the
+big one on a drop or the last note (`families` in `src/shape.ts`).
+
+The disco's ground follows the song: a pool when it is calm, wet pavement in the middle, tiles when it is full.
 
 ## Why it isn't a giant television
 
