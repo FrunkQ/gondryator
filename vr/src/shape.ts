@@ -30,10 +30,14 @@ export type Stage = (typeof STAGES)[number];
 export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
 type Role = 'opening' | 'groove' | 'lift' | 'break' | 'finale' | 'tail';
 export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number; /** What the song calls this part: acts with the same theme look alike. */ theme: string; /** Its first time, its second... */ take: number; /** Nothing in front: only space, and galaxies. */ bare: boolean; /** One big scene that has it to itself (blast.ts, endings.ts). */ scene: string | null }
+/** An effect that pays off: small versions of it return through the song, and the big one comes on a drop, or on the last note. */
+export interface Family { name: string; /** How many small ones it would like first. */ seeds: number; at: 'drop' | 'last note' | 'either' }
+/** One time it comes: small (`step` of `of`), or the big one. `hit` is the very moment; the big one's `from` is WINDS seconds before it, to wind up in. */
+export interface Visit { name: string; step: number; of: number; hit: number; from: number; to: number; big: boolean }
 export interface Now { act: Act; index: number; level: number; /** The lights, which go down after the last note. */ light: number }
 
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-const BIG = ['the lantern', 'the jelly'], GUEST = 15, WIND = 8, LASTS = 12;
+const BIG = ['the lantern', 'the jelly'], WINDS = 6, GUEST = 15, WIND = 8, LASTS = 12;
 /** Who suits what. Earlier in the list is asked sooner: the big soft shapes, and things made of dots, before the rest. */
 const GUESTS: Record<'quiet' | 'middling', string[]> = {
   quiet: ['the jelly', 'the clock', 'the lantern', 'flame', 'veils', 'the jar', 'the windows'],
@@ -48,9 +52,18 @@ export class Shape {
   /** Goes up by one with each song, and says whose turn it is. */
   private turn = Math.floor(Math.random() * 1000); private plays = 0;
   /** Hold this ending. */ end: string | null = null;
+  /** The effects that pay off, for the songs to take in turn; and which one to hold. */
+  families: readonly Family[] = [{ name: 'the blast', seeds: 0, at: 'drop' }]; pay: string | null = null;
+  /** When this song's comes, small and big. */ visits: Visit[] = [];
+  /** The one that is here now. (The big one goes before a small one.) */
+  visit(s: number): Visit | null { let v: Visit | null = null; for (const x of this.visits) if (s >= x.from && s < x.to && (!v || x.big)) v = x; return v; }
+  /** This song's family: two songs in three have one. */
+  private get family() { const F = this.families; return this.pay ? F.find(f => f.name === this.pay) ?? null : F.length && this.plays % 3 !== 2 ? F[this.turn % F.length] : null; }
+  /** Does this song save it for its last note? */
+  private get last_() { const f = this.family; return !!f && (f.at === 'last note' || (f.at === 'either' && this.turn % 3 === 0)); }
   /** The staged scene that a quiet part of this song may have, and how the song ends. */
   get interlude() { return this.turn % 4 < 2 ? 'the llama' : 'the lamp'; }
-  get ending(): string { return this.end ?? (this.turn % 2 === 0 ? 'the stars' : this.turn % 4 === 1 ? 'the ball' : 'the llama'); }
+  get ending(): string { return this.end ?? (this.last_ ? this.family!.name : this.turn % 2 === 0 ? 'the stars' : this.turn % 4 === 1 ? 'the ball' : 'the llama'); } // (the lamp ends a song only if asked: it has its place in the middle)
   get close() { const end = this.score.track.durationSec; return this.bow < Infinity ? Math.max(end, this.bow + LASTS) : end + 3.5; }
   /** Keep to one stage, or null for the song to choose. */
   hold: Stage | null = null;
@@ -62,7 +75,7 @@ export class Shape {
   constructor(private score: Score, private venues: readonly Venue[], private seed = 1, /** The place for each ending. */ private after: Record<string, string> = {}) {}
 
   /** Forget the last song. */
-  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.turn++; this.plays++; this.past = this.mine; }
+  reset(seed: number) { this.acts = []; this.visits = []; this.key = ''; this.read_ = -1; this.seed = seed; this.turn++; this.plays++; this.past = this.mine; }
 
   /** Where the song is in all this. Plans it again when more of the song has been heard. */
   at(s: number): Now {
@@ -134,6 +147,9 @@ export class Shape {
     const V = this.venues, used = V.map(() => 0), stood = new Map<string, number>(), last: number[] = [], asked = new Map<string, number>(), named = (n: string) => V.findIndex(v => v.name === n), climax = this.finale < Infinity ? this.finale : D;
     const gone = long ?? (() => { const b = all.filter(c => c.role === 'break' && c.t > 12).sort((x, y) => y.size - x.size)[0], i = b ? all.indexOf(b) : -1; return b ? { a: b.t, b: all[i + 1]?.t ?? end } : all.length > 3 ? { a: all[all.length >> 1].t, b: all[(all.length >> 1) + 1].t } : null; })();
     const acts: Act[] = []; let quiet = 0, emptied = 0;
+    // The drop its effect pays off on: a big one, late enough to have something to pay off, and best of all the one that ends the emptiest stretch.
+    const family = this.hold ? null : this.family, worth = (c: (typeof all)[number], i: number) => c.size + (gone && Math.abs(c.t - gone.b) < 1.5 ? 0.6 : 0) + Math.min(0.3, c.t / climax) - (c.t < climax * 0.28 ? 1.2 : 0) - ((all[i + 1]?.t ?? end) - c.t < 11 ? 9 : 0);
+    const drop = family && !this.last_ ? all.filter((c, i) => c.role === 'lift' && worth(c, i) > 0).sort((x, y) => worth(y, all.indexOf(y)) - worth(x, all.indexOf(x)))[0] ?? null : null;
     // What the song comes back to. Parts that sound alike share a group (the analyser's), and a group keeps its place, its guest and
     // its effects: each time it returns they do, behind something else, a step stronger. (A part that goes on takes turns between two.)
     // The song has only so many places and guests to itself, so there is something left for the next one.
@@ -148,8 +164,8 @@ export class Shape {
       // Nothing but space and galaxies: where the drums are gone a while (the longest time of all, and one more), and once where a part comes round for the third time.
       const gap = !!gone && a >= gone.a - 1 && a < gone.b - 1, other = !gap && emptied < 2 && (breaks.some(x => x.b - x.a > 11 && Math.abs(x.a - a) < 1) || (c.role === 'break' && b - a > 15)) && !acts.some(x => x.bare && a - x.b < 40), third = plain && !inBreak && take >= 3 && c.role !== 'lift' && emptied < 2 && b - a > 12 && !acts.some(x => x.bare && a - x.b < 40);
       const space = gap || other || third;
-      // The big one, in two songs of three: on the hit that ends the emptiest stretch. And once, where it is quiet but not empty, a sunset or a lamp.
-      const scene = before ? before.scene : this.hold || !plain ? null : gone && !inBreak && Math.abs(a - gone.b) < 1.5 && b - a > 11 && this.plays % 3 !== 2 ? 'the blast'
+      // The big one, on its drop. And once, where it is quiet but not empty, a sunset or a lamp.
+      const scene = before ? before.scene : this.hold || !plain ? null : c === drop ? family!.name
         : !space && a > 20 && b - a > 14 && (c.role === 'break' || (c.role === 'groove' && p > 0.3 && base < 0.33)) && !acts.some(x => x.scene === this.interlude) ? this.interlude : null;
       let place: number;
       if (before) place = before.place;
@@ -187,10 +203,17 @@ export class Shape {
       const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + Math.floor(this.seed % 7)) % backs.length];
       acts.push({ a, b, role: c.role, base, place, back, guest, from, to, theme: scene ?? key, take, bare, scene });
     });
+    // Its small versions, spread over what comes before: not where it is empty, nor in the mirrors, nor where something else has the scene. Each is that part's guest.
+    const past = this.visits.filter(v => v.from <= s), big = acts.find(x => x.scene === family?.name && x.a > s - 60) ?? (family && this.last_ ? acts.find(x => x.role === 'tail') : undefined); this.visits = past.slice();
+    if (family && big && !past.some(v => v.big)) {
+      const could = acts.filter(x => x.b <= big.a && x.a > Math.max(s, 8) && x.b - x.a > 11 && !x.bare && !x.scene && ['opening', 'groove', 'lift'].includes(x.role) && !V[x.place].name.includes('kaleidoscope')), n = Math.min(family.seeds - past.length, could.length), of = past.length + Math.max(0, n);
+      for (let j = 0; j < n; j++) { const x = could[Math.floor(((j + 0.5) * could.length) / n)], from = x.a + 1; x.guest = null; this.visits.push({ name: family.name, step: past.length + j + 1, of, hit: x.a, from, to: Math.min(x.b - 0.5, from + GUEST), big: false }); }
+      const hit = big.role === 'tail' ? this.bow : big.a; this.visits.push({ name: family.name, step: of + 1, of, hit, from: hit - WINDS, to: big.role === 'tail' ? this.close : big.b, big: true });
+    }
     this.mine = own;
     this.acts = acts; if (sc.final) this.tell?.(`The plan for ${sc.track.title}:\n${this.story}`);
   }
 
   /** The whole plan, a line to an act. */
-  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}${x.bare ? '; nothing in front' : ''}${x.scene ? `; ${x.scene.toUpperCase()}` : ''}   [${x.theme}${x.take > 1 ? `, time ${x.take}` : ''}]`).join('\n'); }
+  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}${x.bare ? '; nothing in front' : ''}${x.scene ? `; ${x.scene.toUpperCase()}` : ''}   [${x.theme}${x.take > 1 ? `, time ${x.take}` : ''}]`).concat(this.visits.map(v => `  ${t(v.hit)} ${v.name}, ${v.big ? 'the big one' : `small, ${v.step} of ${v.of}`}`)).join('\n'); }
 }
