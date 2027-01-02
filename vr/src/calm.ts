@@ -47,6 +47,8 @@ const OUT = new Map<number, string>([
   // And these are places to stand in now (places.ts), not paintings.
   [27, 'the stained glass'], [33, 'the truchet'], [46, 'the LED wall'], [48, 'the LED wall has its bars'],
 ]);
+/** The places that take longest to draw. */
+const DEAR = /reef|neon city|city above|kaleidoscope with the tumble/;
 /** What paints the whole sky: not behind a solo, which wants the dark. */
 const PAINT = new Set([0, 14, 15, 25, 27, 33, 34, 35, 44, 45, 46, 48]);
 /** Everything painted on the sky. */
@@ -167,7 +169,7 @@ export class CalmShow {
     // (Its own last scene would come in the middle of our finale. Ours ends on the last note: see `ending`.)
     vis.startOutro = () => { vis.outroOn = true; };
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
-    vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
+    vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && this.affords(e) && suits(e));
     vis.applyScene = (sc: any) => applyScene.call(vis, this.calm(sc));
     vis.applyScene(vis.makeScene());
     this.group.add(vis.group);
@@ -266,7 +268,7 @@ export class CalmShow {
   /** A scene, held to the rules. */
   private calm(sc: any) {
     const held = this.pinSolo && SOLOS.find(x => x.endsWith(this.pinSolo!)), solo: Solo | null = held || (this.pin ? null : SOLOS.includes(sc.solo) ? sc.solo : null);
-    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
+    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && this.affords(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
     if (!els.length) els = solo ? [12] : [0, 12];
     if (!this.pin) els = this.fixed ?? this.suit(els, solo);
     this.solos.show(solo, this.vis?.rand?.() ?? 0.5, this.at.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2), this.at.pitch); // (a little to one side: near enough to be seen, and the very middle is not theirs to fill)
@@ -291,7 +293,7 @@ export class CalmShow {
     const core = this.cores.get(theme), full = role !== 'finale' && this.book.size >= 9, fresh = (e: number) => this.book.has(e) ? 0.15 : full ? -2 : this.past.has(e) ? -0.4 : 0;
     if (core) els = [...core.els, ...els.filter(e => !core.els.includes(e))];
     els = els.filter(e => (fit(e) > 0.4 || (core?.els.includes(e) && fit(e) > 0.1)) && (this.book.has(e) || !full));
-    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
+    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && this.affords(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
     if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 2]);
     if (!place.round && (place.stage === 'horizon' || place.stage === 'city') && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
     // (An atom is coming: no other figure made of dots beside it.)
@@ -310,6 +312,8 @@ export class CalmShow {
     const els = n > have ? [...cur.elements, ...more.slice(0, 1)] : cur.elements.slice(0, have - 1); if (els.length === have) return;
     this.scenes--; this.fixed = els; v.applyScene(cur); this.fixed = null;
   }
+  /** The dearest element of those left (2.2 ms at full size) stays out of the places that already take about 8 of a frame's 11. */
+  private affords(e: number) { return e !== 29 || !DEAR.test(this.fill.name); }
   private fixed: number[] | null = null; private lately: number[] = [];
   /** Each theme's effects (shape.ts says what the themes are), all that this song has used, and what the last one did. */
   private cores = new Map<string, { els: number[]; take: number }>(); private book = new Set<number>(); private past = new Set<number>();
