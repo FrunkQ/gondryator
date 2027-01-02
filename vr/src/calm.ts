@@ -149,7 +149,7 @@ export class CalmShow {
     vis.group.remove(vis.stage.group); vis.stage = null; // (its solos are flat: ours stand in the room)
     vis.planned = true;                                 // (the curtains are drawn on the finished picture, which a headset can't use)
     this.solos = new Solos(this.V); this.openings = new Openings(this.solos.hears); this.openings.only = (process.env.OPENING as any) ?? null; // (OPENING=mirror holds one kind, for trying it out)
-    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 upwards holds one place)
+    this.group.add(this.solos.group); if (process.env.PLACE) { const p = process.env.PLACE, i = PLACES.findIndex(x => x.name === p || x.name === `the ${p}`); this.fill.only = i < 0 ? Number(p) || 0 : i; } // (PLACE=meadow, or a number, holds one place)
     vis.castSolo = (s: number) => this.cast(s); vis.pickInk = () => null;
     // (Its own last scene would come in the middle of our finale. Ours ends on the last note: see `ending`.)
     vis.startOutro = () => { vis.outroOn = true; };
