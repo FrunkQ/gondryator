@@ -16,6 +16,9 @@
 //     meadow         a night meadow: flowers that open on their own notes, trees the bass runs up into the leaves of, ponds, mushrooms, butterflies, fireflies (no flat form)
 //     desert         rock columns and arches, all cut through the same layers: each layer beats with its own band, each seam shines on its own note (no flat form)
 //     reef           under the sea: sunlit in the full parts of the song, black in the quiet ones, when the jellyfish shine (no flat form)
+//     neon city      a wet square among towers, with signs in no known alphabet, traffic in the air and a train that goes round
+//     hill town      old houses stacked up the slopes round a square, lamps in their windows, and bell towers
+//     city above     stepped towers all round, and a second city hanging over your head (the three cities have no flat form)
 //   in the sky or on the horizon (round whatever place it is)
 //     caustics       the surface of the water, over your head, with light coming down through it
 //     fire           flames with depth, as tall as the bass
@@ -801,6 +804,104 @@ const reef: Form['make'] = (F, S, on) => {
   return out;
 };
 
+// ------------------------------------------------------------------ cities
+/** Three cities from the same parts (and so the same shaders): blocks, roofs, signs, traffic, a train, and the ground. In all of them a building is an instrument: its windows are a level meter, its edges light on its own note, and the kick runs up it. */
+const city = (kind: 'neon' | 'hill' | 'above'): Form['make'] => (F, S, on) => {
+  const Y = S.floor, t = S.t, hill = kind === 'hill', above = kind === 'above', rnd = (() => { let k = hill ? 211 : above ? 97 : 53; return () => chance(k++ * 1.61); })(), hue = (k: any) => S.paint(S.hue.add(k)), KIND = uniform(hill ? 1 : above ? 2 : 0), isHill = step(0.5, KIND).mul(step(KIND, 1.5));
+  const land = (x: number, z: number) => { const q = Math.hypot(x, z); return hill ? Y + Math.max(0, ease((q - 2) / 130) - ease(12 / 130)) * (78 + 20 * Math.sin(Math.atan2(x, z) * 3 + 1) + 7 * Math.sin(Math.atan2(x, z) * 7)) : Y; };
+  // Each block: where (x, z), how wide and deep; its foot, its height (below 0: it hangs), which way it faces, its own number; its band, its note, how brightly it is lit at all, and its colour.
+  const A: number[] = [], B: number[] = [], C: number[] = [], RA: number[] = [], RB: number[] = [], RC: number[] = [], SA: number[] = [], SB: number[] = [], SC: number[] = [], KA: number[] = [], KB: number[] = [], KC: number[] = [];
+  const block = (x: number, y: number, z: number, w: number, d: number, h: number, turn: number, id: number, band: number, line: number, col: number) => { A.push(x, z, w, d); B.push(y, h, turn, id); C.push(band, line, 0, col); };
+  const taken: number[][] = [], free = (x: number, z: number, r: number) => !taken.some(o => Math.hypot(o[0] - x, o[1] - z) < o[2] + r) && (taken.push([x, z, r]), true);
+  if (hill) {
+    // Houses in rows along the slope, all turned to the square; here and there a tower with a bell in it.
+    for (let row = 0; row < 15; row++) { const q0 = 17 + row * 6.4 + row * row * 0.1; for (let a = rnd() * 0.3, end = a + TAU - 0.12; a < end;) {
+      const w = (3.6 + rnd() * 3.2) * (1 + row * 0.03), q = q0 + rnd() * 2.2, x = Math.sin(a) * q, z = -Math.cos(a) * q, lane = rnd() < 0.16, n = A.length / 4; a += (w * (lane ? 1.7 : 1.02)) / q; if (lane && row % 2) continue;
+      const y = land(x, z) - 3, tower = rnd() < 0.035 && row > 0, h = (tower ? 15 + rnd() * 9 : (3.4 + rnd() * 3.6) * (1 + row * 0.04)) + 3, d = tower ? w * 0.7 : 5 + rnd() * 2, W = tower ? w * 0.7 : w, id = rnd(), line = 12 + (n * 7) % 12; block(x, y, z, W, d, h, a - w / q / 2, id, n % 20, line, rnd());
+      if (tower) { KA.push(x, z, W * 0.74, d * 0.74); KB.push(y + h, W * 1.5, a - w / q / 2, id); KC.push(n % 20, 7 + (n % 5), 1, rnd()); } else { RA.push(x, z, W * 1.06, d * 1.12); RB.push(y + h, 1.6 + rnd() * 1.5, a - w / q / 2, id); RC.push(n % 20, line, 1, rnd()); }
+    } }
+  } else {
+    for (let i = 0; i < 2600 && A.length < 4 * (above ? 300 : 340); i++) {
+      const n = A.length / 4, a = rnd() * TAU, q = (above ? 40 : 30) + 200 * Math.pow(rnd(), 1.35), w = 6 + rnd() * 6 + q * 0.035, d = 6 + rnd() * 6 + q * 0.035, x = Math.sin(a) * q, z = -Math.cos(a) * q, turn = above ? a : Math.round(a / (Math.PI / 2)) * (Math.PI / 2); if (!free(x, z, Math.max(w, d) * 0.62)) continue;
+      const h = (8 + Math.pow(rnd(), 1.9) * 66) * (0.5 + q * 0.0085), id = rnd(), band = (n * 7) % 20, line = 12 + (n * 5) % 12, col = rnd();
+      if (above) {
+        // Each tower in steps, with a spire; and over your head its fellow, hanging from a ceiling of its own.
+        for (const [up, far_] of [[1, 0], [-1, 96]]) { let y = Y + far_, W = w, D_ = d, H = h * (up < 0 ? 0.62 : 1) * 0.52; for (let k = 0; k < 3; k++) { block(x, y, z, W, D_, H * up, turn, id, band, line, col); y += H * up; W *= 0.7; D_ *= 0.7; H *= 0.58; } KA.push(x, z, W * 0.7, D_ * 0.7); KB.push(y, h * 0.16 * up, turn, id); KC.push(band, line, 1, col); }
+      } else {
+        block(x, Y, z, w, d, h, turn, id, band, line, col); if (rnd() < 0.5) block(x, Y + h, z, w * 0.6, d * 0.6, h * 0.16, turn, id, band, line, col);
+        // Signs: standing out from a corner, or flat on the front.
+        if (q < 120) for (let k = 0, m = 2 + Math.floor(rnd() * 4); k < m; k++) { const tall = rnd() < 0.6, hh = tall ? 6 + rnd() * 9 : 2 + rnd() * 2.2, ww = tall ? 1.6 + rnd() * 1.1 : 5 + rnd() * 5, y = Y + 3.5 + rnd() * Math.max(0, Math.min(h - hh - 4, 26)), c = Math.cos(turn), s_ = Math.sin(turn), inX = Math.abs(s_) > 0.5 ? Math.sign(-x) : 0, inZ = Math.abs(s_) > 0.5 ? 0 : Math.sign(-z), halfIn = inX ? d / 2 : d / 2, side = (rnd() - 0.5) * w * 0.7; void c; const px = x + inX * (halfIn + (tall ? ww / 2 : 0.25)) + (inZ ? side : 0), pz = z + inZ * (halfIn + (tall ? ww / 2 : 0.25)) + (inX ? side : 0), face = tall ? (inX ? 0 : Math.PI / 2) : inX ? Math.PI / 2 : 0; SA.push(px, y, pz, face); SB.push(ww, hh, rnd() * 90, 12 + ((n + k * 5) % 12)); SC.push(rnd(), tall ? 1 : 0, rnd() < 0.3 ? 1 : 0, 0); }
+      }
+    }
+  }
+  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gable = new THREE.BufferGeometry(); { const f = (...v: number[]) => v, a = f(-0.5, 0, 0.5), b = f(0.5, 0, 0.5), c = f(0.5, 0, -0.5), d = f(-0.5, 0, -0.5), e = f(-0.5, 1, 0), g = f(0.5, 1, 0); gable.setAttribute('position', new THREE.Float32BufferAttribute([a, b, g, a, g, e, c, d, e, c, e, g, b, c, g, d, a, e].flat(), 3)); gable.computeVertexNormals(); }
+  const haze = (c: any, d: any, y: any) => mix(c, mix(hue(0.5), hue(0.1), S.band(1).x.mul(0.5)).mul(exp(y.sub(Y).max(0).mul(-0.022))).mul(0.085), d.mul(mix(0.0048, 0.0038, isHill)).negate().exp().oneMinus());
+  const rise = (id: any) => smoothstep(id.mul(0.5), id.mul(0.5).add(0.5), on);
+  const walls = (shape: THREE.BufferGeometry, a_: number[], b_: number[], c_: number[], roof: boolean) => {
+    const m = solid(roof ? THREE.DoubleSide : THREE.DoubleSide), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), c = attribute('aC', 'vec4'), cs = cos(b.z), sn = sin(b.z), turn = (p: any) => vec3(p.x.mul(cs).sub(p.z.mul(sn)), p.y, p.x.mul(sn).add(p.z.mul(cs))), size = vec3(a.z, b.y, a.w), p = positionGeometry.mul(size), v = varying(vec4(p, b.w), 'vP'), n0 = varying(normalGeometry, 'vN'), nw = varying(turn(vec3(normalGeometry.x, normalGeometry.y.mul(sign(b.y)), normalGeometry.z)), 'vW'), k = varying(c, 'vC'), sz = varying(vec3(a.z, b.y, a.w), 'vS'), foot = varying(b.x, 'vF');
+    // (Those on the ground come up out of it, and those above come down.)
+    m.positionNode = turn(p.mul(vec3(1, rise(b.w), 1))).add(vec3(a.x, mix(select(b.y.lessThan(0), float(Y + 96), float(Y)), b.x, rise(b.w)), a.y));
+    m.colorNode = Fn(() => {
+      const n = normalize(nw), w = positionWorld, d = length(w.sub(cameraPosition)), face = step(0.5, abs(n0.x)), u = mix(v.x, v.z, face), wide = mix(sz.x, sz.z, face), high = abs(v.y), lid = step(0.5, abs(n0.y)), id = v.w, line = floor(k.y.add(0.5)), note = F.rings(line, 1.2), level = S.band(floor(k.x.add(0.5))), sky = n.y.mul(0.35).add(0.5).add(dot(n, normalize(vec3(-0.5, 0.2, 0.6))).mul(0.25));
+      const beat = F.runs.element(int(floor(id.mul(2.99)))), alt = abs(w.y.sub(Y)), climb = (age: any, e: any) => { const x = alt.sub(age.mul(46)); return exp(x.mul(x).mul(-0.02)).mul(e).mul(exp(age.mul(-1.3))); }, kick = climb(beat.x, beat.y).add(climb(beat.z, beat.w));
+      if (roof) {
+        const tile = smoothstep(0.12, 0.3, abs(fract(v.y.mul(3.2)).sub(0.5))).mul(0.35).add(0.65), col = mix(hue(k.w.mul(0.2).add(0.1)).mul(0.25).add(vec3(0.03, 0.03, 0.045)), vec3(0.33, 0.12, 0.07).mul(k.w.mul(0.5).add(0.65)).mul(tile), isHill), lamp = smoothstep(0.55, 1, v.y.div(sz.y)).mul(note).mul(isHill.oneMinus().mul(1.1).add(0.3));
+        return haze(col.mul(sky).mul(0.5).add(hue(0.3).mul(0.03).mul(n.y.max(0))).add(hue(k.w.mul(0.3)).add(0.1).mul(lamp)), d, w.y).mul(S.light);
+      }
+      // Windows. Small and crooked, warm, with a cross in each in the old town; in the others, grids of several makes.
+      const make = floor(id.mul(3.99)), cw = mix(select(make.lessThan(1), float(0.95), select(make.lessThan(2), float(1.7), float(0.7))), float(1.15), isHill), ch = mix(select(make.lessThan(1), float(1.35), select(make.lessThan(2), float(1.05), float(1.9))), float(1.75), isHill), nx = floor(wide.div(cw)).max(1), gx = u.div(wide).add(0.5).mul(nx), gy = high.div(ch), ix = floor(gx), iy = floor(gy), fx = fract(gx).sub(0.5), fy = fract(gy).sub(0.5), aa = max(fwidth(gx), fwidth(gy)), soften = smoothstep(0.75, 0.25, aa);
+      const r1 = hash(ix.add(iy.mul(57)).add(floor(id.mul(4001)).mul(13)).add(face.mul(7)).add(sign(n0.x.add(n0.z)).mul(3)).add(1000)), r2 = fract(r1.mul(77.7)), ww = mix(select(make.lessThan(1), float(0.33), select(make.lessThan(2), float(0.46), float(0.3))), float(0.25), isHill), wh = mix(float(0.36), float(0.31), isHill), pane = smoothstep(aa.add(0.03), 0, abs(fx).sub(ww)).mul(smoothstep(aa.add(0.03), 0, abs(fy).sub(wh))), bars = mix(float(1), smoothstep(0.015, 0.045, abs(fx)).mul(smoothstep(0.015, 0.045, abs(fy.sub(0.04)))), isHill.mul(soften));
+      // A few people are always up. The rest of the lights go up the building like a level meter.
+      const up = high.div(abs(sz.y)), meter = step(up, level.x.mul(0.95)), home = step(mix(0.72, 0.5, isHill), r1), held = smoothstep(0.035, 0.015, abs(up.sub(level.y.mul(0.95)))), ups = meter.mul(step(0.35, r2)).mul(r2.mul(0.6).add(0.45)), warm = mix(vec3(1, 0.58, 0.22), vec3(1, 0.8, 0.5), r2), colour = mix(mix(hue(k.w.mul(0.45).add(up.mul(0.25))), warm, home.mul(0.55)), mix(warm, hue(k.w.mul(0.5)), meter.mul(0.35)), isHill);
+      const glow = colour.mul(home.mul(0.42).add(ups.mul(mix(1, 0.85, isHill))).add(held.mul(0.5))).mul(mix(float(0.42), pane, soften)).mul(bars).mul(lid.oneMinus()).mul(step(mix(0.6, 1.3, isHill), high.sub(isHill.mul(1.8))));
+      const stone = soft(vec2(u, high).mul(0.07).add(id)), wall = mix(vec3(0.03, 0.034, 0.05).add(hue(k.w.mul(0.3)).mul(0.012)), mix(mix(vec3(0.42, 0.27, 0.14), vec3(0.3, 0.17, 0.14), step(0.4, k.w)), vec3(0.22, 0.25, 0.32), step(0.72, k.w)).mul(stone.g.mul(0.7).add(0.5)).mul(0.42), isHill).mul(sky).mul(pane.mul(-0.75).add(1));
+      // Its edges, drawn in light on its own note.
+      const edge = smoothstep(0.34, 0.1, wide.mul(0.5).sub(abs(u))).max(smoothstep(0.34, 0.1, abs(sz.y).sub(high))).mul(lid.oneMinus()).mul(d.mul(-0.004).exp());
+      return haze(wall.add(glow).add(hue(k.w.mul(0.45).add(0.3)).add(0.08).mul(edge).mul(note.mul(mix(1.7, 0.45, isHill)).add(mix(0.2, 0, isHill)))).add(hue(0.1).add(0.05).mul(kick).mul(mix(0.3, 0.16, isHill)).mul(stone.r.add(0.4)).mul(lid.oneMinus())), d, w.y).mul(S.light);
+    })();
+    return new THREE.Mesh(copies(shape, { aA: a_, aB: b_, aC: c_ }), m);
+  };
+  const out: THREE.Mesh[] = [walls(box, A, B, C, false)]; if (RA.length) out.push(walls(gable, RA, RB, RC, true)); if (KA.length) out.push(walls(new THREE.ConeGeometry(0.72, 1, hill ? 4 : 6).translate(0, 0.5, 0), KA, KB, KC, true));
+
+  // ---- The ground: wet stone, in which every light of the town stands on its head as a long streak.
+  const g = solid(THREE.DoubleSide), w = positionWorld, gd = length(w.xz), v = w.sub(cameraPosition), eye = normalize(v), gq = soft(w.xz.mul(0.043)), gf = soft(w.xz.mul(0.41));
+  const ground = (top: boolean) => { const m = top ? solid(THREE.DoubleSide) : g; m.colorNode = Fn(() => {
+    Discard(on.lessThan(hash(floor(w.x.mul(1.5)).mul(151).add(floor(w.z.mul(1.5)).mul(313)).add(70000)).mul(0.7).add(0.02)));
+    const cell = w.xz.div(mix(1.2, 0.34, isHill)).add(vec2(floor(w.z.div(mix(1.2, 0.34, isHill))).mul(0.5), 0)), aa = fwidth(cell.x).add(fwidth(cell.y)), joint = smoothstep(0.5, 0.43, max(abs(fract(cell.x).sub(0.5)), abs(fract(cell.y).sub(0.5)))), slab = mix(joint.mul(0.6).add(0.4), float(0.85), smoothstep(0.15, 0.6, aa)), tone = hash(floor(cell.x).mul(37).add(floor(cell.y).mul(91)).add(50000)).mul(0.35).add(0.75);
+    const wetness = smoothstep(0.35, 0.62, gq.r).mul(mix(1, 0.45, isHill)), f = pow(eye.y.abs().oneMinus(), 3).mul(0.9).add(0.06), a = atan(w.x.add(eye.x.mul(16)), w.z.add(eye.z.mul(16))).mul(15).add(gf.r.sub(0.5).mul(0.55)), i = floor(a), streak = smoothstep(0.5, 0.12, abs(fract(a).sub(0.5))), lit = S.band(i.add(200).mul(7).mod(20)).x.mul(0.85).add(0.1), reach_ = gf.g.mul(0.7).add(0.5), mirror = mix(hue(hash(i.add(900)).mul(0.5)), vec3(1, 0.6, 0.28), isHill.mul(0.7)).mul(streak).mul(lit).mul(f).mul(reach_).mul(wetness.mul(0.85).add(0.15));
+    const dropAt = floor(w.xz.mul(1.3)), h = hash(dropAt.x.add(500).mul(71).add(dropAt.y.add(500).mul(211))), age = fract(t.mul(0.9).add(h.mul(13))), drop_ = smoothstep(0.045, 0, abs(length(fract(w.xz.mul(1.3)).sub(0.5)).sub(age.mul(0.42)))).mul(age.oneMinus()).mul(step(0.45, h)).mul(exp(gd.mul(-0.12))).mul(isHill.oneMinus()).mul(step(KIND, 0.5));
+    return haze(mix(vec3(0.028, 0.03, 0.038), vec3(0.13, 0.105, 0.085), isHill).mul(slab).mul(tone).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.5).mul(drop_).mul(wetness).mul(0.28)).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(slab).mul(tone).mul(0.17)), gd, w.y).mul(S.light);
+  })(); return m; };
+  out.push(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
+
+  // ---- Signs. The letters are made up as they are needed: five dots by seven, the same on the left as on the right.
+  if (SA.length) {
+    const m = solid(THREE.DoubleSide), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), c = attribute('aC', 'vec4'), q = varying(positionGeometry.xy.mul(b.xy), 'vQ'), sz = varying(vec4(b.xy, b.z, b.w), 'vS'), k = varying(c, 'vC'), x = positionGeometry.x.mul(b.x);
+    m.positionNode = vec3(x.mul(cos(a.w)), positionGeometry.y.mul(b.y), x.mul(sin(a.w))).mul(smoothstep(0.6, 1, on)).add(a.xyz);
+    m.colorNode = Fn(() => {
+      const tall = k.y, s_ = mix(sz.y, sz.x, tall).mul(0.8), p = vec2(mix(q.x, q.x.add(s_.mul(0.5)), tall), mix(q.y.add(s_.mul(0.5)), q.y, tall)).div(s_), cell = floor(p), f = fract(p), which = cell.x.add(cell.y.mul(17)).add(floor(sz.z).mul(7)).add(200), gx = floor(f.x.mul(7)).sub(3), gy = floor(f.y.mul(9)), in_ = step(abs(gx), 2.5).mul(step(0.5, gy)).mul(step(gy, 7.5)), bit = step(0.47, hash(which.mul(97).add(abs(gx).mul(11)).add(gy.mul(29)))), dot_ = smoothstep(0.5, 0.36, max(abs(fract(f.x.mul(7)).sub(0.5)), abs(fract(f.y.mul(9)).sub(0.5))));
+      const e = min(sz.x.mul(0.5).sub(abs(q.x)), sz.y.mul(0.5).sub(abs(q.y))), frame = smoothstep(0.03, 0.06, e).mul(smoothstep(0.17, 0.13, e)), inside = step(0.22, e), line = floor(sz.w.add(0.5)), note = F.rings(line, 1.1), faulty = mix(float(1), step(0.25, fract(sin(floor(t.mul(11)).mul(12.9).add(sz.z)).mul(437.5))), k.z.mul(0.6)), c1 = hue(k.x.mul(0.6)), c2 = hue(k.x.mul(0.6).add(0.45)), d = length(positionWorld.sub(cameraPosition));
+      return haze(c1.mul(0.02).add(c1.add(0.12).mul(in_.mul(bit).mul(dot_).mul(inside)).mul(note.mul(1.9).add(0.42)).mul(faulty)).add(c2.add(0.05).mul(frame).mul(note.mul(1.2).add(0.5))), d, positionWorld.y).mul(S.light);
+    })(); out.push(new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1), { aA: SA, aB: SB, aC: SC }), m));
+  }
+
+  // ---- Traffic: in the air between the towers, one way on each level; in the old town, lanterns let go over the roofs.
+  const TA: number[] = [], TB: number[] = []; for (let i = 0; i < (hill ? 130 : 420); i++) { const lane = i % 7, q = hill ? 12 + 75 * rnd() : 16 + lane * 11 + (rnd() - 0.5) * 2; TA.push(q, hill ? 6 + rnd() * 44 : Y + 15 + lane * 7 + (rnd() - 0.5) * 1.2 + (above ? 8 : 0), rnd() * TAU, hill ? (rnd() - 0.5) * 0.012 : ((lane % 2 ? 1 : -1) * 7) / q); TB.push(rnd(), lane % 2, hill ? 1 : 0, rnd()); }
+  const tm = glowing(), ta = attribute('aA', 'vec4'), tb = attribute('aB', 'vec4'), ang = ta.z.add(t.mul(ta.w)), at = vec3(sin(ang).mul(ta.x), ta.y.add(tb.z.mul(sin(t.mul(0.25).add(tb.x.mul(30)))).mul(0.8)), cos(ang).mul(ta.x).negate()), right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz, over = cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, tq = varying(positionGeometry.xy, 'vQ'), tc = varying(vec4(tb.x, tb.y, tb.z, F.rings(float(5).add(step(0.5, tb.w)), 3)), 'vC');
+  tm.positionNode = at.add(right.mul(positionGeometry.x).add(over.mul(positionGeometry.y)).mul(ta.x.mul(0.008).add(mix(0.5, 0.75, tb.z))).mul(grown(on)));
+  tm.colorNode = (() => { const d = length(tq).mul(2), c = mix(mix(vec3(1, 0.9, 0.7), vec3(1, 0.16, 0.1), tc.y), mix(vec3(1, 0.5, 0.16), hue(tc.x.mul(0.4)), 0.35), tc.z); return c.mul(exp(d.mul(d).mul(-22)).mul(1.5).add(exp(d.mul(-4.5)).mul(0.28))).mul(smoothstep(1, 0.6, d)).mul(tc.w.mul(0.9).add(0.6)).mul(S.light); })(); const traffic = new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1), { aA: TA, aB: TB }), tm); traffic.renderOrder = 1;
+  // ---- And a train, which goes round for ever on its viaduct: a carriage to each band, lit as loud as it is.
+  if (!hill) {
+    const R = 17.2, H = Y + 8.5, NA: number[] = []; for (let i = 0; i < 9; i++) NA.push(i * 0.36, i * 2, above ? -1 : 1, 0); const nm = solid(), na = attribute('aA', 'vec4'), a = t.mul(0.11).mul(na.z).sub(na.x.mul(na.z)).add(positionGeometry.x.mul(0.34)), q = varying(positionGeometry, 'vQ'), nn = varying(normalGeometry, 'vN'), l = varying(S.band(na.y).x, 'vL'), id = varying(na.y, 'vI');
+    nm.positionNode = vec3(sin(a).mul(positionGeometry.z.mul(2.2).add(R)), positionGeometry.y.mul(2.5).add(H).sub(on.oneMinus().mul(22)), cos(a).mul(positionGeometry.z.mul(2.2).add(R)).negate());
+    nm.colorNode = (() => { const side = step(0.5, abs(nn.z)), gx = q.x.add(0.5).mul(7), pane = smoothstep(0.42, 0.36, abs(fract(gx).sub(0.5))).mul(smoothstep(0.2, 0.17, abs(q.y.sub(0.62)))).mul(side), stripe = smoothstep(0.045, 0.03, abs(q.y.sub(0.27))).mul(side), c = hue(id.mul(0.03)); return vec3(0.07, 0.075, 0.09).mul(nn.y.mul(0.4).add(0.7)).add(mix(vec3(1, 0.8, 0.5), c, 0.35).mul(pane).mul(l.mul(1.1).add(0.3))).add(c.add(0.1).mul(stripe).mul(l.add(0.25))).mul(S.light); })(); out.push(new THREE.Mesh(copies(new THREE.BoxGeometry(1, 1, 1, 8, 1, 1).translate(0, 0.5, 0), { aA: NA }), nm));
+    // (Its track: a beam on thin legs.)
+    const beam: THREE.BufferGeometry[] = [new THREE.LatheGeometry([[R - 1.3, H - 0.9], [R + 1.3, H - 0.9], [R + 1.3, H - 0.1], [R - 1.3, H - 0.1], [R - 1.3, H - 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 96)]; for (let i = 0; i < 18; i++) { const c = (i / 18) * TAU; beam.push(new THREE.CylinderGeometry(0.22, 0.34, H - Y - 0.8, 8, 1).translate(Math.sin(c) * R, (H + Y - 0.8) / 2, Math.cos(c) * R)); } const bm = solid(THREE.DoubleSide), bn = varying(normalGeometry, 'vN');
+    bm.positionNode = positionGeometry.sub(vec3(0, on.oneMinus().mul(22), 0)); bm.colorNode = vec3(0.04, 0.043, 0.055).mul(bn.y.mul(0.4).add(0.8)).add(hue(0.5).mul(pow(bn.y.abs().oneMinus(), 2)).mul(smoothstep(H - 0.3, H - 0.1, positionWorld.y)).mul(S.band(20).x.mul(0.5).add(0.1))).mul(S.light); out.push(new THREE.Mesh(mergeGeometries(beam), bm));
+  }
+  out.push(traffic); return out;
+};
+
 // ------------------------------------------------------------------ caustics
 const water: Form['make'] = (F, S, on) => {
   const HIGH = 15, m = glowing(), g = new THREE.RingGeometry(0.5, 120, 72, 26).rotateX(Math.PI / 2);
@@ -1016,6 +1117,9 @@ export const FORMS: Form[] = [
   { name: 'meadow', element: -1, where: 'round', make: meadow },
   { name: 'desert', element: -1, where: 'round', make: desert },
   { name: 'reef', element: -1, where: 'round', make: reef },
+  { name: 'neon city', element: -1, where: 'round', make: city('neon') },
+  { name: 'hill town', element: -1, where: 'round', make: city('hill') },
+  { name: 'city above', element: -1, where: 'round', make: city('above') },
   { name: 'bass mountains', element: 9, where: 'sky', wild: 0.45, make: mountains },
   { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
   { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },
