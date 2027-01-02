@@ -19,12 +19,16 @@
 //     galaxy         six wheels of stars, all round, each tilted and turning its own way
 //     bass mountains a range that stands up with the bass, and far behind it peaks that light up like level meters
 //     aurora         curtains hung across the sky
+//     lightning      forked bolts that come down among the mountains on the snares, and light them up
+//
+// And they borrow from each other (COATS): a form may come back wearing another effect as its surface, such as mountains of
+// lava, a honeycomb with the plasma running over it, or crystals that are windows onto the stars.
 //
 // To be comfortable all round you, nothing drifts one way, turns or swells as a whole: patterns boil where they are (waves
 // that stand still), and what does turn is small, or far away with an edge to it.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, Discard, attribute, uniform, uniformArray, varying, varyingProperty, positionGeometry, normalGeometry, positionWorld, cameraPosition, cameraWorldMatrix, instanceIndex,
+  Fn, If, Discard, atan, attribute, uniform, uniformArray, varying, varyingProperty, positionGeometry, normalGeometry, positionWorld, cameraPosition, cameraWorldMatrix, instanceIndex,
   vec2, vec3, vec4, float, int, uint, mix, max, min, abs, exp, pow, dot, cross, sin, cos, floor, fract, length, normalize, smoothstep, sign, step, select, clamp, fwidth, hash,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -45,6 +49,7 @@ export interface Scene3 {
 export interface Form {
   /** Its name and number in ELEMENTS (visualiser.ts), which is its flat form. */ name: string; element: number;
   /** `round`: a place to be in. `sky`: goes round other things. */ where: 'round' | 'sky';
+  /** What part of a song it suits: 0 the calmest, 1 full on. (For a place to be in, places.ts says.) */ wild?: number;
   make: (F: Forms, S: Scene3, on: any) => THREE.Mesh[];
 }
 
@@ -79,16 +84,65 @@ const turnBy = (p: any, q: any) => p.add(cross(q.xyz, cross(q.xyz, p).add(p.mul(
 const turnAbout = (p: any, axis: any, a: any) => { const c = cos(a); return p.mul(c).add(cross(axis, p).mul(sin(a))).add(axis.mul(dot(axis, p)).mul(c.oneMinus())); };
 const far = (d: any, k = 0.011) => exp(d.mul(-k));
 
-const RIPPLES = 8;
+const RIPPLES = 8, STRIKES = 9;
+/** What a form's surface can be made of: its own look, or another effect's. */
+export const COATS = ['its own', 'plasma', 'lava', 'stars', 'sparks', 'water light', 'aurora'] as const;
+const WEARS: Record<string, number[]> = {
+  plasma: [0, 2, 3, 5], truchet: [0, 1, 4, 3], 'hex pulse': [0, 1, 5, 2, 4], 'stained glass': [0, 5, 1, 6], 'fractal kaleidoscope': [0, 3, 1, 4, 6], 'bass mountains': [0, 2, 5, 4, 1],
+};
 export class Forms {
+  /** Where the last bolts of lightning came down: which way round (radians), how far (m), its own number, how long ago (s). */
+  strikes = uniformArray(Array.from({ length: STRIKES }, () => new THREE.Vector4(0, 250, 0, 99)));
+  private struck = 0; private snares = 0; private lastStrike = -9;
+  /** What each wears now. It changes its clothes only while nobody can see it. */
+  private worn = new Map<string, { on: any; coat: any; at: number; out: boolean }>();
+  /** Hold to one (for trying it out). */ onlyCoat: number | null = null;
   /** The beat's number, moving on quickly and then resting; the bar's number. */
   cog = uniform(0); bar = uniform(0);
   /** Where the last kicks landed on the wall round you (a direction), and how long ago. */
   ripples = uniformArray(Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 1, 0, 99)));
+  private stormOn: any = null;
   private beat = 0; private ptr = 0; private next = 0; private last = -1e9;
 
   constructor(private S: Scene3) {}
-  make(f: Form, on: any) { const made = f.make(this, this.S, on); for (const m of made) m.frustumCulled = false; return made; }
+  /** The colour of a surface: `own`, or what it wears. `p`: a place on it, where 1 is about the size of one feature. */
+  coat(name: string, own: any, p: any, seed: any = float(0)) {
+    const S = this.S, kind = this.worn.get(name)!.coat, t = S.t;
+    return Fn(() => {
+      const out = vec3(own).toVar(), q = vec3(p).toVar(), flat = q.xy.add(q.zx.mul(vec2(0.71, -0.53))).toVar(), h = S.hue.add(seed);
+      If(kind.greaterThan(0.5), () => {
+        If(kind.lessThan(1.5), () => {
+          const f = sin(q.x.mul(1.7).add(sin(t.mul(0.5)).mul(2))).add(sin(q.y.mul(2.1).add(sin(t.mul(0.37)).mul(2.4)))).add(sin(q.z.add(q.x).mul(1.3).add(sin(t.mul(0.43)).mul(2)))).add(sin(length(q.sub(vec3(sin(t.mul(0.3)), cos(t.mul(0.26)), 0))).mul(2.3)));
+          out.assign(S.paint(h.add(f.mul(0.16))));
+        }).ElseIf(kind.lessThan(2.5), () => {
+          const c = soft(flat.mul(0.11).add(seed)), crack = pow(c.b, 5), glow = S.band(20).x.mul(0.8).add(S.band(2).x.mul(0.5)).add(0.45);
+          out.assign(vec3(0.07, 0.06, 0.075).mul(c.a.add(0.5)).add(vec3(3.2, 0.62, 0.1).mul(crack).mul(glow)).add(vec3(2.4, 1.8, 0.7).mul(pow(crack, 4)).mul(glow)));
+        }).ElseIf(kind.lessThan(3.5), () => {
+          // (By direction alone, so that they are as far off as real ones.)
+          const d = normalize(positionWorld.sub(cameraPosition)), star = (k: number, big: number) => { const g = d.mul(k), i = floor(g), a = fract(sin(dot(i, vec3(12.99, 78.23, 37.72))).mul(43758.5)), o = vec3(a, fract(a.mul(57.3)), fract(a.mul(91.7))).mul(0.6).add(0.2); return smoothstep(big, big * 0.3, length(fract(g).sub(o))).mul(step(0.5, a)).mul(a.mul(2.2)); };
+          const c = soft(d.xy.mul(0.9).add(d.zx.mul(0.6)));
+          out.assign(vec3(star(38, 0.17)).mul(3).add(vec3(0.7, 0.85, 1).mul(star(19, 0.12)).mul(5)).add(S.paint(h.add(c.r.mul(0.4))).mul(c.g.mul(c.r)).mul(1.5)));
+        }).ElseIf(kind.lessThan(4.5), () => {
+          // Lightning that crawls: the thin line where two clouds are as thick as each other. It jumps on the snare.
+          const c = soft(flat.mul(0.13).add(seed).add(vec2(sin(t.mul(0.21)), cos(t.mul(0.17))).mul(0.06))), e = soft(flat.mul(0.19).sub(vec2(cos(t.mul(0.19)), sin(t.mul(0.23))).mul(0.05)).add(0.4)), arc = exp(abs(c.r.sub(e.g)).mul(-34)), hit = S.band(21).x.mul(1.3).add(0.3);
+          out.assign(vec3(0.02, 0.025, 0.05).add(mix(S.paint(h), vec3(0.75, 0.85, 1), 0.55).mul(arc).mul(hit).mul(4)).add(S.paint(h).mul(exp(abs(c.r.sub(e.g)).mul(-8))).mul(hit).mul(0.7)));
+        }).ElseIf(kind.lessThan(5.5), () => {
+          const net = (k: number) => { let f: any = float(0); for (let i = 0; i < 3; i++) f = f.add(sin(flat.x.mul(Math.cos(i * 2.1 + k) * 2.3).add(flat.y.mul(Math.sin(i * 2.1 + k) * 2.3)).add(sin(t.mul(0.5 + i * 0.13).add(i * 2 + k)).mul(0.9)).add(sin(q.z.mul(1.1).add(i))))); return abs(f).div(3).oneMinus(); }, a = net(1), b = net(2.3);
+          out.assign(S.paint(h.add(0.5)).mul(0.13).add(S.paint(h.add(0.42)).add(0.25).mul(pow(a, 7).mul(0.5).add(pow(b, 7).mul(0.4)).add(pow(a.mul(b), 5).mul(1.3)))));
+        }).Else(() => {
+          const c = soft(vec2(q.x.add(q.z.mul(0.8)).mul(0.16).add(seed), sin(t.mul(0.07)).mul(0.25))), y = q.y.mul(0.35);
+          out.assign(S.paint(h.add(y.mul(0.35)).add(c.g.mul(0.2))).mul(pow(c.r, 2).mul(1.9).add(0.08)));
+        });
+      });
+      return out;
+    })();
+  }
+  /** How much light the bolts throw on something that way round from you (in a vertex shader: `x`, `z` its place). */
+  flare(x: any, z: any) { const d = normalize(vec2(x, z)); let f: any = float(0); for (let i = 0; i < STRIKES; i++) { const k = this.strikes.element(int(i)); f = f.add(exp(dot(d, vec2(sin(k.x), cos(k.x).negate())).sub(1).mul(26)).mul(exp(max(k.w, 0).mul(-5)))); } return f.min(1.5); }
+  /** The number of the coat it has on. */ wears(name: string) { return this.worn.get(name)!.coat; }
+  /** Whether bolts are falling. */ storm = uniform(0);
+
+  make(f: Form, on: any) { if (WEARS[f.name]) this.worn.set(f.name, { on, coat: uniform(0), at: Math.floor(Math.random() * 5), out: true }); if (f.name === 'lightning') this.stormOn = on; const made = f.make(this, this.S, on); for (const m of made) m.frustumCulled = false; return made; }
 
   update(s: number, dt: number, score: Score, frontier: number) {
     const B = score.beats, ev = score.events, R = this.ripples.array;
@@ -96,6 +150,15 @@ export class Forms {
     this.last = s;
     while (this.beat < B.length && B[this.beat].t <= s) this.beat++;
     const since = this.beat ? s - B[this.beat - 1].t : 0, k = Math.min(1, since / 0.22); this.cog.value = this.beat + k * k * (3 - 2 * k); this.bar.value = Math.floor(Math.max(0, this.beat - 1) / 4);
+    for (const [name, w] of this.worn) { if (w.on.value > 0) w.out = false; else if (!w.out) { w.out = true; w.at++; } w.coat.value = this.onlyCoat ?? WEARS[name][w.at % WEARS[name].length]; }
+    this.storm.value = this.stormOn?.value ?? 0;
+    const K = this.strikes.array; for (const k of K) k.w += dt;
+    // A bolt takes a twentieth of a second to come down, so it starts that much before its snare. Three at a time, a third of the way round from each other, and never in a hurry.
+    if (s < this.lastStrike) this.lastStrike = -9; if (this.snares > ev.length || (this.snares && ev[this.snares - 1].t > s + 1)) this.snares = 0;
+    for (; this.snares < ev.length && ev[this.snares].t <= s + 0.05 && ev[this.snares].t < frontier; this.snares++) {
+      const e = ev[this.snares]; if (e.kind !== 'snare' || e.t < s - 0.1 || e.t - this.lastStrike < 0.42) continue; this.lastStrike = e.t; const a = Math.random() * TAU;
+      for (let i = 0; i < 3; i++) K[this.struck++ % STRIKES].set(a + (i + Math.random() * 0.6) * (TAU / 3), 235 + Math.random() * 75, Math.random() * 50, s + 0.05 - e.t);
+    }
     for (const r of R) r.w += dt;
     for (; this.ptr < ev.length && ev[this.ptr].t <= s && ev[this.ptr].t < frontier; this.ptr++) if (ev[this.ptr].kind === 'kick') for (let i = 0; i < 2; i++) {
       // (Two to a kick, on opposite sides: it never spreads from one point for the whole view.)
@@ -118,7 +181,7 @@ const plasma: Form['make'] = (F, S, on) => {
     return positionGeometry.mul(big.mul(STEP).mul(length(c).div(24).add(0.12).min(1))).mul(grown(on)).add(c).add(flown(a.w, on));
   })();
   const d = varying(length(a.xyz), 'vD');
-  m.colorNode = shade(normalize(n), S.paint(S.hue.add(v.mul(0.75))), lv.mul(lv).mul(0.9).add(smoothstep(0.45, 0.9, v).mul(0.22)).add(0.05)).mul(far(d, 0.018)).mul(S.light);
+  m.colorNode = shade(normalize(n), F.coat('plasma', S.paint(S.hue.add(v.mul(0.75))), normalize(n).mul(1.6).add(varying(a.w, 'vO').mul(20)), v.mul(0.3)), lv.mul(lv).mul(0.9).add(smoothstep(0.45, 0.9, v).mul(0.22)).add(0.05)).mul(far(d, 0.018)).mul(S.light);
   return [new THREE.Mesh(copies(new THREE.IcosahedronGeometry(1, 2), { aA: A }), m)];
 };
 
@@ -147,7 +210,7 @@ const truchet: Form['make'] = (F, S, on) => {
   const own = varying(a.w, 'vO'), lv = varying(S.band(floor(a.w.mul(20))).x, 'vL'), d = varying(length(a.xyz), 'vD'), along = varying(attribute('uv', 'vec2').x, 'vU');
   // A bead of light runs along each pipe and back.
   const where = sin(S.t.mul(own.mul(1.3).add(0.8)).add(own.mul(40))).mul(0.7).add(0.5), bead = exp(abs(along.sub(where)).mul(-11));
-  const col = S.paint(S.hue.add(sin(positionWorld.x.mul(0.11)).mul(0.2)).add(sin(positionWorld.y.mul(0.13).add(positionWorld.z.mul(0.09))).mul(0.25)));
+  const col = F.coat('truchet', S.paint(S.hue.add(sin(positionWorld.x.mul(0.11)).mul(0.2)).add(sin(positionWorld.y.mul(0.13).add(positionWorld.z.mul(0.09))).mul(0.25))), positionWorld.mul(0.8));
   m.colorNode = shade(normalize(n), col, lv.mul(lv).mul(0.55).add(bead.mul(lv.mul(1.5).add(0.2)))).mul(far(d, 0.02)).mul(S.light);
   return [new THREE.Mesh(copies(tile, { aA: A, aQ: Q, aT: T }), m)];
 };
@@ -170,7 +233,7 @@ const honeycomb: Form['make'] = (F, S, on) => {
     return a.xyz.add(X.mul(positionGeometry.x).add(Z.mul(positionGeometry.z)).mul(side)).mul(r).add(flown(t.w, on));
   })();
   const lv = varying(S.band(b.y).x, 'vL'), own = varying(t.w, 'vO'), d = varying(b.x, 'vD'), q = abs(positionGeometry.xz), e = max(q.x, q.x.mul(0.5).add(q.y.mul(0.866))).div(0.866).clamp(0, 1), face = step(normalGeometry.y, -0.5), deep = positionGeometry.y.add(0.5).clamp(0, 1); // (clamped: along a thin edge the card guesses past the end)
-  const col = S.paint(S.hue.add(own.mul(0.12)).add(d.mul(0.012))), hot = S.paint(S.hue.add(0.45).add(own.mul(0.1)));
+  const col = F.coat('hex pulse', S.paint(S.hue.add(own.mul(0.12)).add(d.mul(0.012))), positionWorld.mul(0.26)), hot = S.paint(S.hue.add(0.45).add(own.mul(0.1)));
   const rim = smoothstep(0.8, 0.9, e), lid = smoothstep(0.78, 0.7, e), inner = col.mul(lv.mul(lv).mul(0.9).add(0.09)).mul(e.mul(-0.5).add(1)).mul(lid).add(hot.mul(rim).mul(lit.mul(1.5).add(0.1)));
   // (The sides glow deep in the cracks, where a ripple has pushed a cell forward.)
   const wall = mix(hot, col, deep).mul(exp(deep.mul(-3))).mul(lit.mul(0.22).add(lv.mul(0.1)).add(0.03));
@@ -181,8 +244,8 @@ const honeycomb: Form['make'] = (F, S, on) => {
 // ------------------------------------------------------------------ stained glass
 const glass: Form['make'] = (F, S, on) => {
   const pos: number[] = [], C: number[] = [], E: number[] = [], U: number[] = [];
-  // Far panes first, so that each is laid over what is behind it.
-  for (const [layer, r0, r1, N, keep] of [[0, 170, 230, 340, 0.8], [1, 92, 125, 230, 0.5], [2, 50, 66, 150, 0.3], [3, 27, 36, 110, 0.13]]) {
+  // Far panes first, so that each is laid over what is behind it. (All are about as big as each other, so the far ones look small: that is how you tell how far they are.)
+  for (const [layer, r0, r1, N, keep] of [[0, 190, 260, 950, 0.85], [1, 95, 130, 460, 0.42], [2, 48, 66, 230, 0.2], [3, 26, 34, 130, 0.09]]) {
     const P = Array.from({ length: N }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / N, a = i * 2.39996 + layer, r = Math.sqrt(1 - y * y), j = (k: number) => (chance(i * 3 + k + layer * 50) - 0.5) * 0.22; return new THREE.Vector3(Math.cos(a) * r + j(1), y + j(2), Math.sin(a) * r + j(3)).normalize(); });
     P.forEach((p, i) => {
       const own = chance(i + 77 * layer + 5); if (own > keep || (layer > 1 && p.y < -0.1)) return;
@@ -207,9 +270,9 @@ const glass: Form['make'] = (F, S, on) => {
   const v = varying(e, 'vE'), q = varying(attribute('aU', 'vec2'), 'vU'), lv = varying(S.band(e.y).x, 'vL');
   m.fragmentNode = Fn(() => {
     const N = normalize(n), eye = normalize(cameraPosition.sub(positionWorld)), aa = fwidth(v.x), lead = smoothstep(float(0.075).add(aa), 0.06, v.x), grain = soft(q.mul(1.9).add(v.z)), streak = grain.r.mul(0.7).add(grain.b.mul(0.5));
-    const col = S.paint(S.hue.add(v.z.mul(0.9)).add(grain.g.mul(0.09))), hot = lv.mul(lv), lamp = exp(length(q.sub(vec2(v.z.sub(0.5).mul(0.2), 0.04))).mul(-5));
+    const col = F.coat('stained glass', S.paint(S.hue.add(v.z.mul(0.9)).add(grain.g.mul(0.09))), vec3(q.mul(9), v.z.mul(30)), v.z.mul(0.9)), hot = lv.mul(lv), lamp = exp(length(q.sub(vec2(v.z.sub(0.5).mul(0.2), 0.04))).mul(-5));
     const shine = pow(abs(dot(N, normalize(eye.add(LAMP)))), 60).mul(0.5).add(pow(abs(dot(N, eye)).oneMinus(), 3).mul(0.3)), pane = col.mul(streak.mul(hot.mul(1.6).add(0.3)).add(lamp.mul(hot).mul(1.3)).add(lamp.mul(0.12)).add(S.band(22).x.mul(step(0.75, v.z)).mul(0.5))).add(shine.mul(0.35));
-    const leads = col.mul(0.06).add(shine.mul(0.5)), k = S.light.mul(far(v.w, 0.0028)).mul(grown(on)), hide = mix(float(0.42), float(1), lead).mul(grown(on));
+    const leads = col.mul(0.06).add(shine.mul(0.5)), k = S.light.mul(far(v.w, 0.0034)).mul(grown(on)), hide = mix(float(0.42), float(1), lead).mul(grown(on));
     return vec4(mix(pane, leads, lead).mul(k), hide);
   })();
   const x = new THREE.Mesh(g, m); x.renderOrder = -2; return [x];
@@ -237,7 +300,7 @@ const mirrors: Form['make'] = (F, S, on) => {
     })();
     const own = varying(b.x, 'vO'), lv = varying(S.band(b.z).x, 'vL'), d = varying(a.w, 'vD'), N3 = normalize(n), eye = normalize(cameraPosition.sub(positionWorld));
     // (Cut glass: its colour goes by the angle you see each face at.)
-    const col = S.paint(S.hue.add(own.mul(0.35)).add(abs(dot(N3, eye)).mul(0.4)));
+    const col = F.coat('fractal kaleidoscope', S.paint(S.hue.add(own.mul(0.35)).add(abs(dot(N3, eye)).mul(0.4))), positionGeometry.mul(2.2).add(own.mul(9)), own.mul(0.35));
     m.colorNode = shade(N3, col, lv.mul(lv).mul(0.9).add(0.07)).mul(far(d, 0.013)).mul(S.light);
     return new THREE.Mesh(copies(shape, { aA: A, aB: B, aX: X, aY: Y, aZ: Z }), m);
   });
@@ -331,7 +394,7 @@ const clouds: Form['make'] = (F, S, on) => [[150, 0.0042, 0, 0.8], [75, 0.0078, 
 
 // ------------------------------------------------------------------ galaxy
 /** Each one: how many stars, how big (m), which way and how high it is, how far off, its two tilts, how fast it goes round, its colour. */
-const WHEELS = [[15000, 62, -0.3, 0.5, 92, 0.75, 0.35, 0.075, 0], [5200, 40, 1.35, 0.34, 118, 1.15, -0.5, -0.12, 0.3], [5200, 52, 2.7, 0.62, 120, 0.35, 0.7, 0.1, 0.55], [3600, 30, -1.75, 0.25, 105, 1.3, 0.9, 0.16, 0.75], [2600, 24, 0.55, 0.95, 110, 0.5, -0.9, -0.18, 0.15], [2400, 22, -2.5, 0.8, 100, 0.95, 0.2, 0.17, 0.42]];
+const WHEELS = [[17000, 44, -0.3, 0.5, 92, 0.75, 0.35, 0.075, 0], [6000, 30, 1.35, 0.34, 118, 1.15, -0.5, -0.12, 0.3], [6000, 38, 2.7, 0.62, 120, 0.35, 0.7, 0.1, 0.55], [4500, 24, -1.75, 0.25, 105, 1.3, 0.9, 0.16, 0.75], [3000, 17, 0.55, 0.95, 110, 0.5, -0.9, -0.18, 0.15], [2800, 17, -2.5, 0.8, 100, 0.95, 0.2, 0.17, 0.42]];
 const galaxy: Form['make'] = (F, S, on) => {
   const m = glowing(), g = new THREE.InstancedBufferGeometry(), id = uint(instanceIndex), h = (k: number) => hash(id.add(uint(k))), hue = varyingProperty('float', 'vH'), lit = varyingProperty('float', 'vW');
   g.setAttribute('position', new THREE.Float32BufferAttribute([-1.74, -1, 0, 1.74, -1, 0, 0, 2, 0], 3)); g.instanceCount = WHEELS.reduce((n, w) => n + w[0], 0);
@@ -349,24 +412,33 @@ const galaxy: Form['make'] = (F, S, on) => {
     return w.add(cameraWorldMatrix.element(int(0)).xyz.mul(positionGeometry.x).add(cameraWorldMatrix.element(int(1)).xyz.mul(positionGeometry.y)).mul(s));
   })();
   m.colorNode = S.paint(S.hue.add(hue)).add(0.12).mul(lit).mul(smoothstep(1, 0, length(varying(positionGeometry.xy, 'vQ')))).mul(S.light).mul(on);
-  return [new THREE.Mesh(g, m)];
+  // And the light of all the stars too small to see: the same arms, as a soft glow, on one flat square to each.
+  const d = glowing(), A: number[] = [], B: number[] = [], C: number[] = [], D: number[] = [];
+  WHEELS.forEach((w, i) => { const M = turned(w), x = new THREE.Vector3().setFromMatrixColumn(M, 0), z = new THREE.Vector3().setFromMatrixColumn(M, 2); A.push(x.x, x.y, x.z, w[1]); B.push(z.x, z.y, z.z, w[7]); C.push(Math.sin(w[2]) * Math.cos(w[3]) * w[4], Math.sin(w[3]) * w[4], -Math.cos(w[2]) * Math.cos(w[3]) * w[4], i % 2 ? 2 : 3); D.push(w[8], i * 0.17, 0, 0); });
+  const da = attribute('aA', 'vec4'), db = attribute('aB', 'vec4'), dc = attribute('aC', 'vec4'), dd = attribute('aD', 'vec4');
+  d.positionNode = da.xyz.mul(positionGeometry.x).add(db.xyz.mul(positionGeometry.y)).mul(da.w).mul(1.15).add(dc.xyz);
+  const q = varying(positionGeometry.xy, 'vD').mul(1.15), r = length(q).max(0.001), speed = varying(db.w, 'vS'), arms = varying(dc.w, 'vA'), own = varying(dd, 'vO'), go = S.t.mul(speed).add(F.cog.mul(speed).mul(0.35)), turn = vec2(q.x.mul(cos(go)).add(q.y.mul(sin(go))), q.y.mul(cos(go)).sub(q.x.mul(sin(go)))), dust = soft(turn.mul(0.55).add(own.y));
+  const wind = cos(atan(q.y, q.x).sub(go).add(pow(r, 0.55).mul(6.2).mul(sign(speed))).mul(arms)).mul(0.5).add(0.5), l = S.band(floor(r.mul(13).min(13)).add(6)).x, arm = pow(wind, 2.2).mul(dust.r.mul(1.1).add(0.15)).add(0.06), heart = exp(r.mul(r).mul(-55)).mul(S.band(2).x.mul(0.5).add(0.75));
+  d.colorNode = S.paint(S.hue.add(r.mul(0.42)).add(own.x)).mul(arm).mul(exp(r.mul(-2.3))).mul(smoothstep(1.05, 0.55, r)).mul(l.mul(0.7).add(0.42)).mul(0.75).add(S.paint(S.hue.add(own.x)).add(0.3).mul(heart).mul(0.6)).mul(S.light).mul(on);
+  const disc = new THREE.Mesh(copies(new THREE.PlaneGeometry(2, 2), { aA: A, aB: B, aC: C, aD: D }), d);
+  return [disc, new THREE.Mesh(g, m)];
 };
 
 // ------------------------------------------------------------------ bass mountains
 /** Far behind them, one great peak to each note of the tune, lit from the foot up like the lamps of a level meter, with its last high mark left shining. */
-const peaks = (S: Scene3, on: any) => {
+const peaks = (F: Forms, S: Scene3, on: any) => {
   const N = 42, U = N * 8, W = 12, g = new THREE.PlaneGeometry(1, 1, U, W), p = g.attributes.position, hi = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     const u = Math.round((p.getX(i) + 0.5) * U) % U, w = Math.round((0.5 - p.getY(i)) * W), k = Math.floor(u / 8), x = (u % 8) / 8, peak = (j: number) => 0.62 + 0.38 * chance((((j % N) + N) % N) * 5.3), cone = Math.max(peak(k) * (1 - 1.25 * x), peak(k + 1) * (1 - 1.25 * (1 - x)), 0.2);
     hi[i] = w >= W ? 0 : Math.max(0, cone * Math.sin(Math.PI * Math.min(0.5, (w / W) * 0.9)) + (w ? (chance(u * 3.1 + w * 77) - 0.5) * 0.07 : 0));
   }
   g.setAttribute('aH', new THREE.Float32BufferAttribute(hi, 1));
-  const m = solid(THREE.DoubleSide), u = positionGeometry.x.add(0.5), w = float(0.5).sub(positionGeometry.y), h = attribute('aH', 'float');
-  m.positionNode = Fn(() => { const d = w.mul(170).add(330), a = u.mul(TAU); return vec3(sin(a).mul(d), h.mul(190).mul(on).add(S.floor - 0.5), cos(a).negate().mul(d)); })();
+  const m = solid(THREE.DoubleSide), u = positionGeometry.x.add(0.5), w = float(0.5).sub(positionGeometry.y), h = attribute('aH', 'float'), lit = varyingProperty('float', 'vF');
+  m.positionNode = Fn(() => { const d = w.mul(170).add(330), a = u.mul(TAU); lit.assign(F.flare(sin(a), cos(a).negate()).mul(F.storm)); return vec3(sin(a).mul(d), h.mul(190).mul(on).add(S.floor - 0.5), cos(a).negate().mul(d)); })();
   // (Which note it is has to be worked out for each dot: between two peaks it changes at once, in the valley.)
   const v = varying(u, 'vU'), up = varying(h, 'vUp'), note = floor(v.mul(N).add(0.5)).mod(N), lv = S.band(note.mod(14).add(6)), rung = up.mul(17), aa = fwidth(rung).max(0.001), gap = abs(fract(rung).sub(0.5)), bar = smoothstep(aa.add(0.36), 0.36, gap), at = floor(rung).add(0.5).div(17), top = float(0.1).add(lv.x.mul(0.85)), held = float(0.1).add(lv.y.mul(0.85));
   const on1 = smoothstep(0.03, -0.03, at.sub(top)), mark = smoothstep(0.04, 0.02, abs(at.sub(held))), col = S.paint(S.hue.add(0.3).add(up.mul(0.42)));
-  m.colorNode = col.mul(bar.mul(on1.mul(0.75).add(mark.mul(0.6)).add(0.045)).add(0.012)).mul(S.light).mul(on);
+  m.colorNode = col.mul(bar.mul(on1.mul(0.75).add(mark.mul(0.6)).add(0.045)).add(0.012)).add(vec3(0.4, 0.47, 0.7).mul(lit).mul(up.mul(0.5).add(0.05))).mul(S.light).mul(on);
   return new THREE.Mesh(g, m);
 };
 const mountains: Form['make'] = (F, S, on) => {
@@ -376,16 +448,18 @@ const mountains: Form['make'] = (F, S, on) => {
     hi[i] = Math.sin(Math.PI * Math.pow(f, 0.8)) * (0.25 + 0.9 * ridge(5, 1) * ridge(8, 2.5) + 0.35 * ridge(17, 0.4) + 0.12 * chance(u * 3.1 + w * 77)) * (w === 0 || w === W ? 0 : 1);
   }
   g.setAttribute('aH', new THREE.Float32BufferAttribute(hi, 1));
-  const m = solid(THREE.DoubleSide), u = positionGeometry.x.add(0.5), w = float(0.5).sub(positionGeometry.y), up = varyingProperty('float', 'vUp'), lv = varyingProperty('float', 'vL');
+  const m = solid(THREE.DoubleSide), u = positionGeometry.x.add(0.5), w = float(0.5).sub(positionGeometry.y), up = varyingProperty('float', 'vUp'), lv = varyingProperty('float', 'vL'), lit = varyingProperty('float', 'vF');
   m.positionNode = Fn(() => {
     // Each bass note has its own six peaks round the horizon.
-    const q = u.mul(36), i = floor(q), f = smoothstep(0, 1, fract(q)), l = mix(S.band(i.mod(6)).x, S.band(i.add(1).mod(6)).x, f), d = w.mul(w).mul(150).add(w.mul(30)).add(78), a = u.mul(TAU), h = attribute('aH', 'float').mul(l.mul(1.05).add(0.35)); up.assign(h); lv.assign(l);
+    const q = u.mul(36), i = floor(q), f = smoothstep(0, 1, fract(q)), l = mix(S.band(i.mod(6)).x, S.band(i.add(1).mod(6)).x, f), d = w.mul(w).mul(150).add(w.mul(30)).add(78), a = u.mul(TAU), h = attribute('aH', 'float').mul(l.mul(1.05).add(0.35)); up.assign(h); lv.assign(l); lit.assign(F.flare(sin(a), cos(a).negate()).mul(F.storm));
     return vec3(sin(a).mul(d), h.mul(d).mul(0.42).mul(on).add(S.floor - 0.3), cos(a).negate().mul(d));
   })();
   const q = vec2(varying(u, 'vU').mul(U), varying(w, 'vW').mul(W)), aa = fwidth(q).max(0.001), e = abs(fract(q.sub(0.5)).sub(0.5)), line = max(smoothstep(aa.x.mul(1.6).add(0.02), aa.x.mul(0.5), e.x), smoothstep(aa.y.mul(1.6).add(0.02), aa.y.mul(0.5), e.y)).mul(smoothstep(1.2, 0.3, max(aa.x, aa.y)).mul(0.8).add(0.2));
   const col = S.paint(S.hue.add(up.mul(0.5)));
-  m.colorNode = col.mul(line.mul(up.mul(1.3).add(lv.mul(0.7)).add(0.12)).add(up.mul(up).mul(lv).mul(0.3)).add(up.mul(0.05)).add(0.01)).mul(S.light).mul(on);
-  return [new THREE.Mesh(g, m), peaks(S, on)];
+  // (Dressed as something else, its wires go faint and the ground between them shows.)
+  const own = col.mul(line.mul(up.mul(1.3).add(lv.mul(0.7)).add(0.12)).add(up.mul(up).mul(lv).mul(0.3)).add(up.mul(0.05)).add(0.01)), worn = F.coat('bass mountains', vec3(0), vec3(positionWorld.x, positionWorld.y.mul(1.3), positionWorld.z).mul(0.085)), dressed = F.wears('bass mountains').greaterThan(0.5);
+  m.colorNode = select(dressed, worn.mul(up.mul(0.75).add(lv.mul(0.8)).add(0.16)).add(own.mul(0.22)), own).add(vec3(0.5, 0.58, 0.8).mul(lit).mul(up.mul(0.5).add(line.mul(0.25)).add(0.03))).mul(S.light).mul(on);
+  return [new THREE.Mesh(g, m), peaks(F, S, on)];
 };
 
 // ------------------------------------------------------------------ aurora
@@ -403,6 +477,31 @@ const aurora: Form['make'] = (F, S, on) => {
   return [new THREE.Mesh(copies(new THREE.PlaneGeometry(2, 1, 260, 5), { aA: A }), m)];
 };
 
+// ------------------------------------------------------------------ lightning
+const lightning: Form['make'] = (F, S, on) => {
+  // One bolt as a ribbon from cloud to ground, and five forks off it. Each strike bends them another way.
+  const P: number[] = [], K: number[] = [], ROWS = 30, HIGH = 185;
+  const strip = (from: number, to: number, rows: number, way: number, wide: number) => { for (let i = 0; i < rows; i++) for (const [x, j] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) { const f = (i + j) / rows; P.push(x, from + (to - from) * f, f); K.push(from, way, wide, way ? 1 : 0); } };
+  strip(1, 0, ROWS, 0, 1); [[24, 0.38, 0.9], [20, 0.3, -1.1], [16, 0.22, 0.8], [13, 0.12, -0.75], [9, 0.06, 1]].forEach(([row, to, way]) => strip(row / ROWS, to, 11, way, 0.45));
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4));
+  const m = glowing(), b = F.strikes.element(int(instanceIndex)), k = attribute('aK', 'vec4'), age = varying(b.w, 'vA'), fork = varying(k.w, 'vK'), f = varying(positionGeometry.z, 'vZ'), x = varying(positionGeometry.x, 'vX'), y = varying(positionGeometry.y, 'vY');
+  m.positionNode = Fn(() => {
+    // (Every corner of a ribbon at one height gets the same numbers, so it stays whole; a fork starts from where the bolt is.)
+    const r = (v: any, o: number) => fract(sin(v.mul(91.73).add(b.z.mul(7.31)).add(o)).mul(43758.5)).sub(0.5), bend = (v: any) => sin(v.mul(5).add(b.z)).mul(13).add(sin(v.mul(12).add(b.z.mul(2.3))).mul(6)).add(r(floor(v.mul(ROWS).add(0.5)), 1).mul(7)), v = positionGeometry.y, out = k.x.sub(v), jag = r(floor(v.mul(211).add(0.5)), 5).mul(8).mul(smoothstep(0, 0.08, out));
+    const side = mix(bend(v), bend(k.x).add(out.mul(k.y).mul(95)).add(jag), k.w).add(positionGeometry.x.mul(k.z).mul(13)), s = sin(b.x), c = cos(b.x);
+    return vec3(s.mul(b.y).add(c.mul(side)), v.mul(HIGH).add(S.floor), c.negate().mul(b.y).add(s.mul(side)));
+  })();
+  const tint = mix(S.paint(S.hue.add(0.5)), vec3(0.72, 0.82, 1), 0.6), down = smoothstep(0, 0.1, y.sub(float(1).sub(age.div(0.05)))), fade = exp(max(age.sub(0.05), 0).mul(-4.5)).mul(step(age, 1.2)).mul(step(0, age)), core = exp(abs(x).mul(-8)).mul(6).add(exp(abs(x).mul(-4)).sub(0.018).max(0).mul(0.9));
+  m.colorNode = tint.mul(core).mul(mix(float(1), f.oneMinus().mul(0.7), fork)).mul(down).mul(fade).mul(S.light).mul(on);
+  // And the cloud it comes from, lit from inside.
+  const c = glowing(), age2 = varying(b.w, 'vA'), own = varying(b.z, 'vS'), q = varying(positionGeometry.xy, 'vQ');
+  c.positionNode = Fn(() => { const s = sin(b.x), e = cos(b.x), w = positionGeometry.x.mul(95); return vec3(s.mul(b.y).add(e.mul(w)), positionGeometry.y.mul(38).add(HIGH + S.floor), e.negate().mul(b.y).add(s.mul(w))); })();
+  const puff = soft(q.mul(vec2(0.33, 0.16)).add(own.mul(0.13))), body = smoothstep(1, 0.1, length(q)).mul(smoothstep(0.25, 0.85, puff.r.mul(0.7).add(puff.g.mul(0.5))));
+  c.colorNode = tint.mul(body).mul(exp(max(age2, 0).mul(-4.5))).mul(step(age2, 1.5)).mul(2).mul(S.light).mul(on);
+  const many = (x: THREE.BufferGeometry) => { const i = new THREE.InstancedBufferGeometry(); i.index = x.index; for (const n of Object.keys(x.attributes)) i.setAttribute(n, x.attributes[n]); i.instanceCount = STRIKES; return i; };
+  return [new THREE.Mesh(many(new THREE.PlaneGeometry(2, 2)), c), new THREE.Mesh(many(g), m)];
+};
+
 /** Every background that has a solid form, with the flat one it comes from. */
 export const FORMS: Form[] = [
   { name: 'plasma', element: 0, where: 'round', make: plasma },
@@ -411,10 +510,11 @@ export const FORMS: Form[] = [
   { name: 'stained glass', element: 27, where: 'round', make: glass },
   { name: 'fractal kaleidoscope', element: 16, where: 'round', make: mirrors },
   { name: 'LED wall', element: 46, where: 'round', make: lights },
-  { name: 'bass mountains', element: 9, where: 'sky', make: mountains },
-  { name: 'aurora', element: 14, where: 'sky', make: aurora },
-  { name: 'nebula', element: 15, where: 'sky', make: clouds },
-  { name: 'galaxy', element: 31, where: 'sky', make: galaxy },
-  { name: 'fire', element: 34, where: 'sky', make: fire },
-  { name: 'caustics', element: 35, where: 'sky', make: water },
+  { name: 'bass mountains', element: 9, where: 'sky', wild: 0.45, make: mountains },
+  { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
+  { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },
+  { name: 'galaxy', element: 31, where: 'sky', wild: 0.25, make: galaxy },
+  { name: 'fire', element: 34, where: 'sky', wild: 0.85, make: fire },
+  { name: 'caustics', element: 35, where: 'sky', wild: 0.1, make: water },
+  { name: 'lightning', element: 5, where: 'sky', wild: 0.95, make: lightning },
 ];

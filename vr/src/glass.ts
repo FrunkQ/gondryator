@@ -4,8 +4,10 @@
 // glowing things are light added on top of it; solid ones (alpha 1 in the eye's picture) hide it.
 // Written straight in WebGPU: it draws into the texture the native side hands to OpenXR.
 
+import type { Wash } from './wash';
+
 const WGSL = /* wgsl */`
-struct K { part: vec2f, texel: vec2f, exposure: f32, glow: f32, seed: f32, gather: f32, sky: mat3x3f };
+struct K { part: vec2f, texel: vec2f, exposure: f32, glow: f32, seed: f32, gather: f32, sky: mat3x3f, world: mat3x3f, wash: vec4f, ca: vec4f, cb: vec4f };
 @group(0) @binding(0) var<uniform> k: K;
 @group(0) @binding(1) var s: sampler;
 @group(0) @binding(2) var a: texture_2d<f32>;
@@ -41,9 +43,26 @@ fn aces(x: vec3f) -> vec3f {
   let r = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.432951) + 0.238081);
   return clamp(mat3x3f(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * r, vec3f(0.0), vec3f(1.0));
 }
+// Colour over everything (wash.ts): x is the finished light, 0 to 1, and d the real direction it comes from.
+fn wash(x: vec3f, d: vec3f) -> vec3f {
+  let l = dot(x, vec3f(0.2126, 0.7152, 0.0722)); let t = k.wash.z; let a = k.ca.rgb; let b = k.cb.rgb; var y = x;
+  let f = sin(d.x * 3.3 + sin(d.y * 2.7 + t * 0.23) * 1.5) + sin(d.y * 3.9 + sin(d.z * 2.9 - t * 0.19) * 1.6) + sin(d.z * 3.1 + sin(d.x * 2.4 + t * 0.27) * 1.4);
+  switch i32(k.wash.x) {
+    case 1: { y = mix(a, b, smoothstep(0.08, 0.55, l)) * (l * 1.9 + 0.003) + vec3f(smoothstep(0.75, 1.0, l) * 0.35); }
+    case 2: { let e = smoothstep(-0.12, 0.12, f); let c = mix(a, b, e) * 1.25 + 0.12; let rim = 1.0 - 0.55 * exp(-f * f * 90.0); y = (x * c * 1.5 + c * (0.007 + 0.005 * sin(f * 2.0))) * rim; }
+    case 3: { y = (0.5 + 0.5 * cos(6.2832 * (l * 1.1 + f * 0.12 + vec3f(0.0, 0.33, 0.67)))) * (0.25 + l) * smoothstep(0.0, 0.12, l); }
+    case 4: { let h = pow(l, 0.7); y = mix(mix(vec3f(0.005, 0.0, 0.05), vec3f(0.45, 0.0, 0.5), smoothstep(0.0, 0.35, h)), mix(vec3f(0.95, 0.25, 0.03), vec3f(1.0, 0.95, 0.6), smoothstep(0.6, 1.0, h)), smoothstep(0.3, 0.65, h)); }
+    case 5: { let c = x / max(max(x.r, max(x.g, x.b)), 0.001); let n = a / max(max(a.r, max(a.g, a.b)), 0.001); y = mix(vec3f(l), x * 1.15, smoothstep(0.95, 0.45, distance(c, n))); }
+    case 6: { y = mix(x, x * (1.0 - x) * 3.2, smoothstep(0.1, 0.5, max(x.r, max(x.g, x.b)))); }
+    case 7: { let c = mix(a, b, smoothstep(-0.15, 0.75, d.y)); y = x * mix(vec3f(1.0), c * 1.9, 0.7) + c * (0.004 + 0.035 * exp(-abs(d.y) * 6.0)) * (1.0 - l); }
+    default: {}
+  }
+  return clamp(mix(x, y, k.wash.y), vec3f(0.0), vec3f(1.0));
+}
 @fragment fn show(v: V) -> @location(0) vec4f {
   let g = soft(b, v.uv, vec2f(4.0) * k.texel / k.part) * 0.5 + soft(c, v.uv, vec2f(8.0) * k.texel / k.part) * 0.3 + soft(d, v.uv, vec2f(16.0) * k.texel / k.part) * 0.3;
-  let x = aces(at(a, v.uv) + sky(v.uv) * past(v.uv) + g * k.glow);
+  var x = aces(at(a, v.uv) + sky(v.uv) * past(v.uv) + g * k.glow);
+  if (k.wash.y > 0.0) { x = wash(x, normalize(k.world * vec3f(v.uv, 1.0))); }
   let e = select(1.055 * pow(max(x, vec3f(0.0031308)), vec3f(1.0 / 2.4)) - 0.055, x * 12.92, x < vec3f(0.0031308));
   let n = fract(52.9829189 * fract(dot(v.at.xy + k.seed * 5.588238, vec2f(0.06711056, 0.00583715)))) - 0.5;
   return vec4f(e + n / 255.0, 1.0);
@@ -55,6 +74,8 @@ export class Glass {
   private down: any; private show: any; private sampler: any;
   private eyes: { bufs: any[]; views: any[]; groups: any[] }[] = [];
   private n = 0;
+  /** The colour over everything, if any. */
+  wash: Wash | null = null;
   exposure = 0.95;
   glow = 0.55;
 
@@ -70,25 +91,25 @@ export class Glass {
     this.sampler = dev.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     for (const eye of eyes) {
       const small = [4, 8, 16].map(q => dev.createTexture({ size: [Math.ceil(w / q), Math.ceil(h / q)], format: 'rgba16float', usage: G.GPUTextureUsage.RENDER_ATTACHMENT | G.GPUTextureUsage.TEXTURE_BINDING }));
-      const views = [eye, ...small].map(t => t.createView()), bufs = [0, 1, 2, 3].map(() => dev.createBuffer({ size: 80, usage: G.GPUBufferUsage.UNIFORM | G.GPUBufferUsage.COPY_DST }));
+      const views = [eye, ...small].map(t => t.createView()), bufs = [0, 1, 2, 3].map(() => dev.createBuffer({ size: 176, usage: G.GPUBufferUsage.UNIFORM | G.GPUBufferUsage.COPY_DST }));
       const dim = (dev.createTexture({ size: [1, 1], format: 'rgba16float', usage: G.GPUTextureUsage.TEXTURE_BINDING })).createView();
       const group = (buf: any, v: any[]) => dev.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: buf } }, { binding: 1, resource: this.sampler }, ...[...v, sky.createView()].map((x, i) => ({ binding: 2 + i, resource: x }))] });
       this.eyes.push({ bufs, views, groups: [group(bufs[0], [views[0], dim, dim, dim]), group(bufs[1], [views[1], dim, dim, dim]), group(bufs[2], [views[2], dim, dim, dim]), group(bufs[3], views)] });
     }
   }
 
-  /** Both eyes, side by side, into `out` (a view); `part` is how much of each eye's picture was drawn; `sky` where each eye finds the sky (a 3 x 3, by columns). */
-  draw(out: any, part: number, sky: number[][]) {
+  /** Both eyes, side by side, into `out` (a view); `part` is how much of each eye's picture was drawn; `sky` where each eye finds the sky (a 3 x 3, by columns), and `world` its real direction. */
+  draw(out: any, part: number, sky: number[][], world: number[][]) {
     const { dev, w, h } = this, enc = dev.createCommandEncoder();
-    this.n = (this.n + 1) % 64;
+    this.n = (this.n + 1) % 64; const W = this.wash, tint = W ? [W.kind, W.amount, W.t, 0, ...W.a, 0, ...W.b, 0] : new Array(12).fill(0);
     this.eyes.forEach((e, k) => {
       [1, 4, 8].forEach((q, i) => {
-        dev.queue.writeBuffer(e.bufs[i], 0, new Float32Array([part, part, q / w, q / h, this.exposure, this.glow, this.n, i ? 0 : 1, ...pad(sky[k])]));
+        dev.queue.writeBuffer(e.bufs[i], 0, new Float32Array([part, part, q / w, q / h, this.exposure, this.glow, this.n, i ? 0 : 1, ...pad(sky[k]), ...pad(world[k]), ...tint]));
         const p = enc.beginRenderPass({ colorAttachments: [{ view: e.views[i + 1], loadOp: 'clear', storeOp: 'store' }] });
         p.setViewport(0, 0, Math.max(1, Math.ceil(w / [4, 8, 16][i]) * part), Math.max(1, Math.ceil(h / [4, 8, 16][i]) * part), 0, 1);
         p.setPipeline(this.down); p.setBindGroup(0, e.groups[i]); p.draw(3); p.end();
       });
-      dev.queue.writeBuffer(e.bufs[3], 0, new Float32Array([part, part, 1 / w, 1 / h, this.exposure, this.glow, this.n, 0, ...pad(sky[k])]));
+      dev.queue.writeBuffer(e.bufs[3], 0, new Float32Array([part, part, 1 / w, 1 / h, this.exposure, this.glow, this.n, 0, ...pad(sky[k]), ...pad(world[k]), ...tint]));
       const p = enc.beginRenderPass({ colorAttachments: [{ view: out, loadOp: k ? 'load' : 'clear', storeOp: 'store' }] });
       p.setViewport(k * w, 0, w, h, 0, 1);
       p.setPipeline(this.show); p.setBindGroup(0, e.groups[3]); p.draw(3); p.end();

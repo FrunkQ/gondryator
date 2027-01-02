@@ -17,11 +17,11 @@ export class Skies {
   }
   get meshes() { return this.group.children; }
 
-  /** `room`: how much of the sky is free for them, 0 to 1. `back`: the one that belongs to this place, whatever the show calls for. Gives how strongly one is showing. */
+  /** `room`: how much of the sky is free for them, 0 to 1. `back`: those that belong to this place (names, with + between), whatever the show calls for. Gives how strongly one is showing. */
   update(dt: number, V: any, weights: ArrayLike<number>, room: number, back: string, warming: boolean) {
     let most = 0;
     for (const m of this.made) {
-      const [e, c] = slot(m.element), to = m.name === back ? 1 : Math.min(1, weights[m.element]) * room, on = m.on; V[e].value[c] = 0;
+      const [e, c] = slot(m.element), to = back.split('+').includes(m.name) ? 1 : Math.min(1, weights[m.element]) * room, on = m.on; V[e].value[c] = 0;
       on.value += (to - on.value) * (1 - Math.exp(-dt / 0.25)); if (to < 0.01 && on.value < 0.01) on.value = 0;
       for (const x of m.meshes) x.visible = warming || on.value > 0;
       most = Math.max(most, on.value);

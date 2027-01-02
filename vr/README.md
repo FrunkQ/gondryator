@@ -78,8 +78,13 @@ Some of those settings are the website's own backgrounds, built solid so that yo
 (`src/render/solid-forms.ts`, which pairs each with its flat form): the plasma as a room of swelling beads, the truchet tiles
 as a maze of pipes that turns on the beat, the honeycomb, stained glass at three distances, a kaleidoscope with you in the
 middle, and the LED wall as cubes of lights. Six more go in the sky of the other settings when the show calls for them
-(`src/skies.ts`): bass mountains, the aurora, clouds, a galaxy, fire, and the surface of the water over your head. Nothing in
+(`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies, fire, and the surface of the water over your head. Nothing in
 them drifts one way: they boil where they are. `--bench --compare` times each by itself.
+
+They borrow from each other: each may come back wearing another effect as its surface (`COATS`; `COAT=2` holds lava), and a
+setting has something far behind it (`BACK="bass mountains+lightning"`). Now and then, when the song changes mood, a colour lies
+over the whole picture for a while (`src/wash.ts`; `WASH=heat` holds one). Every effect has a number, `wild`, from calm to full
+on, to match it to the part of the song it suits.
 
 Every so often one big idea leads for a phrase or two (`src/solos.ts`, `--solo flame` holds one): a globe of beads that falls
 into line on the phrase, the tune as a path of cubes in eight mirrors, a fractal flame, dust that forms each note as it

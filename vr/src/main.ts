@@ -138,7 +138,8 @@ async function main() {
     renderer.setRenderTarget(skyRT); renderer.render(show?.group.visible ? show.sky : nothing, skyCam);
     renderer.setRenderTarget(null);
     const kx = Math.round(skyW * k) / skyW, ky = Math.round(skyH * k) / skyH;
-    glass.draw(out, part, rays.map(M => m3b.set(kx / (r - l), 0, (kx * l) / (r - l), 0, ky / (d - u), (ky * u) / (d - u), 0, 0, -1).multiply(M).toArray()));
+    glass.wash = show?.group.visible ? show.wash : null;
+    glass.draw(out, part, rays.map(M => m3b.set(kx / (r - l), 0, (kx * l) / (r - l), 0, ky / (d - u), (ky * u) / (d - u), 0, 0, -1).multiply(M).toArray()), eyes.map(({ cam }, k) => { const [l, r, u, d] = f.eyes.slice(k * 11 + 7, k * 11 + 11); return m3.setFromMatrix4(m4.makeRotationFromQuaternion(cam.quaternion)).multiply(m3b.set(r - l, 0, l, 0, d - u, u, 0, 0, -1)).toArray(); }));
   };
 
   const music = new Music(here(process.env.MUSIC ?? 'music.json'), say), choose = !flat && !file && !flag('--test');
