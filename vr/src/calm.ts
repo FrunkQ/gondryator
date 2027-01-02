@@ -356,7 +356,7 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming, rest: this.ending === 'the ball' ? Math.min(1, Math.max(0.001, (s - this.shape.bow) / (this.shape.close - 1 - this.shape.bow))) : 0 });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.warming ? 1 : this.amount; this.fill.most = this.detail; this.fill.level = this.now.level; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, (running || this.warming ? 0.7 + this.now.level * 0.45 : 0.4) * dark, this.warming, this.at, vis.lifts);
-      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * (this.fill.wet ? 1 : this.fill.floor), this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
       this.wash.want = this.ending || this.scene ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
       U.kick.value *= 0.3;
     }

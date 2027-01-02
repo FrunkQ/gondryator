@@ -27,11 +27,13 @@ import { suits } from './grades';
 export const STAGES = ['floor', 'horizon', 'circuit', 'sea', 'city', 'space', 'inside'] as const;
 export type Stage = (typeof STAGES)[number];
 /** What this needs to know about a place: how lively it is (0 to 1), and `only`: kept for the finale. `solid`: full of plain shapes. */
-export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
+export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; /** The ground may be something other than tiles. */ floors?: boolean; backs?: readonly string[] }
 type Role = 'opening' | 'groove' | 'lift' | 'break' | 'finale' | 'tail';
 export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number; /** What the song calls this part: acts with the same theme look alike. */ theme: string; /** Its first time, its second... */ take: number; /** Nothing in front: only space, and galaxies. */ bare: boolean; /** One big scene that has it to itself (blast.ts, endings.ts). */ scene: string | null }
 /** An effect that pays off: small versions of it return through the song, and the big one comes on a drop, or on the last note. */
-export interface Family { name: string; /** How many small ones it would like first. */ seeds: number; at: 'drop' | 'last note' | 'either' }
+export interface Family { name: string; /** How many small ones it would like first. */ seeds: number; at: 'drop' | 'last note' | 'either';
+  /** It comes as well as the song's big one, and does not take the place over: what is there stays. */ subtle?: boolean;
+  /** (Subtle ones:) how many big ones a song may have, how long each winds up (s), and the stages it belongs on. */ times?: number; winds?: number; stages?: readonly Stage[] }
 /** One time it comes: small (`step` of `of`), or the big one. `hit` is the very moment; the big one's `from` is WINDS seconds before it, to wind up in. */
 export interface Visit { name: string; step: number; of: number; hit: number; from: number; to: number; big: boolean }
 export interface Now { act: Act; index: number; level: number; /** The lights, which go down after the last note. */ light: number }
@@ -58,7 +60,7 @@ export class Shape {
   /** The one that is here now. (The big one goes before a small one.) */
   visit(s: number): Visit | null { let v: Visit | null = null; for (const x of this.visits) if (s >= x.from && s < x.to && (!v || x.big)) v = x; return v; }
   /** This song's family: two songs in three have one. */
-  private get family() { const F = this.families; return this.pay ? F.find(f => f.name === this.pay) ?? null : F.length && this.plays % 3 !== 2 ? F[this.turn % F.length] : null; }
+  private get family() { const F = this.families.filter(f => !f.subtle); return this.pay ? F.find(f => f.name === this.pay) ?? null : F.length && this.plays % 3 !== 2 ? F[this.turn % F.length] : null; }
   /** Does this song save it for its last note? */
   private get last_() { const f = this.family; return !!f && (f.at === 'last note' || (f.at === 'either' && this.turn % 3 === 0)); }
   /** The staged scene that a quiet part of this song may have, and how the song ends. */
@@ -150,6 +152,13 @@ export class Shape {
     // The drop its effect pays off on: a big one, late enough to have something to pay off, and best of all the one that ends the emptiest stretch.
     const family = this.hold ? null : this.family, worth = (c: (typeof all)[number], i: number) => c.size + (gone && Math.abs(c.t - gone.b) < 1.5 ? 0.6 : 0) + Math.min(0.3, c.t / climax) - (c.t < climax * 0.28 ? 1.2 : 0) - ((all[i + 1]?.t ?? end) - c.t < 11 ? 9 : 0);
     const drop = family && !this.last_ ? all.filter((c, i) => c.role === 'lift' && worth(c, i) > 0).sort((x, y) => worth(y, all.indexOf(y)) - worth(x, all.indexOf(x)))[0] ?? null : null;
+    // And a subtle one, in every song, taking turns: it builds up through what is there, and pays off on other lifts. Those parts must be somewhere it can be (`held`).
+    const soft = this.families.filter(f => f.subtle), quietly = this.hold ? null : soft.find(f => f.name === this.pay) ?? soft[this.turn % Math.max(1, soft.length)] ?? null, until = (i: number) => all[i + 1]?.t ?? end, held = new Set<number>(), hits: { c: (typeof all)[number]; w: number }[] = [];
+    if (quietly) for (const c of all.filter((c, i) => c.role === 'lift' && c !== drop && c.t > climax * 0.2 && until(i) <= climax + 0.1 && until(i) - c.t > 8).sort((x, y) => y.size - x.size)) {
+      if (hits.length >= (quietly.times ?? 1) || hits.some(h => Math.abs(h.c.t - c.t) < 70)) continue;
+      const W = quietly.winds ?? WINDS, over = (w: number) => all.map((_, i) => i).filter(i => all[i] !== c && all[i].t < c.t && until(i) > c.t - w), w = [W, Math.min(12, W)].find(w => c.t - w > 5 && over(w).every(i => all[i].role !== 'break' && all[i] !== drop && !breaks.some(b => b.a < until(i) - 1 && b.b > all[i].t + 1)));
+      if (w) { hits.push({ c, w }); held.add(all.indexOf(c)); for (const i of over(w)) held.add(i); }
+    }
     // What the song comes back to. Parts that sound alike share a group (the analyser's), and a group keeps its place, its guest and
     // its effects: each time it returns they do, behind something else, a step stronger. (A part that goes on takes turns between two.)
     // The song has only so many places and guests to itself, so there is something left for the next one.
@@ -162,23 +171,23 @@ export class Shape {
       // The ceiling climbs all through the song; within it, the louder the fuller. A break takes away more than half.
       const base = (c.role === 'opening' ? 0.1 + 0.1 * e : (0.22 + 0.5 * p ** 0.9) * (0.55 + 0.45 * e) * (inBreak ? 0.42 : 1)) + (plain && !inBreak ? Math.min(0.12, (take - 1) * 0.05) : 0);
       // Nothing but space and galaxies: where the drums are gone a while (the longest time of all, and one more), and once where a part comes round for the third time.
-      const gap = !!gone && a >= gone.a - 1 && a < gone.b - 1, other = !gap && emptied < 2 && (breaks.some(x => x.b - x.a > 11 && Math.abs(x.a - a) < 1) || (c.role === 'break' && b - a > 15)) && !acts.some(x => x.bare && a - x.b < 40), third = plain && !inBreak && take >= 3 && c.role !== 'lift' && emptied < 2 && b - a > 12 && !acts.some(x => x.bare && a - x.b < 40);
+      const gap = !!gone && a >= gone.a - 1 && a < gone.b - 1, other = !gap && emptied < 2 && (breaks.some(x => x.b - x.a > 11 && Math.abs(x.a - a) < 1) || (c.role === 'break' && b - a > 15)) && !acts.some(x => x.bare && a - x.b < 40), third = plain && !inBreak && !held.has(i) && take >= 3 && c.role !== 'lift' && emptied < 2 && b - a > 12 && !acts.some(x => x.bare && a - x.b < 40);
       const space = gap || other || third;
       // The big one, on its drop. And once, where it is quiet but not empty, a sunset or a lamp.
       const scene = before ? before.scene : this.hold || !plain ? null : c === drop ? family!.name
-        : !space && a > 20 && b - a > 14 && (c.role === 'break' || (c.role === 'groove' && p > 0.3 && base < 0.33)) && !acts.some(x => x.scene === this.interlude) ? this.interlude : null;
-      let place: number;
+        : !space && !held.has(i) && a > 20 && b - a > 14 && (c.role === 'break' || (c.role === 'groove' && p > 0.3 && base < 0.33)) && !acts.some(x => x.scene === this.interlude) ? this.interlude : null;
+      const suited = (j: number) => !held.has(i) || !quietly?.stages || quietly.stages.includes(V[j].stage); let place: number;
       if (before) place = before.place;
       else if (c.role === 'finale' && !this.hold) place = last_?.role === 'finale' ? named('the kaleidoscope with the tumble in it') : named('the finale');
       else if (c.role === 'tail' && !this.hold) place = named(this.after[this.ending] ?? 'the deep');
       else if (scene) place = named('still water');
       else if (space && !this.hold) place = named(emptied % 2 ? 'the void' : 'the deep');
-      else if (known && known.place !== last_?.place && V[known.place].stage !== 'space' && (!this.hold || V[known.place].stage === this.hold)) place = known.place;
+      else if (known && known.place !== last_?.place && V[known.place].stage !== 'space' && (!this.hold || V[known.place].stage === this.hold) && suited(known.place)) place = known.place;
       else {
-        const want = clamp(base * 1.15 + (c.role === 'lift' ? 0.3 : 0)), held = this.hold ? V.filter(v => v.stage === this.hold).length : 0, full = own.size >= few;
-        const cost = V.map((v, j) => (v.only && !(this.hold && held < 2) ? 50 : 0) + (this.hold ? (v.stage === this.hold ? 0 : 99) : v.stage === 'space' ? 2 : 0) + (j === last_?.place && !(held === 1) ? 5 : 0) + (full && !own.has(j) ? 1.6 : 0) + (this.past.has(j) ? 0.3 : 0)
+        const want = clamp(base * 1.15 + (c.role === 'lift' ? 0.3 : 0)), stood_ = this.hold ? V.filter(v => v.stage === this.hold).length : 0, full = own.size >= few;
+        const cost = V.map((v, j) => (v.only && !(this.hold && stood_ < 2) ? 50 : 0) + (this.hold ? (v.stage === this.hold ? 0 : 99) : v.stage === 'space' ? 2 : 0) + (j === last_?.place && !(stood_ === 1) ? 5 : 0) + (full && !own.has(j) ? 1.6 : 0) + (this.past.has(j) ? 0.3 : 0)
           + Math.abs(v.wild - want) * 1.1 + used[j] * 0.3 + (stood.get(v.stage) ?? -1) * 0.16 + (last.includes(j) ? 0.5 : 0) + (was && was.stage === v.stage && !this.hold ? 0.3 : 0) + (v.solid && want < 0.6 ? 0.5 : 0) + (c.role === 'opening' ? (v.stage === 'horizon' ? 0 : 0.6) : 0)
-          - (v.often ?? 0) + rand() * 0.25
+          + (suited(j) ? 0 : 9) - (v.often ?? 0) + rand() * 0.25
           // (The kaleidoscope is too good to spend in the first minute.)
           + (v.name.includes('kaleidoscope') ? (p < 0.25 ? 1 : 0) + (last.slice(0, 2).some(x => V[x].name.includes('kaleidoscope')) ? 1.5 : 0) : 0));
         place = cost.indexOf(Math.min(...cost)); if (plain) own.add(place);
@@ -200,15 +209,29 @@ export class Shape {
         if (guest) asked.set(guest, (asked.get(guest) ?? 0) + 1);
       }
       if (scene) {} else if (known) { known.takes++; known.guest ??= guest; } else if (plain) themes.set(key, { place, guest, takes: 1 });
-      const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + Math.floor(this.seed % 7)) % backs.length];
+      const backs = V[place].backs ?? [''], behind = backs[(used[place] - 1 + Math.floor(this.seed % 7)) % backs.length];
+      // The dance floor has three grounds: a pool when it is calm, wet pavement in the middle, tiles when it is full. Coming back, it may have the next one up.
+      const ground = !V[place].floors || !plain ? '' : ['pool', 'wet pavement', ''][Math.min(2, (base < 0.34 ? 0 : base < 0.52 ? 1 : 2) + (take > 1 && take % 2 === 0 ? 1 : 0))], back = before?.back ?? [behind, ground].filter(Boolean).join('+');
       acts.push({ a, b, role: c.role, base, place, back, guest, from, to, theme: scene ?? key, take, bare, scene });
     });
     // Its small versions, spread over what comes before: not where it is empty, nor in the mirrors, nor where something else has the scene. Each is that part's guest.
     const past = this.visits.filter(v => v.from <= s), big = acts.find(x => x.scene === family?.name && x.a > s - 60) ?? (family && this.last_ ? acts.find(x => x.role === 'tail') : undefined); this.visits = past.slice();
-    if (family && big && !past.some(v => v.big)) {
-      const could = acts.filter(x => x.b <= big.a && x.a > Math.max(s, 8) && x.b - x.a > 11 && !x.bare && !x.scene && ['opening', 'groove', 'lift'].includes(x.role) && !V[x.place].name.includes('kaleidoscope')), n = Math.min(family.seeds - past.length, could.length), of = past.length + Math.max(0, n);
-      for (let j = 0; j < n; j++) { const x = could[Math.floor(((j + 0.5) * could.length) / n)], from = x.a + 1; x.guest = null; this.visits.push({ name: family.name, step: past.length + j + 1, of, hit: x.a, from, to: Math.min(x.b - 0.5, from + GUEST), big: false }); }
+    // (The subtle one's big moments go in first, as chosen above, and everything small keeps out of their way.)
+    const mine = () => this.visits.filter(v => v.name === quietly?.name), fits = (x: Act) => !x.bare && !x.scene && (!quietly?.stages || quietly.stages.includes(V[x.place].stage)), clear = (a: number, b: number) => acts.every(x => x.b <= a || x.a >= b || fits(x)) && !this.visits.some(v => v.from < b && v.to > a);
+    for (const { c, w } of hits) { const x = acts.find(x => x.a === c.t)!; if (c.t - w > s && clear(c.t - w, x.b) && !(big && big.a - WINDS < x.b && big.b > c.t - w) && mine().filter(v => v.big).length < (quietly!.times ?? 1)) this.visits.push({ name: quietly!.name, step: 0, of: 0, hit: x.a, from: x.a - w, to: x.b, big: true }); }
+    if (family && big && !past.some(v => v.big && v.name === family.name)) {
+      const could = acts.filter(x => x.b <= big.a && x.a > Math.max(s, 8) && x.b - x.a > 11 && !this.visits.some(v => v.from < x.a + 1 + GUEST && v.to > x.a) && !x.bare && !x.scene && ['opening', 'groove', 'lift'].includes(x.role) && !V[x.place].name.includes('kaleidoscope')), was_ = past.filter(v => v.name === family.name).length, n = Math.min(family.seeds - was_, could.length), of = was_ + Math.max(0, n);
+      for (let j = 0; j < n; j++) { const x = could[Math.floor(((j + 0.5) * could.length) / n)], from = x.a + 1; x.guest = null; this.visits.push({ name: family.name, step: was_ + j + 1, of, hit: x.a, from, to: Math.min(x.b - 0.5, from + GUEST), big: false }); }
       const hit = big.role === 'tail' ? this.bow : big.a; this.visits.push({ name: family.name, step: of + 1, of, hit, from: hit - WINDS, to: big.role === 'tail' ? this.close : big.b, big: true });
+    }
+    // The subtle one's: the big ones as chosen above, and small ones where there is room before them.
+    if (quietly) {
+      const first = Math.min(...mine().filter(v => v.big).map(v => v.from)), done = mine().filter(v => !v.big).length, n0 = quietly.seeds - done;
+      const could = first < Infinity ? acts.filter(x => x.a > Math.max(s, 8) && x.a + 10 < Math.min(first - 3, x.b) && clear(x.a + 1, x.a + 10)) : [], n = Math.max(0, Math.min(n0, could.length));
+      for (let j = 0; j < n; j++) { const x = could[Math.floor(((j + 0.5) * could.length) / n)]; this.visits.push({ name: quietly.name, step: 0, of: 0, hit: x.a, from: x.a + 1, to: x.a + 10, big: false }); }
+      // (Counted again in the order they come.)
+      const all_ = mine().sort((x, y) => x.hit - y.hit), of = all_.filter(v => !v.big).length; let k = 0; for (const v of all_) { v.of = of; v.step = v.big ? of + 1 : ++k; }
+      this.visits.sort((x, y) => x.hit - y.hit);
     }
     this.mine = own;
     this.acts = acts; if (sc.final) this.tell?.(`The plan for ${sc.track.title}:\n${this.story}`);
