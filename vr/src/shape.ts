@@ -12,13 +12,15 @@
 // It starts low, climbs over the song, drops where the song breaks, winds up before a lift and lets go on it, and is only
 // ever 1 in the finale.
 //
-// The floor always goes away in the longest break, and comes back on the hit that ends it. The finale is the floor with
+// A part that comes back (the analyser says which parts sound alike) brings its place, its guest and its effects with it, a little
+// changed and a step stronger, and a song keeps to a handful of each. Where the drums drop out there is only space and
+// galaxies, with nothing in front, and the ground comes back on the hit that ends it. The finale is the floor with
 // everything on it, then the kaleidoscope full of solid things, and on the last note it all bursts and an ending follows:
 // each song has the next one of ENDINGS (endings.ts). What is how intense, and so belongs where, is in grades.ts.
 //
 // (Nothing here draws, or knows about three.js.)
 import { findBreaks } from '../../src/score/breaks';
-import { sampleEnvelope, type Score } from '../../src/score/types';
+import { sampleEnvelope, sectionAt, type Score } from '../../src/score/types';
 import { suits } from './grades';
 
 export const STAGES = ['floor', 'horizon', 'circuit', 'space', 'inside'] as const;
@@ -26,11 +28,11 @@ export type Stage = (typeof STAGES)[number];
 /** What this needs to know about a place: how lively it is (0 to 1), and `only`: kept for the finale. `solid`: full of plain shapes. */
 export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
 type Role = 'opening' | 'groove' | 'lift' | 'break' | 'finale' | 'tail';
-export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number }
+export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number; /** What the song calls this part: acts with the same theme look alike. */ theme: string; /** Its first time, its second... */ take: number; /** Nothing in front: only space, and galaxies. */ bare: boolean }
 export interface Now { act: Act; index: number; level: number; /** The lights, which go down after the last note. */ light: number }
 
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-const GUEST = 15, WIND = 8, LASTS = 12;
+const BIG = ['the lantern', 'the jelly'], GUEST = 15, WIND = 8, LASTS = 12;
 /** Who suits what. Earlier in the list is asked sooner: the big soft shapes, and things made of dots, before the rest. */
 const GUESTS: Record<'quiet' | 'middling', string[]> = {
   quiet: ['the jelly', 'the clock', 'the lantern', 'flame', 'veils', 'the jar', 'the windows'],
@@ -49,11 +51,13 @@ export class Shape {
   hold: Stage | null = null;
   /** Is told the plan, once the whole song is known. */
   tell: ((plan: string) => void) | null = null;
+  /** The places the last song had, which this one leaves alone if it can, and the ones it has. */
+  private past = new Set<number>(); private mine = new Set<number>();
   private read_ = -1; private key = '';
   constructor(private score: Score, private venues: readonly Venue[], private seed = 1, /** The place for each ending. */ private after: readonly string[] = ['the deep']) {}
 
   /** Forget the last song. */
-  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.ending++; }
+  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.ending++; this.past = this.mine; }
 
   /** Where the song is in all this. Plans it again when more of the song has been heard. */
   at(s: number): Now {
@@ -68,7 +72,7 @@ export class Shape {
     const u = clamp((s - act.a) / Math.max(1, act.b - act.a));
     if (act.role === 'finale') return clamp(0.86 + 0.14 * clamp((s - this.finale) / Math.max(1, this.bow - this.finale)) * 1.3);
     // Each act has somewhere to go: it starts under its mark and ends over it.
-    let k = act.base * (0.8 + 0.35 * u);
+    let k = act.base * (0.8 + 0.35 * u) * (act.bare && act.role !== 'break' ? 0.45 : 1);
     for (const l of this.lifts) {
       if (l.t > s + WIND) break;
       const d = s - l.t;
@@ -124,44 +128,60 @@ export class Shape {
     let h = this.seed >>> 0; const rand = () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     const V = this.venues, used = V.map(() => 0), stood = new Map<string, number>(), last: number[] = [], asked = new Map<string, number>(), named = (n: string) => V.findIndex(v => v.name === n), climax = this.finale < Infinity ? this.finale : D;
     const gone = long ?? (() => { const b = all.filter(c => c.role === 'break' && c.t > 12).sort((x, y) => y.size - x.size)[0], i = b ? all.indexOf(b) : -1; return b ? { a: b.t, b: all[i + 1]?.t ?? end } : all.length > 3 ? { a: all[all.length >> 1].t, b: all[(all.length >> 1) + 1].t } : null; })();
-    const acts: Act[] = []; let quiet = 0;
+    const acts: Act[] = []; let quiet = 0, emptied = 0;
+    // What the song comes back to. Parts that sound alike share a group (the analyser's), and a group keeps its place, its guest and
+    // its effects: each time it returns they do, behind something else, a step stronger. (A part that goes on takes turns between two.)
+    // The song has only so many places and guests to itself, so there is something left for the next one.
+    const themes = new Map<string, { place: number; guest: string | null; takes: number }>(), few = clamp(Math.round(D / 55) + 1, 3, 6), company = clamp(Math.round(D / 90) + 1, 2, 5), own = new Set<number>(); let runOf = -1, run = 0;
     all.forEach((c, i) => {
       const a = c.t, b = all[i + 1]?.t ?? (sc.final ? D + 10 : 1e9), p = clamp(a / climax), e = clamp((mean(a, Math.min(b, end)) - lo) / (hi - lo));
+      const inBreak = c.role === 'break' || breaks.some(x => a >= x.a - 1 && a < x.b - 1), before = old.find(x => Math.abs(x.a - a) < 0.5 && a <= s);
+      const last_ = acts[i - 1], was = last_ && V[last_.place], group = sectionAt(sc, Math.min(a + 2, (a + b) / 2)).section?.group ?? 0; if (group === runOf) run++; else { runOf = group; run = 0; }
+      const plain = !['finale', 'tail'].includes(c.role), key = !plain ? c.role : inBreak ? `break ${group}` : `${group}${run % 2 ? 'b' : ''}`, known = themes.get(key), take = (known?.takes ?? 0) + 1;
       // The ceiling climbs all through the song; within it, the louder the fuller. A break takes away more than half.
-      const inBreak = c.role === 'break' || breaks.some(x => a >= x.a - 1 && a < x.b - 1), base = c.role === 'opening' ? 0.1 + 0.1 * e : (0.22 + 0.5 * p ** 0.9) * (0.55 + 0.45 * e) * (inBreak ? 0.42 : 1);
-      const before = old.find(x => Math.abs(x.a - a) < 0.5 && a <= s), space = !!gone && a >= gone.a - 1 && a < gone.b - 1;
+      const base = (c.role === 'opening' ? 0.1 + 0.1 * e : (0.22 + 0.5 * p ** 0.9) * (0.55 + 0.45 * e) * (inBreak ? 0.42 : 1)) + (plain && !inBreak ? Math.min(0.12, (take - 1) * 0.05) : 0);
+      // Nothing but space and galaxies: where the drums are gone a while (the longest time of all, and one more), and once where a part comes round for the third time.
+      const gap = !!gone && a >= gone.a - 1 && a < gone.b - 1, other = !gap && emptied < 2 && (breaks.some(x => x.b - x.a > 11 && Math.abs(x.a - a) < 1) || (c.role === 'break' && b - a > 15)) && !acts.some(x => x.bare && a - x.b < 40), third = plain && !inBreak && take >= 3 && c.role !== 'lift' && emptied < 2 && b - a > 12 && !acts.some(x => x.bare && a - x.b < 40);
+      const space = gap || other || third;
       let place: number;
       if (before) place = before.place;
-      else if (c.role === 'finale' && !this.hold) place = acts[i - 1]?.role === 'finale' ? named('the kaleidoscope with the tumble in it') : named('the finale');
+      else if (c.role === 'finale' && !this.hold) place = last_?.role === 'finale' ? named('the kaleidoscope with the tumble in it') : named('the finale');
       else if (c.role === 'tail' && !this.hold) place = named(this.after[this.ending % this.after.length]);
+      else if (space && !this.hold) place = named(emptied % 2 ? 'the void' : 'the deep');
+      else if (known && known.place !== last_?.place && V[known.place].stage !== 'space' && (!this.hold || V[known.place].stage === this.hold)) place = known.place;
       else {
-        // (A break's first act is the emptier; if it goes on, it fills.)
-        const want = clamp(base * 1.15 + (c.role === 'lift' ? 0.3 : 0)), held = this.hold ? V.filter(v => v.stage === this.hold).length : 0, was = V[acts[i - 1]?.place];
-        const cost = V.map((v, j) => (v.only && !(this.hold && held < 2) ? 50 : 0) + (this.hold ? (v.stage === this.hold ? 0 : 99) : space ? (v.stage === 'space' ? 0 : 99) : v.stage === 'space' ? 0.5 : 0)
-          + Math.abs(v.wild - want) * 1.1 + used[j] * 0.4 + (stood.get(v.stage) ?? -1) * 0.16 + (last.includes(j) ? 0.8 : 0) + (was && was.stage === v.stage && !this.hold && !space ? 0.3 : 0) + (v.solid && want < 0.6 ? 0.5 : 0) + (c.role === 'opening' ? (v.stage === 'horizon' ? 0 : 0.6) : 0)
-          // (Coming back from space, the floor comes up under you.)
-          + (c.role === 'lift' && was?.stage === 'space' && !this.hold ? (v.name === 'the disco' ? -2 : 0) : 0) - (v.often ?? 0) + rand() * 0.25
+        const want = clamp(base * 1.15 + (c.role === 'lift' ? 0.3 : 0)), held = this.hold ? V.filter(v => v.stage === this.hold).length : 0, full = own.size >= few;
+        const cost = V.map((v, j) => (v.only && !(this.hold && held < 2) ? 50 : 0) + (this.hold ? (v.stage === this.hold ? 0 : 99) : v.stage === 'space' ? 2 : 0) + (j === last_?.place && !(held === 1) ? 5 : 0) + (full && !own.has(j) ? 1.6 : 0) + (this.past.has(j) ? 0.3 : 0)
+          + Math.abs(v.wild - want) * 1.1 + used[j] * 0.3 + (stood.get(v.stage) ?? -1) * 0.16 + (last.includes(j) ? 0.5 : 0) + (was && was.stage === v.stage && !this.hold ? 0.3 : 0) + (v.solid && want < 0.6 ? 0.5 : 0) + (c.role === 'opening' ? (v.stage === 'horizon' ? 0 : 0.6) : 0)
+          - (v.often ?? 0) + rand() * 0.25
           // (The kaleidoscope is too good to spend in the first minute.)
           + (v.name.includes('kaleidoscope') ? (p < 0.25 ? 1 : 0) + (last.slice(0, 2).some(x => V[x].name.includes('kaleidoscope')) ? 1.5 : 0) : 0));
-        place = cost.indexOf(Math.min(...cost));
+        place = cost.indexOf(Math.min(...cost)); if (plain) own.add(place);
       }
+      const bare = before?.bare ?? (space && V[place].stage === 'space' && !this.hold); if (bare) emptied++;
       used[place]++; stood.set(V[place].stage, (stood.get(V[place].stage) ?? 0) + 1); last.unshift(place); last.length = Math.min(3, last.length);
-      // Every other act or so has a guest; never the loud ones, nor the very beginning. Before a lift, the dust that is on its way to it.
-      let guest: string | null = null, from = a + 1, to = from + GUEST; const room = b - a > 13 && !['opening', 'finale', 'tail'].includes(c.role) && (!V[place].solid || V[place].name.includes('kaleidoscope')), mirrors = V[place].name.includes('kaleidoscope');
+      // Every other part or so has a guest, which comes back with it; never the loud ones, nor the very beginning. Before a lift, the dust that is on its way to it.
+      let guest: string | null = null, from = a + 1, to = from + GUEST; const mirrors = V[place].name.includes('kaleidoscope'), room = b - a > 13 && plain && !bare && c.role !== 'opening' && (!V[place].solid || mirrors);
       if (before) ({ guest, from, to } = before);
-      else if (room && (mirrors || (++quiet % 3 !== 0 && base < 0.75))) {
-        // (In the mirrors, always one of the big soft shapes.)
-        const ask = mirrors ? ['the lantern', 'the jelly'] : base < 0.35 ? GUESTS.quiet : GUESTS.middling, waits = !mirrors && all[i + 1]?.role === 'lift' && !asked.has('the appointment');
-        guest = waits ? 'the appointment' : ask.map((g, j) => ({ g, k: (asked.get(g) ?? 0) * 10 + j + rand() * 2 + (1 - suits(g, base)) * 8 + (acts.slice(-2).some(x => x.guest === g) ? 15 : 0) })).sort((x, y) => x.k - y.k)[0].g;
-        if (waits) { from = Math.max(a + 1, b - GUEST); to = b + 3; }
-        asked.set(guest, (asked.get(guest) ?? 0) + 1);
+      else if (room) {
+        const again = known?.guest && last_?.guest !== known.guest && (!mirrors || BIG.includes(known.guest)) ? known.guest : null;
+        if (again) guest = again;
+        else if (mirrors || known || (++quiet % 3 !== 0 && base < 0.75)) {
+          // (In the mirrors, always one of the big soft shapes.)
+          const ask = mirrors ? BIG : base < 0.35 ? GUESTS.quiet : GUESTS.middling, waits = !mirrors && all[i + 1]?.role === 'lift' && !asked.has('the appointment');
+          guest = waits ? 'the appointment' : ask.map((g, j) => ({ g, k: (asked.get(g) ?? 0) * 3 + (!asked.has(g) && asked.size >= company ? 12 : 0) + j + rand() * 2 + (1 - suits(g, base)) * 8 + (acts.slice(-2).some(x => x.guest === g) ? 15 : 0) })).sort((x, y) => x.k - y.k)[0].g;
+        }
+        if (guest === 'the appointment') { from = Math.max(a + 1, b - GUEST); to = b + 3; }
+        if (guest) asked.set(guest, (asked.get(guest) ?? 0) + 1);
       }
-      const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + i) % backs.length];
-      acts.push({ a, b, role: c.role, base, place, back, guest, from, to });
+      if (known) { known.takes++; known.guest ??= guest; } else if (plain) themes.set(key, { place, guest, takes: 1 });
+      const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + Math.floor(this.seed % 7)) % backs.length];
+      acts.push({ a, b, role: c.role, base, place, back, guest, from, to, theme: key, take, bare });
     });
+    this.mine = own;
     this.acts = acts; if (sc.final) this.tell?.(`The plan for ${sc.track.title}:\n${this.story}`);
   }
 
   /** The whole plan, a line to an act. */
-  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}`).join('\n'); }
+  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}${x.bare ? '; nothing in front' : ''}   [${x.theme}${x.take > 1 ? `, time ${x.take}` : ''}]`).join('\n'); }
 }

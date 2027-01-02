@@ -269,24 +269,33 @@ export class CalmShow {
   private suit(els: number[], solo: Solo | null) {
     const n = this.room_, k = this.scenes++, place = PLACES[this.fill.place]; els = els.slice();
     const first = (e: number) => { els = [e, ...els.filter(x => x !== e && !(PAINT.has(x) && PAINT.has(e)))]; };
-    if (this.now.act.role === 'tail') return [12];
+    const { role, bare, theme, take } = this.now.act; if (role === 'tail') return [12];
+    if (bare) return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
     // What suits the level it will be (each has a grade, grades.ts); in place of what does not, something that does and has not been lately.
     const level = this.now.level, fit = (e: number) => suits(ELEMENTS[e].name, level);
-    els = els.filter(e => fit(e) > 0.4);
-    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.6 : 0) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
-    if (!solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 7 % 3]);
-    if (!place.round && place.stage === 'horizon' && !solo) { const B = BEHIND.filter(e => fit(e) > 0.6); if (B.length) first(B[(k * 3) % B.length]); }
-    els = els.slice(0, n); this.lately = [...els, ...this.lately].slice(0, 12); return els;
+    // A part that comes back has the effects it had, and one more each time; and the song keeps to a handful until its finale.
+    const core = this.cores.get(theme), full = role !== 'finale' && this.book.size >= 9, fresh = (e: number) => this.book.has(e) ? 0.15 : full ? -2 : this.past.has(e) ? -0.4 : 0;
+    if (core) els = [...core.els, ...els.filter(e => !core.els.includes(e))];
+    els = els.filter(e => (fit(e) > 0.4 || (core?.els.includes(e) && fit(e) > 0.1)) && (this.book.has(e) || !full));
+    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
+    if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 7 % 3]);
+    if (!place.round && place.stage === 'horizon' && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
+    els = els.slice(0, n);
+    // (What it has in its first showing is what it is known by; each time round it takes one more with it.)
+    if (!this.pin && !this.warming && role !== 'finale') { for (const e of els) this.book.add(e); if (!core) this.cores.set(theme, { els: els.slice(0, 3), take }); else if (take > core.take || core.els.length < 2) { core.take = take; const more = els.find(e => !core.els.includes(e)); if (more !== undefined) core.els.push(more); } }
+    this.lately = [...els, ...this.lately].slice(0, 12); return els;
   }
   /** The elements in step with the song between scenes: one more as it climbs, one fewer as it sinks. */
   private trim(s: number) {
     const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5) return;
     const n = this.room_, have = cur.elements.length; if (Math.abs(n - have) < 1) return;
-    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
+    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
     const els = n > have ? [...cur.elements, ...more.slice(0, 1)] : cur.elements.slice(0, have - 1); if (els.length === have) return;
     this.scenes--; this.fixed = els; v.applyScene(cur); this.fixed = null;
   }
   private fixed: number[] | null = null; private lately: number[] = [];
+  /** Each theme's effects (shape.ts says what the themes are), all that this song has used, and what the last one did. */
+  private cores = new Map<string, { els: number[]; take: number }>(); private book = new Set<number>(); private past = new Set<number>();
 
   /** The guest of this act (shape.ts), while it is here. */
   private cast(s: number): Solo | null {
@@ -299,14 +308,14 @@ export class CalmShow {
     const v = this.vis, { act } = this.now, held = this.pin || this.pinSolo; if (!running) return;
     if (this.acted !== act.a) {
       const first = this.acted === null; this.acted = act.a; this.fill.go(act.place, act.back, s);
-      if (!held) { v.newScene(s, sectionAt(this.score, s).section?.label ?? 'verse', `act ${act.a.toFixed(1)}`, false); if (first) v.V.crash.value = 0; }
+      if (!held) { v.newScene(s, 'verse', `act/${act.theme}`, false); if (first) v.V.crash.value = 0; }
     } else if (!held && (v.current?.solo ?? null) !== this.cast(s) && s - v.lastSceneAt > 1) {
       if (this.cast(s)) v.applyScene(v.withSolo(v.current, this.cast(s))); else v.applyScene({ ...(v.current.own ?? v.current), solo: null, own: undefined, palette: v.current.palette });
     }
     this.trim(s);
   }
   /** Another song: back to the beginning. */
-  again(seed: number) { this.shape.reset(seed); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
+  again(seed: number) { this.shape.reset(seed); this.past = this.book; this.book = new Set(); this.cores.clear(); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
   get showing(): string[] { return [`in ${this.fill.name}`, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
@@ -376,6 +385,7 @@ export class CalmShow {
       if (s - e.t > 0.3 || (show ? e.kind !== 'kick' && e.kind !== 'note' : e.kind !== 'kick' && e.kind !== 'snare')) continue;
       if (show) {
         if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
+        if (this.now.act.bare) continue;
         const much = this.amount, n = this.kicked++, side = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 1.1), hue = this.vis.palHue().hue;
         // (Every fourth kick opens something worth looking into, where you will see it but not in the very middle; two in eight an outline, further out. The floor has all of them.)
         if (n % 4 === 0 && much > 0.2 && this.openings.count < (much > 0.7 ? 3 : much > 0.45 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
@@ -395,7 +405,7 @@ export class CalmShow {
    */
   private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
     const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
-    const much = this.amount, solid = this.solids;
+    const much = this.amount, solid = this.solids; if (this.now.act.bare) { if (!bass && r() < 0.6) this.voice(t, pitch, vel, stay); return; }
     if (!solid && r() > (bass ? 0.06 : 0.1) * much) { if (!bass && !(on[12] > 0 && r() < 0.5) && r() < 0.3 + much * 0.5) this.voice(t, pitch, vel, stay); return; }
     if (r() > (bass ? 0.35 + much * 0.4 : 0.3 + much * 0.45) || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
     const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
