@@ -118,7 +118,7 @@ plan when).
   its own part of the old world down with it. K in the window starts it at once.
 
 - **The fireflies** (`src/fireflies.ts`): a handful at first, and a few more with every phrase. Before the drop they all draw together, and on it they
-  fly into their places and are a huge animal made of stars, which moves with the beat: a stag, a bird or a dragon (`ANIMAL=dragon` picks
+  fly into their places and are a huge animal made of stars, which moves with the beat: a stag, a bird, a dragon or a centaur (`ANIMAL=dragon` picks
   one). L in the window starts them at once.
 
 A song of more than about three minutes has two of the quieter ones (rain, sky, fireflies), one big moment each.

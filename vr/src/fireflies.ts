@@ -1,6 +1,6 @@
 // Fireflies. A handful drift about you from early in the song, and a few more join them with every phrase. Before a drop the rest come, and
 // they all draw together in one place; on the drop they fly into their places and are a huge animal made of stars, which moves with
-// the music: a stag, a bird of light or a dragon. When it goes they are fireflies again, and rise, and fade.
+// the music: a stag, a bird of light, a dragon or a centaur with a bow. When it goes they are fireflies again, and rise, and fade.
 //
 // (They keep near one place each, slowly; drawing together is seen from outside, never round your head; and the animal stays where it is.)
 import * as THREE from 'three/webgpu';
@@ -47,14 +47,27 @@ const DRAGON: Animal = { name: 'a dragon', limbs: [
   // A wave runs along it, one to a bar, and its head rides on it.
   const k = 1 - 0.45 * clamp((p.x - 0.5) / 0.6), w = p.x * 3.3 - t * Math.PI; p.y += 0.19 * Math.sin(w) * k + 0.14 * clamp(p.x); p.z += 0.2 * Math.cos(w * 0.8) * k; p.x *= 0.92;
 } };
-const ANIMALS = [STAG, BIRD, DRAGON];
+// (An archer. What is drawn back with the string is marked by how far forward it is, 0.15 not at all to 0.3 all the way, and the arrow is at 0.45.)
+const CENTAUR: Animal = { name: 'a centaur', limbs: [
+  [[-0.5, 0.06, 0, 0.13], [-0.22, 0.04, 0, 0.16], [0.1, 0.02, 0, 0.14], [0.32, 0.06, 0, 0.14]], [[0.34, 0.14, 0, 0.1], [0.36, 0.32, 0, 0.075], [0.38, 0.54, 0, 0.1]], [[0.39, 0.62, 0, 0.03], [0.41, 0.72, 0, 0.07], [0.42, 0.82, 0, 0.05]], [[0.36, 0.82, 0, 0.02], [0.28, 0.72, 0, 0.02], [0.24, 0.6, 0, 0.01]],
+  [[-0.5, 0.12, 0, 0.03], [-0.66, 0.08, 0, 0.04], [-0.72, -0.14, 0, 0.03], [-0.68, -0.34, 0, 0.01]],
+  [[0.28, -0.02, 0.09, 0.06], [0.3, -0.34, 0.09, 0.03], [0.27, -0.68, 0.09, 0.02], [0.33, -0.72, 0.09, 0.015]], [[0.3, 0, -0.09, 0.06], [0.54, -0.14, -0.09, 0.03], [0.48, -0.42, -0.09, 0.02]], [[-0.42, 0, 0.09, 0.09], [-0.53, -0.3, 0.09, 0.035], [-0.47, -0.68, 0.09, 0.02], [-0.41, -0.72, 0.09, 0.015]], [[-0.42, 0, -0.09, 0.09], [-0.38, -0.32, -0.09, 0.035], [-0.52, -0.66, -0.09, 0.02]],
+  [[0.42, 0.56, 0.02, 0.035], [0.64, 0.58, 0.1, 0.025], [0.88, 0.62, 0.15, 0.02]], [[0.72, 1.06, 0.15, 0.008], [0.85, 0.88, 0.15, 0.01], [0.9, 0.62, 0.15, 0.01], [0.86, 0.38, 0.15, 0.01], [0.74, 0.18, 0.15, 0.008]],
+  [[0.72, 1.06, 0.15, 0.002], [0.72, 0.62, 0.3, 0.002], [0.74, 0.18, 0.15, 0.002]], [[0.36, 0.56, 0.02, 0.035], [0.46, 0.5, 0.225, 0.025], [0.7, 0.62, 0.3, 0.02]], [[0.74, 0.62, 0.45, 0.002], [1.0, 0.63, 0.45, 0.002], [1.14, 0.635, 0.45, 0.012]],
+], move(p, t, beat) {
+  // It draws for two bars and lets go as the next one starts; the arrow is gone over the horizon, and there is another on the string.
+  const u = ((t / 2) % 1 + 1) % 1, pull = u < 0.2 ? 0 : 0.27 * ease((u - 0.2) / 0.55), hand = clamp((p.z - 0.15) / 0.15), arrow = p.z > 0.4;
+  if (p.y > 0.15 && p.x > 0.15) { p.x -= pull * hand; if (arrow && u < 0.16) { p.x += u * 32; p.y += u * 7; } if (p.z > 0) p.z *= 0.4; }
+  else { p.multiplyScalar(1 + 0.012 * beat); if (p.z < -0.05 && p.y < 0 && p.x > 0.25) p.y += 0.05 * Math.sin(t * Math.PI * 2) * clamp(-p.y * 3); if (p.x < -0.55) p.x += 0.06 * Math.sin(t * Math.PI + p.y * 5) * clamp(-p.x * 4 - 2); }
+} };
+const ANIMALS = [STAG, BIRD, DRAGON, CENTAUR];
 
 interface Fly { /** Where it lives. */ home: THREE.Vector3; from: THREE.Vector3; own: number; speed: number; born: number; lit: number; /** Its place on the animal. */ spot: THREE.Vector3; joint: boolean }
 
 export class Fireflies {
   readonly group = new THREE.Group(); say: (x: string) => void = () => {};
   private dots: THREE.InstancedMesh; private ties: THREE.InstancedMesh; private flies: Fly[]; private pairs: [THREE.Vector3, THREE.Vector3, number][] = [];
-  private v: Visit | null = null; private animal = ANIMALS[0]; private turn = Math.floor(r() * 3); private at = new THREE.Vector3(0, 8, -AWAY); private q = new THREE.Quaternion(); private there = 0; private ptr = 0; private last = -9; private count = 0; private kick = -9; private way = 1;
+  private v: Visit | null = null; private animal = ANIMALS[0]; private turn = Math.floor(r() * 4); private at = new THREE.Vector3(0, 8, -AWAY); private q = new THREE.Quaternion(); private there = 0; private ptr = 0; private last = -9; private count = 0; private kick = -9; private way = 1;
   private m = new THREE.Matrix4(); private p = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private o = new THREE.Quaternion(); private s = new THREE.Vector3(); private c = new THREE.Color(); private z = new THREE.Vector3(0, 0, 1); private x = new THREE.Vector3(); private y = new THREE.Vector3();
   constructor() {
     const dot = addsLight(new THREE.MeshBasicNodeMaterial()), d: any = length(positionGeometry.xy); dot.colorNode = vec3(1).mul(exp(d.mul(d).mul(-60)).mul(3).add(exp(d.mul(-5)).mul(0.35))).mul(smoothstep(1, 0.6, d));
@@ -75,7 +88,7 @@ export class Fireflies {
   }
   /** Where the animal is to stand, and who is which star. */
   private choose(yaw: number) {
-    this.animal = (process.env.ANIMAL ? ANIMALS.find(a => a.name.includes(process.env.ANIMAL!)) : null) ?? ANIMALS[this.turn++ % ANIMALS.length]; this.way = r() < 0.5 ? -1 : 1; const w = yaw + (r() < 0.5 ? -1 : 1) * 0.12, up = this.animal === STAG ? 0.4 : 0.5; this.at.set(Math.sin(w) * Math.cos(up), Math.sin(up), -Math.cos(w) * Math.cos(up)).multiplyScalar(AWAY); this.q.setFromEuler(new THREE.Euler(up * 0.6, -w + this.way * 0.2, 0, 'YXZ'));
+    this.animal = (process.env.ANIMAL ? ANIMALS.find(a => a.name.includes(process.env.ANIMAL!)) : null) ?? ANIMALS[this.turn++ % ANIMALS.length]; this.way = r() < 0.5 ? -1 : 1; const w = yaw + (r() < 0.5 ? -1 : 1) * 0.12, up = this.animal === STAG || this.animal === CENTAUR ? 0.4 : 0.5; this.at.set(Math.sin(w) * Math.cos(up), Math.sin(up), -Math.cos(w) * Math.cos(up)).multiplyScalar(AWAY); this.q.setFromEuler(new THREE.Euler(up * 0.6, -w + this.way * 0.2, 0, 'YXZ'));
     const L = this.animal.limbs, bits: { a: P4; b: P4; k: number }[] = []; this.pairs = [];
     for (const l of L) for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; bits.push({ a, b, k: Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) * (0.6 + 9 * (a[3] + b[3])) + 0.02 }); if (this.pairs.length < LINES) this.pairs.push([new THREE.Vector3(a[0], a[1], a[2]), new THREE.Vector3(b[0], b[1], b[2]), r()]); }
     // First a bright star at every joint, then the rest shared out along the limbs, on their skin.
