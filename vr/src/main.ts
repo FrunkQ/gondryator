@@ -52,6 +52,9 @@ async function main() {
   if (o.problem) { say(`\n  ${o.problem}\n`); process.exitCode = 2; return; }
   say(flat ? `Drawing on ${o.adapter}, no headset` : `${o.headset} on ${o.runtime}, drawing on ${o.adapter}. Eye tracking: ${o.gaze ? 'yes' : 'not offered (see README.md: the Steam Link setting)'}`);
   const gpu = create(['backend=d3d12', 'adapter=' + o.adapter]);
+  // (Held for good. Dawn goes on using this one while shaders are being built, but doesn't keep it from being swept away as
+  // no longer needed, and then the program closes by itself.)
+  (globalThis as any).dawnGpu = gpu;
   const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new Error('Dawn could not open ' + o.adapter);
   const device: any = await adapter.requestDevice({ requiredFeatures: [...adapter.features] as any, requiredLimits: { maxStorageBuffersPerShaderStage: 8 } });

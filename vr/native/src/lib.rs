@@ -126,6 +126,15 @@ unsafe extern "system" fn fell(p: *const windows::Win32::System::Diagnostics::De
     let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, windows::core::PCWSTR(e.ExceptionAddress as *const u16), &mut m);
     let n = GetModuleFileNameW(Some(m), &mut name) as usize;
     eprintln!("Crashed: {:#x} in {} + {:#x}, thread {:?}", e.ExceptionCode.0, String::from_utf16_lossy(&name[..n]), (e.ExceptionAddress as usize).wrapping_sub(m.0 as usize), std::thread::current().id());
+    // The way there, one library and place for each step.
+    let mut at = [std::ptr::null_mut(); 48];
+    let deep = windows::Win32::System::Diagnostics::Debug::RtlCaptureStackBackTrace(0, &mut at, None) as usize;
+    for a in at.into_iter().take(deep) {
+        let mut m = Default::default();
+        let _ = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, windows::core::PCWSTR(a as *const u16), &mut m);
+        let n = GetModuleFileNameW(Some(m), &mut name) as usize;
+        eprintln!("    {} + {:#x}", String::from_utf16_lossy(&name[..n]).rsplit('\\').next().unwrap_or("?"), (a as usize).wrapping_sub(m.0 as usize));
+    }
     0
 }
 
