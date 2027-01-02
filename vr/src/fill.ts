@@ -85,7 +85,8 @@ export class Fill {
   }
   private before: number[] = []; private seen = PLACES.map(() => 0); private first = Math.floor(Math.random() * 6);
   /** What stands far behind this place: another one each time. */
-  get back() { const b = PLACES[this.place_].backs; return b?.length ? b[(this.first + this.seen[this.place_]) % b.length] : ''; }
+  onlyBack: string | null = process.env.BACK ?? null;
+  get back() { if (this.onlyBack !== null) return this.onlyBack; const b = PLACES[this.place_].backs; return b?.length ? b[(this.first + this.seen[this.place_]) % b.length] : ''; }
 
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);
