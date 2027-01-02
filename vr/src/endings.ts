@@ -8,7 +8,9 @@
 //
 // These are the website's endings (src/render/curtains.ts) built as things that stand in the room, where that can be done.
 // Its other three, the television, the burning film and the cassette, do it to the whole picture, and a headset should
-// not have its whole picture squeezed, melted or carried off.
+// not have its whole picture squeezed, melted or carried off: here they are machines to look at (machines.ts).
+//
+// A song has the stars, or now and then one of the others (shape.ts). The llama and the lamp also come in the middle of a song, where it is quiet.
 //
 // Each takes the time from the last note (`bow`) to when the lights are out (`close`). Nothing here comes towards you.
 import * as THREE from 'three/webgpu';
@@ -17,12 +19,13 @@ import {
   vec2, vec3, vec4, float, int, mix, max, min, abs, exp, pow, dot, sin, cos, log, atan, length, normalize, smoothstep,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MACHINES, Machines } from './machines';
 import { FLOOR, addsLight } from './room';
 
-export const ENDINGS = ['the stars', 'the ball', 'the llama', 'the lamp'] as const;
+export const ENDINGS = ['the stars', 'the ball', 'the llama', 'the lamp', ...MACHINES] as const;
 export type Ending = (typeof ENDINGS)[number];
 /** Where each of them is (places.ts). How long they last is LASTS in shape.ts. */
-export const AFTER = ['the deep', 'the empty floor', 'still water', 'still water'];
+export const AFTER: Record<Ending, string> = { 'the stars': 'the deep', 'the ball': 'the empty floor', 'the llama': 'still water', 'the lamp': 'still water', 'the set': 'still water', 'the film': 'still water', 'the cassette': 'still water' };
 
 const TAU = Math.PI * 2, BLOBS = 9;
 const ease = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
@@ -38,8 +41,11 @@ export class Endings {
   private lumps = Array.from({ length: BLOBS }, (_, i) => ({ x: Math.sin(i * 2.4) * 0.16, z: Math.cos(i * 2.4) * 0.16, y: 1.3 + (i % 5) * 0.55, r: 0.2 + (i % 3) * 0.05, heat: 1 - (i % 5) * 0.16, v: 0 })); private next = 0;
   private began = -1;
 
-  constructor() {
-    this.sunset(); this.llama(); this.lavaLamp(); this.group.add(this.evening, this.lamp);
+  private machines: Machines;
+
+  constructor(S: any) {
+    this.machines = new Machines(S);
+    this.sunset(); this.llama(); this.lavaLamp(); this.group.add(this.evening, this.lamp, this.machines.group);
     this.group.traverse(o => { o.frustumCulled = false; });
   }
   get meshes() { const all: THREE.Mesh[] = []; this.group.traverse(o => { if ((o as any).isMesh) all.push(o as THREE.Mesh); }); return all; }
@@ -48,8 +54,9 @@ export class Endings {
     const u = s - bow, left = close - s, here = !warming && u > 0 && left > -0.5, llama = here && name === 'the llama', lamp = here && name === 'the lamp';
     this.evening.visible = warming || llama; this.lamp.visible = warming || lamp; this.t.value = s;
     // (Straight ahead of where you were looking on the last note, and there it stays.)
-    if (!here) this.began = -1; else if (this.began !== bow) { this.began = bow; for (const g of [this.evening, this.lamp]) g.rotation.y = -yaw; const L = LAMPS[Math.floor(bow * 7) % LAMPS.length]; this.wax.value.set(...L[0]); this.water.value.set(...L[1]); this.next = 0; }
+    let turn: number | null = null; if (!here) this.began = -1; else if (this.began !== bow) { turn = yaw; this.began = bow; for (const g of [this.evening, this.lamp]) g.rotation.y = -yaw; const L = LAMPS[Math.floor(bow * 7) % LAMPS.length]; this.wax.value.set(...L[0]); this.water.value.set(...L[1]); this.next = 0; }
     const on = warming ? 1 : ease(u / 2) * ease(left / 1.6);
+    this.machines.update(here ? name : null, u, dt, left, on, turn, warming);
     if (this.evening.visible) this.stroll(u, left, on, warming);
     if (this.lamp.visible) this.simmer(u, dt, left, on);
   }

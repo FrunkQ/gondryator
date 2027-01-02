@@ -111,6 +111,8 @@ export class Spawner {
   private camera: THREE.PerspectiveCamera;
   metric = { hits: 0, total: 0, recent: [] as boolean[], byLayer: {} as Record<string, [number, number]> };
   steering = true;
+  /** Extra slide for things in view but off to the side of where the eyes rest (radians a second, at most), where it hardly shows: 0 is the website's. */
+  aside = 0;
   /** How much in-view top-tier objects may follow a head turn (0 = never, 1 = fully). */
   followGain = Number(new URLSearchParams(location.search).get("follow") ?? 0.9);
   gazeSpawning = true;
@@ -361,7 +363,8 @@ export class Spawner {
         // While the viewer turns their head everything is moving on screen anyway, so in-view
         // objects may follow the turn.
         const inView = Math.abs(onScreen) < 1.15;
-        const rate = (inView ? 0.05 * l.depth + 0.08 * v + (this.followGain * Math.abs(gaze.yawVel) * l.depth) / Math.cos(gaze.yaw) ** 2 : 0.9 * l.depth + 0.5 * v) * dt;
+        const side = this.aside && gaze.eye ? this.aside * THREE.MathUtils.smoothstep(Math.abs(Math.atan2(o.x - this.rig.travel(s), l.depth) - gaze.eye.yaw), 0.14, 0.5) : 0;
+        const rate = (inView ? (0.05 + side) * l.depth + 0.08 * v + (this.followGain * Math.abs(gaze.yawVel) * l.depth) / Math.cos(gaze.yaw) ** 2 : 0.9 * l.depth + 0.5 * v) * dt;
         const dx = THREE.MathUtils.clamp(target - o.x, -rate, rate);
         o.x += dx;
       }
@@ -699,6 +702,8 @@ export class Spawner {
     }
   }
 
+  /** Somewhere no background scenery may stand, if there is such a place (a track bed). */
+  keepOff: ((x: number, depth: number) => boolean) | null = null;
   // Ambient scenery: deterministic per 100 m cell of travel, themed by when the train passes.
   private updateAmbient(s: number) {
     const camX = this.rig.travel(s);
@@ -728,7 +733,7 @@ export class Spawner {
           o.z = -(a.depthMin + rnd() * (a.depthMax - a.depthMin));
           const [s0, s1] = a.scale ?? [1, 1];
           const sc = s0 + rnd() * (s1 - s0);
-          if (this.crossing?.wet(o.x, -o.z, R ? R.step / 2 + 2 : 5) || this.house?.holds(o.x, -o.z, 3)) { this.pools.release(o); continue; }
+          if (this.crossing?.wet(o.x, -o.z, R ? R.step / 2 + 2 : 5) || this.house?.holds(o.x, -o.z, 3) || this.keepOff?.(o.x, -o.z)) { this.pools.release(o); continue; }
           if (this.crossing) o.y = standing(this.crossing.list, this.crossing.slope, o.x, -o.z);
           o.sx = o.sz = sc; o.sy = sc * (0.85 + rnd() * 0.3); o.rotY = R ? 0 : rnd() * 6.28; o.grow = 1;
           if (R) o.sy = 1;

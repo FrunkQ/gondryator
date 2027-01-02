@@ -1,5 +1,6 @@
 // How long each thing in the show takes to draw, by itself, so that we know what to trim: every place, every painted
 // element, every form for the sky, every solo and every wash. (node dist/app.mjs --bench --each --size 2300 [--kinds sky,solo])
+// Or what each part of one place costs: PLACE=20 with --kinds part (the frame with that part left out, taken from the whole).
 //
 // Everything but the places is timed over an empty floor and given as what it adds to that.
 import { ELEMENTS } from '../../src/render/visualiser';
@@ -13,7 +14,7 @@ interface Bench {
   /** Play this stretch of the song, calling `each` for every frame. */ run: (from: number, to: number, each?: () => Promise<void>) => Promise<void>;
   /** Draw both eyes, and wait for the card to finish. */ draw: () => Promise<void>;
   /** Where in the song (s): somewhere busy. */ at: number;
-  /** Only these (place, painted, sky, solo, wash), to do it in shorter runs. */ kinds?: string[];
+  /** Only these (place, painted, sky, solo, wash, or part), to do it in shorter runs. */ kinds?: string[];
 }
 
 export async function timeEach({ show, say, run, draw, at, kinds }: Bench) {
@@ -24,6 +25,14 @@ export async function timeEach({ show, say, run, draw, at, kinds }: Bench) {
     const t: number[] = []; let n = 0; await run(at, at + 0.5, async () => { const t0 = performance.now(); await draw(); if (n++ >= 12) t.push(performance.now() - t0); });
     t.sort((a, b) => a - b); return { ms: t[t.length >> 1], slow: t[Math.floor(t.length * 0.9)] };
   };
+  if (kinds?.includes('part')) {
+    // (Turn about, three times over, each against a whole frame taken just before it: other programs may be using the card.)
+    const place = show.fill.only ?? 0, parts = PLACES[place].parts.flatMap(p => show.fill.meshes[p]) as { layers: { mask: number }; geometry: any }[], cost = parts.map(() => [] as number[]); let whole = 0;
+    for (let k = 0; k < 3; k++) for (let i = 0; i < parts.length; i++) { const all = (whole = (await time({ place })).ms), was = parts[i].layers.mask; parts[i].layers.mask = 0; const less = (await time({ place })).ms; parts[i].layers.mask = was; cost[i].push(all - less); }
+    say(`${PLACES[place].name}: about ${whole.toFixed(2)} ms for the whole frame`);
+    cost.forEach((c, i) => say(`  ${c.sort((a, b) => a - b)[1].toFixed(2)} ms (${c.map(x => x.toFixed(2)).join(', ')})  part ${i}: ${parts[i].geometry.type}, ${parts[i].geometry.instanceCount ?? 1} of ${((parts[i].geometry.index ?? parts[i].geometry.attributes.position).count / 3) | 0} triangles`));
+    return;
+  }
   const bare = async () => (await time({})).ms, before = await bare();
   const add = async (kind: string, name: string, set: Parameters<typeof time>[0]) => { if (!kinds || kinds.includes(kind)) rows.push({ kind, name, ...(await time(set)) }); };
   for (let i = 0; i < PLACES.length; i++) await add('place', PLACES[i].name, { place: i });

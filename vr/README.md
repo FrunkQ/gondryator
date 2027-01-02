@@ -23,7 +23,11 @@ running it from the source.
 | Play even behind a menu | | P |
 | How much goes on: the next level of detail | | D |
 | Hold one stage: floor, horizon, circuit, sea, city, space, inside, or as the song goes | | G |
+| Make it rain now | | R |
+| Crack the sky now | | K |
+| Gather the fireflies now | | L |
 | Choose another song | Left Y (B on Index) | S |
+| The Minterator or the train, while you choose a song | | T |
 | Leave | | Q |
 
 ## Choosing a song with your eyes
@@ -43,7 +47,21 @@ back when the song ends. The show is made ready while you choose, so a song usua
 - **If it won't choose,** `last-run.log` says every three seconds where your eyes point and what it thinks you are looking at.
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
   own, and a library to find a varied handful in, one to an artist. A library on a drive that is away is left out until it
-  is back. Without the file it offers what is in your Music and Downloads folders. `--test` plays its `test` song straight away.
+  is back. After those come the newest songs in your Music and Downloads folders. `--test` plays its `test` song straight away.
+
+## The train
+
+Look at the train's plate over the songs, or press T, then choose a song. `--train "song.mp3"` goes straight to it.
+
+It is a carriage for one, with a big window on each side and a stool to turn round on. The beats happen in the middle
+distance, where your eyes can follow them, and each thing is timed to where your gaze settles (`src/train-gaze.ts`). Close by
+there are only spare tracks, low bushes and verge. This ride does travel: the rule below against it is the Minterator's.
+
+- `src/train-pack.ts` has the distances, the speed and the carriage; `src/train-trip.ts` runs a ride, and makes the picture
+  smaller or plainer when frames come late.
+- `src/train-fast.ts` keeps down what the processor sends to the graphics card, which was what made it slow.
+- `node try-train.mjs "song.mp3" --shots 30,60@180 --bench` makes pictures and timings without a headset (60@180 looks out
+  of the other window). `bash null.sh "song.mp3"` times the processor's part without using the graphics card.
 
 ## The comfort tests
 
@@ -77,8 +95,39 @@ its finale, and the next song leans towards others, so there is always something
 A level from 0 to 1 says how much goes on at each moment. Everything has a grade to go with it (`src/grades.ts`, and `wild` on
 places and backdrops): flowers and fireflies when it is quiet, lasers and fireworks when it is full. Give anything new its grade.
 
-After the last note comes an ending (`src/endings.ts`), another for each song: left among the stars, the glitterball after the
-party, a llama at sunset, or a giant lava lamp. `END=llama` (`ball`, `lamp`, `stars`) holds one, and `STAGE=space` holds a stage.
+After the last note comes an ending (`src/endings.ts`). Every other song is left among the stars. The rest take turns: the
+glitterball after the party, a llama at sunset, a television switched off, a film that jams and burns, a cassette that runs down
+(those three are `src/machines.ts`). A quiet part in the middle of a song may have one of them too, or a giant lava lamp, and a
+mushroom cloud may go up on a big drop (`src/blast.ts`). `END=llama` (`ball`, `lamp`, `set`, `film`, `cassette`, `stars`) holds an
+ending, and `STAGE=space` holds a stage. An effect can also be planned to pay off: small versions of it early in the song, and the
+big one on a drop or the last note (`families` in `src/shape.ts`).
+
+The disco's ground follows the song: a pool when it is calm, wet pavement in the middle, tiles when it is full.
+
+## Effects that are set up, and pay off
+
+Some effects come back small a few times in a song and then pay off on a drop (`src/payoffs.ts`; `families` and `visits` in `src/shape.ts`
+plan when).
+
+- **The rain** lands on the glass of your headset, on the hats. Each drop is a lens with the world upside down in it (`src/visor.ts`). Before a
+  lift it becomes a shower and a sun comes up to one side. From the drop on, the next time you look at the sun a huge rainbow opens round it, on
+  the beat, its seven colours playing the tune from low (red) to high. If you never look, it opens by itself about 16 seconds after the drop. R in
+  the window starts it at once.
+- **The atom** is helium, then carbon, then iron. The last is uranium: it shakes, splits on the drop, and the mushroom cloud (`src/blast.ts`)
+  goes up where it hung. In some songs that is kept for the last note.
+
+- **The cracked sky** (`src/crack.ts`) is a hairline at first, a step further on each bar's kick, and it heals. Before its drop the cracks run over the
+  whole sky, a few pieces fall out, and through the hole is the place that really comes next. On the drop it all breaks, and each piece takes
+  its own part of the old world down with it. K in the window starts it at once.
+
+- **The fireflies** (`src/fireflies.ts`): a handful at first, and a few more with every phrase. Before the drop they all draw together, and on it they
+  fly into their places and are a huge animal made of stars, which moves with the beat: a stag, a bird, a dragon or a centaur (`ANIMAL=dragon` picks
+  one). L in the window starts them at once.
+
+A song of more than about three minutes has two of the quieter ones (rain, sky, fireflies), one big moment each.
+
+The drops are stuck to the glass, so they turn with your head; few, and small in the middle. The sun and the rainbow belong to the world. `PAY=atom`, `PAY=last`
+(on the last note), `PAY=rain`, `PAY=crack` and `PAY=flies` hold them, and `bash soft.sh 97` draws small pictures without the graphics card.
 
 ## Why it isn't a giant television
 
@@ -103,6 +152,9 @@ as a maze of pipes that turns on the beat, the honeycomb, stained glass at four 
 middle, and the LED wall as cubes of lights. Some are new: a circuit board as big as a town, where every note runs away along its own tracks; a night meadow, whose flowers open on their own notes while the bass climbs the trees; a desert of rock columns, where each layer of the rock beats with its own band and each seam shines on its own note; a reef, sunlit in the full parts of a song and dark in the quiet ones, when the jellyfish shine (`DAY=0` holds the dark); and three cities, where the lights climb each building like a level meter: wet streets and signs, an old hill town, and one with a second city hanging over your head. Seven more go in the sky of the other settings when the show calls for them
 (`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies or one great one, a planet whose rings are a level meter, fire, and the surface of the water over your head. Nothing in
 them drifts one way: they boil where they are. `--bench --each` times everything by itself: every place, painted element, sky, solo and wash.
+
+Fireworks and lasers are solid too. The lasers only show where they cut through a bank of smoke (`BACK=lasers`). Two floors can
+go under anything that has none of its own, and melt from one to the other: `BACK="wet pavement+lasers"`, `BACK="pool+fireworks"`.
 
 They borrow from each other: each may come back wearing another effect as its surface (`COATS`; `COAT=2` holds lava), and a
 setting has something far behind it (`BACK="bass mountains+lightning"`). Now and then, when the song changes mood, a colour lies

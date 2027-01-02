@@ -22,6 +22,7 @@ import { sampleEnvelope, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
 import { FORMS, Forms, type Scene3 } from '../../src/render/solid-forms';
 import { PLACES, Places, flown, grown } from './places';
+import { soft } from '../../src/render/noise';
 import { FLOOR } from './room';
 import { AROUND } from './skins';
 
@@ -29,6 +30,7 @@ const TAU = Math.PI * 2, BANDS = 24, BLOCKS = 18, TOWERS = 48;
 /** Bands: 0-5 the bass, 6-19 the tune from low to high, 20 kick, 21 snare, 22-23 hats. */
 const KICK = 20, SNARE = 21, HATS = 22;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+const WET = ['pool', 'wet pavement'];
 const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void', 'city', 'deep', ...FORMS.filter(f => f.where === 'round').map(f => f.name)];
 type Part = string;
 
@@ -60,6 +62,8 @@ export class Fill {
   detail = 1; /** The most there may be of it (the detail you chose). */ most = 1; private flash = uniform(1); private flash2 = uniform(1);
   /** The floor, in place of plain dark glass. */
   readonly ground: THREE.Mesh;
+  /** Is there another floor than the tiles? (floors.ts; it is named with what stands behind, since it goes all the way out there.) */
+  get wet() { return WET.some(w => this.back.split('+').includes(w)); }
   /** How much of the floor is there: in one place it goes, a tile at a time, and comes back. */
   get floor() { return 1 - this.gone.value; }
   private gone = uniform(0);
@@ -87,6 +91,18 @@ export class Fill {
   /** The song's level now, 0 to 1 (shape.ts): towers stand up as it climbs. */
   level = 1; private grow = uniform(1);
 
+  /** For the length of `draw`, stand in this place instead, all of it there (crack.ts looks through a hole at the next one). */
+  ahead(place: number, back: string, draw: () => void) {
+    const P = PLACES[place], U = [this.size, this.lake, this.reach, this.bright, this.flash2, this.gone], was = U.map(u => u.value), on = PARTS.map(p => this.on[p].value), seen = this.group.children.map(m => m.visible);
+    this.stand_(P, back); draw(); U.forEach((u, i) => { u.value = was[i]; }); PARTS.forEach((p, i) => { this.on[p].value = on[i]; }); this.group.children.forEach((m, i) => { m.visible = seen[i]; });
+  }
+  /** Be there at once, with nothing flying in (behind breaking glass). */
+  snap() { this.stand_(PLACES[this.place_], this.back); }
+  private stand_(P: (typeof PLACES)[number], back: string) {
+    const wet = WET.some(w => back.split('+').includes(w)); this.size.value = P.tile; this.lake.value = P.stage === 'floor' ? 0 : 1; this.gone.value = P.reach && !wet ? 0 : 1; if (P.reach) this.reach.value = Math.min(P.reach, 130); this.bright.value = P.bright; this.flash2.value = 1;
+    for (const p of PARTS) { const k = p === 'tiles' || (P.parts as readonly string[]).includes(p) ? 1 : 0; this.on[p].value = k; for (const m of this.meshes[p]) m.visible = p === 'tiles' ? this.gone.value < 1 : k > 0; }
+  }
+
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);
   private band = (i: any) => this.bands.element(int(i));
@@ -103,8 +119,9 @@ export class Fill {
     // (Another size of tile, or another kind of ground, comes in while it is dark.)
     const lake = here.stage === 'floor' ? 0 : 1;
     if (this.size.value !== here.tile || this.lake.value !== lake) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) { this.size.value = here.tile; this.lake.value = lake; } } else F.value = Math.min(1, F.value + dt / 0.25);
-    this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach ? -dt / 0.9 : dt / 1.8)));
-    if (here.reach) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
+    // (Wet pavement, or a pool, in place of the tiles: they go one at a time, and it is there underneath.)
+    const wet = this.wet; this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach && !wet ? -dt / 0.9 : dt / 1.8)));
+    if (here.reach && !wet) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
     // Something big, or a new phrase in the same place: up they go, to land four beats later.
     leap ||= lifts.some(l => l.size > 0.3 && l.t <= s && l.t > s - 0.1); if (leap && this.up.to < s) { const next = score.beats.filter(b => b.t > s + 0.2).slice(0, 4).pop(); this.up = { from: s, to: Math.min(s + 3, next?.t ?? s + 2) }; }
     const u = (s - this.up.from) / (this.up.to - this.up.from); this.air.value.set(u > 0 && u < 1 ? u : 0, 1);
@@ -130,7 +147,7 @@ export class Fill {
       if (v.x >= v.y) { v.y = v.x; this.peakAt[i] = s; } else if (s - this.peakAt[i] > 0.45 || s < this.peakAt[i]) v.y = Math.max(v.x, v.y - dt * 0.7);
     }
     this.hue.value += (hue - this.hue.value) * (1 - Math.exp(-dt / 0.6)); this.light.value = light;
-    AROUND.kick.value = K.y; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
+    AROUND.kick.value = K.y; this.forms.shells.yaw = at.yaw; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
     const D = this.detail, from: Partial<Record<Part, number>> = { lamps: 0.2, moons: 0.4 }; this.flash.value += (0.35 + 0.65 * D - this.flash.value) * (1 - Math.exp(-dt / 0.5));
     for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * this.most));
     this.grow.value += (Math.min(1, 0.12 + this.level * 1.15) - this.grow.value) * (1 - Math.exp(-dt / 0.5)); if (warming) this.grow.value = 1;
@@ -242,7 +259,7 @@ export class Fill {
     const tiles = ck.mul(kick.mul(1.25)).add(cs.mul(snare.mul(1.15))).add(vec3(0.9, 0.95, 1).mul(hat.mul(1.1))).add(cn.mul(note.mul(0.9).add(0.045))).add(mix(cn, vec3(1), 0.45).mul(spot.mul(1.1)));
     const even = ck.mul(K.y.mul(0.35)).add(cs.mul(S.y.mul(0.3))).mul(0.55);
     // Anywhere but the disco: still, dark water. Small glints that come and go where they are, brighter with the tune, and a rim where it ends.
-    const t = U.showTime, calm = smoothstep(0.9, 0.2, aa), wave = sin(p.x.mul(1.3).add(sin(p.y.mul(0.9).add(t.mul(0.31))).mul(1.8))).mul(sin(p.y.mul(1.7).add(sin(p.x.mul(0.8).sub(t.mul(0.27))).mul(1.9)))), glint = pow(wave.max(0), 7).mul(calm).mul(this.band(9).x.mul(0.5).add(this.band(14).x.mul(0.4)).add(0.1)), brim = smoothstep(this.reach.sub(0.12), this.reach.sub(0.05), d).mul(step(this.reach, 120));
+    const t = U.showTime, calm = smoothstep(0.9, 0.2, aa), wave = sin(p.x.mul(1.3).add(sin(p.y.mul(0.9).add(t.mul(0.31))).mul(1.8))).mul(sin(p.y.mul(1.7).add(sin(p.x.mul(0.8).sub(t.mul(0.27))).mul(1.9)))), ripple = smoothstep(0.5, 0.95, soft(p.mul(vec2(0.27, 0.71)).add(vec2(sin(t.mul(0.13)), cos(t.mul(0.11))).mul(0.06))).b), glint = pow(wave.max(0), 7).mul(ripple).mul(1.7).mul(calm).mul(this.band(9).x.mul(0.5).add(this.band(14).x.mul(0.4)).add(0.1)), brim = smoothstep(this.reach.sub(0.12), this.reach.sub(0.05), d).mul(step(this.reach, 120));
     const water = this.paint(this.hue.add(0.08)).mul(glint.mul(0.8).add(brim.mul(0.5)).add(K.y.mul(0.035)).add(0.012)).mul(exp(d.mul(-0.03)));
     const floor_ = mix(tiles.mul(lit), even, blur).add(this.paint(this.hue).mul(seam).mul(blur.oneMinus()).mul(0.06)).mul(exp(d.mul(-0.022))).mul(this.bright);
     m.colorNode = mix(floor_, water, this.lake).mul(this.flash).mul(this.flash2).mul(this.on.tiles).mul(this.light);

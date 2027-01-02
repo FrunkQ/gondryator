@@ -26,15 +26,20 @@ import { Openings } from './openings';
 import { FLOOR, Room, addsLight } from './room';
 import { AROUND } from './skins';
 import { PLACES } from './places';
+import { Blast } from './blast';
+import { CRACK } from './crack';
+import { SWARM } from './fireflies';
+import { ATOM, Payoffs, RAIN } from './payoffs';
 import { AFTER, ENDINGS, Endings, type Ending } from './endings';
 import { suits } from './grades';
-import { Shape, type Now } from './shape';
+import { Shape, type Now, type Stage } from './shape';
 import { Skies } from './skies';
 import { Wash } from './wash';
 import { SOLOS, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
 const OUT = new Map<number, string>([
+  [43, 'the small atom: there is a better one now, which comes before the cloud (payoffs.ts)'],
   [3, 'stars streaming past'], [4, 'rings flung out of one point'], [7, 'a floor streaming towards you'], [10, 'the whole sky swelling'],
   [16, 'the whole sky zooming'], [22, 'falling down a tunnel'], [23, 'some of its bars are rings round one point'], [26, 'the whole view turning'],
   [28, 'rings filling the view'], [30, 'a ripple out of one point'], [36, 'the whole view spinning and zooming'],
@@ -42,6 +47,8 @@ const OUT = new Map<number, string>([
   // And these are places to stand in now (places.ts), not paintings.
   [27, 'the stained glass'], [33, 'the truchet'], [46, 'the LED wall'], [48, 'the LED wall has its bars'],
 ]);
+/** The places that take longest to draw. */
+const DEAR = /reef|neon city|city above|kaleidoscope with the tumble/;
 /** What paints the whole sky: not behind a solo, which wants the dark. */
 const PAINT = new Set([0, 14, 15, 25, 27, 33, 34, 35, 44, 45, 46, 48]);
 /** Everything painted on the sky. */
@@ -49,10 +56,14 @@ const DOME = Array.from({ length: 51 }, (_, i) => i);
 const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
+/** Stages it can rain on, and the places that have a sun of their own (which way it is). */
+const OPEN: Stage[] = ['floor', 'horizon', 'circuit', 'city', 'space'];
+const DAMP: Stage[] = ['floor', 'horizon', 'circuit', 'city'], SUNS: Record<string, THREE.Vector3> = { 'the desert': new THREE.Vector3(-0.66, 0.36, -0.42) };
+
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
 
 /** Where you look: the head, and the eyes once settled (radians; right and up are positive). */
-export interface Look { yaw: number; pitch: number; eye: { yaw: number; pitch: number; w: number } | null; raw: { yaw: number; pitch: number } | null }
+export interface Look { yaw: number; pitch: number; eye: { yaw: number; pitch: number; w: number } | null; raw: { yaw: number; pitch: number } | null; /** The head tipped to one side. */ roll?: number }
 
 const AHEAD = 0.35; // (as visualiser.ts PREROLL: things may start opening this long before their note)
 const toward = (yaw: number, pitch: number, r = 1) => new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(r);
@@ -87,7 +98,7 @@ function beam() {
 /** Paintings that look well with open ground in front of them: lightning, ribbons, the sun, oil, a wave, blobs, fireworks. */
 const BEHIND = [5, 24, 44, 11, 25, 45, 2, 21];
 /** Figures made of dots. */
-const DOTS = [49, 50, 43];
+const DOTS = [49, 50];
 
 export class CalmShow {
   readonly group = new THREE.Group();
@@ -135,11 +146,15 @@ export class CalmShow {
   /** Is this a place, or a moment, for plain solid shapes in numbers? */
   get solids() { const p = PLACES[this.fill.place]; return !!p.solid || this.now.level > 0.85; }
   /** What comes after the last note, if it has. */
-  readonly endings = new Endings(); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? ENDINGS[this.shape.ending % ENDINGS.length] : null; }
+  readonly endings = new Endings(this.fill.scene3); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
+  readonly blast = new Blast(this.fill.scene3); /** The one big scene of this part of the song, if it has one. */ get scene() { return this.mode === 0 && !this.pin && !this.warming ? this.now.act.scene : null; }
+  /** What is set up and pays off: the rain and its rainbow, the atom and its cloud. */
+  readonly payoffs = new Payoffs();
   private wheels: any; private lanterns: any; private beams: any;
 
   constructor(private score: Score) {
-    this.shape = new Shape(score, PLACES, 1, AFTER); if (process.env.END) this.shape.ending = Math.max(0, ENDINGS.findIndex(e => e.endsWith(process.env.END!))); // (END=llama, ball, lamp or stars)
+    this.shape = new Shape(score, PLACES, 1, { ...AFTER, [ATOM]: 'still water' }); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp, set, film, cassette or stars)
+    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }, { name: RAIN, seeds: 2, at: 'drop', subtle: true, times: 2, winds: 20, stages: DAMP }, { name: CRACK, seeds: 3, at: 'drop', subtle: true, times: 1, winds: 13, stages: OPEN }, { name: SWARM, seeds: 3, at: 'drop', subtle: true, times: 2, winds: 9, stages: ['horizon', 'circuit', 'city', 'space'] }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; if (process.env.PAY === 'crack') this.shape.pay = CRACK; if (process.env.PAY === 'flies') this.shape.pay = SWARM; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
     this.shape.hold = (process.env.STAGE as any) ?? null; this.now = this.shape.at(0); // (STAGE=space holds one stage)
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
     this.cam = new THREE.PerspectiveCamera();
@@ -154,11 +169,11 @@ export class CalmShow {
     // (Its own last scene would come in the middle of our finale. Ours ends on the last note: see `ending`.)
     vis.startOutro = () => { vis.outroOn = true; };
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
-    vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
+    vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && this.affords(e) && suits(e));
     vis.applyScene = (sc: any) => applyScene.call(vis, this.calm(sc));
     vis.applyScene(vis.makeScene());
     this.group.add(vis.group);
-    this.sky.add(vis.dome); vis.dome.frustumCulled = false;
+    this.sky.add(vis.dome, this.payoffs.rain.light); vis.dome.frustumCulled = false;
 
     // Real depth: every single thing opens at a distance of its own, between these (in metres, by kind).
     const reach: [string, number, number][] = [['flowers', 3, 60], ['bubbles', 2, 25], ['bursts', 8, 90], ['confetti', 2, 14], ['flakes', 8, 80], ['comets', 15, 120], ['fireflies', 1.5, 20], ['petals', 2, 18], ['rings', 5, 60], ['stars', 4, 70], ['frost', 4, 60]];
@@ -179,7 +194,7 @@ export class CalmShow {
     for (const k of this.kicks) this.deepen(k, 5, 70, 0.8); this.deepen(this.motes, 6, 6, 0); this.deepen(this.sparks, 6, 6, 0);
     // (three.js draws see-through shapes with two sides twice, back then front. These are flat and only add light: once is the same.)
     for (const p of [...vis.pools, ...this.kicks, ...this.voices, this.motes, this.sparks]) addsLight(p.mesh.material);
-    this.group.add(this.endings.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
+    this.group.add(this.endings.group, this.blast.group, this.payoffs.atom.group, this.payoffs.crack.group, this.payoffs.flies.group, this.fill.group, this.skies.group, this.room.group, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh);
 
     // The stars that belong to your room.
     this.starLight = addsLight(new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -210,7 +225,7 @@ export class CalmShow {
   private get voices(): any[] { return [this.wheels, this.lanterns, this.beams]; }
 
   /** Everything with a shader, for building them ahead. */
-  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, this.stars, this.floor, this.spot, this.settled]; }
+  get meshes(): THREE.Object3D[] { return [...this.vis.meshes, this.openings.mesh, ...this.kicks.map(k => k.mesh), ...this.voices.map(v => v.mesh), this.motes.mesh, this.sparks.mesh, ...this.room.meshes, ...this.fill.all, ...this.skies.meshes, ...this.endings.meshes, ...this.blast.meshes, ...this.payoffs.atom.meshes, ...this.payoffs.crack.meshes, ...this.payoffs.flies.meshes, this.stars, this.floor, this.spot, this.settled]; }
 
   /**
    * Give everything a pool throws up a distance of its own, `near` to `far` metres (evenly by doublings, so there is as
@@ -244,6 +259,7 @@ export class CalmShow {
   /** Called before the eyes are drawn: what the mirrors show. */
   views(renderer: any, scene: THREE.Object3D) { if (this.group.visible && (this.mode === 0 || this.warming)) {
     // (Never more than one small picture a frame: two for what the openings show, then one for what the mirrors and the glass do.)
+    if (this.payoffs.crack.views(renderer, scene, this.sky, this.group, this.fill, this.warming) && !this.warming) return;
     const turn = this.drawn++ % 3;
     if (this.warming || turn) this.openings.views(renderer, scene, this.sky, this.drawn, this.warming);
     if (this.warming || (!turn && AROUND.wanted)) AROUND.draw(renderer, scene, this.sky, this.warming);
@@ -252,7 +268,7 @@ export class CalmShow {
   /** A scene, held to the rules. */
   private calm(sc: any) {
     const held = this.pinSolo && SOLOS.find(x => x.endsWith(this.pinSolo!)), solo: Solo | null = held || (this.pin ? null : SOLOS.includes(sc.solo) ? sc.solo : null);
-    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
+    let els: number[] = (this.pin ?? sc.elements).filter((e: number) => this.pin || (allowed(e) && this.affords(e) && !(solo && (Room.figure(e) || PAINT.has(e)))));
     if (!els.length) els = solo ? [12] : [0, 12];
     if (!this.pin) els = this.fixed ?? this.suit(els, solo);
     this.solos.show(solo, this.vis?.rand?.() ?? 0.5, this.at.yaw + (Math.random() < 0.5 ? -1 : 1) * (0.18 + Math.random() * 0.2), this.at.pitch); // (a little to one side: near enough to be seen, and the very middle is not theirs to fill)
@@ -264,12 +280,12 @@ export class CalmShow {
   }
 
   /** How many of the show's elements there is room for now. */
-  private get room_() { return this.now.act.role === 'tail' ? 1 : Math.max(1, Math.round(0.6 + this.amount * 5)); }
+  private get room_() { return this.now.act.role === 'tail' || this.now.act.scene ? 1 : Math.max(1, Math.round(0.6 + this.amount * 5)); }
   /** A scene's elements, to suit where we are: fewer when the song is quiet, the dotted figures more often, and on open ground a painting for the far sky. */
   private suit(els: number[], solo: Solo | null) {
     const n = this.room_, k = this.scenes++, place = PLACES[this.fill.place]; els = els.slice();
     const first = (e: number) => { els = [e, ...els.filter(x => x !== e && !(PAINT.has(x) && PAINT.has(e)))]; };
-    const { role, bare, theme, take } = this.now.act; if (role === 'tail' && this.ending !== 'the stars') return [39]; // (fireflies, which come with the hats: there are none now)
+    const { role, bare, theme, take } = this.now.act; if ((role === 'tail' && this.ending !== 'the stars') || this.now.act.scene) return [39]; // (fireflies, which come with the hats: there are none now)
     if (bare || role === 'tail') return [31]; // (the galaxy, which stands behind it already: so nothing at all in front)
     // What suits the level it will be (each has a grade, grades.ts); in place of what does not, something that does and has not been lately.
     const level = this.now.level, fit = (e: number) => suits(ELEMENTS[e].name, level);
@@ -277,29 +293,35 @@ export class CalmShow {
     const core = this.cores.get(theme), full = role !== 'finale' && this.book.size >= 9, fresh = (e: number) => this.book.has(e) ? 0.15 : full ? -2 : this.past.has(e) ? -0.4 : 0;
     if (core) els = [...core.els, ...els.filter(e => !core.els.includes(e))];
     els = els.filter(e => (fit(e) > 0.4 || (core?.els.includes(e) && fit(e) > 0.1)) && (this.book.has(e) || !full));
-    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
-    if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 7 % 3]);
+    for (const e of ELEMENTS.map((_, e) => ({ e, k: fit(e) - (this.lately.includes(e) ? 0.4 : 0) + fresh(e) + Math.random() * 0.5 })).filter(x => allowed(x.e) && this.affords(x.e) && fit(x.e) > 0.6).sort((a, b) => b.k - a.k).map(x => x.e)) if (els.length < n && !els.includes(e) && !(PAINT.has(e) && (solo || place.round || els.some(x => PAINT.has(x))))) els.push(e);
+    if (!core && !solo && k % 3 === 1 && !els.some(e => DOTS.includes(e)) && n > 1) first(DOTS[Math.floor(k / 3) % 2]);
     if (!place.round && (place.stage === 'horizon' || place.stage === 'city') && !solo && !core) { const B = BEHIND.filter(e => fit(e) > 0.6 && (!full || this.book.has(e))); if (B.length) first(B[(k * 3) % B.length]); }
-    els = els.slice(0, n);
+    // (An atom is coming: no other figure made of dots beside it.)
+    if (this.shape.visits.some(v => v.name === ATOM && !v.big && v.hit === this.now.act.a)) els = els.filter(e => !Room.figure(e));
+    const alone = this.payoffs.flies.holds(this.now.act.a); if (alone) els = els.filter(e => !Room.figure(e));
+    els = els.slice(0, alone ? Math.min(n, 2) : n);
     // (What it has in its first showing is what it is known by; each time round it takes one more with it.)
     if (!this.pin && !this.warming && role !== 'finale') { for (const e of els) this.book.add(e); if (!core) this.cores.set(theme, { els: els.slice(0, 3), take }); else if (take > core.take || core.els.length < 2) { core.take = take; const more = els.find(e => !core.els.includes(e)); if (more !== undefined) core.els.push(more); } }
     this.lately = [...els, ...this.lately].slice(0, 12); return els;
   }
   /** The elements in step with the song between scenes: one more as it climbs, one fewer as it sinks. */
   private trim(s: number) {
-    const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5 || this.now.act.bare || this.now.act.role === 'tail') return;
+    const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5 || this.now.act.bare || this.now.act.scene || this.now.act.role === 'tail') return;
     const n = this.room_, have = cur.elements.length; if (Math.abs(n - have) < 1) return;
-    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
+    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && !((this.payoffs.atom.showing || this.payoffs.flies.holds(s)) && Room.figure(e)) && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
     const els = n > have ? [...cur.elements, ...more.slice(0, 1)] : cur.elements.slice(0, have - 1); if (els.length === have) return;
     this.scenes--; this.fixed = els; v.applyScene(cur); this.fixed = null;
   }
+  /** The dearest element of those left (2.2 ms at full size) stays out of the places that already take about 8 of a frame's 11. */
+  private affords(e: number) { return e !== 29 || !DEAR.test(this.fill.name); }
   private fixed: number[] | null = null; private lately: number[] = [];
   /** Each theme's effects (shape.ts says what the themes are), all that this song has used, and what the last one did. */
   private cores = new Map<string, { els: number[]; take: number }>(); private book = new Set<number>(); private past = new Set<number>();
 
   /** The guest of this act (shape.ts), while it is here. */
   private cast(s: number): Solo | null {
-    if (this.ending === 'the ball') return 'the ball'; const { guest, from, to } = this.now.act; if (!guest || s < from - 0.05 || s > to || this.pin) return null;
+    if (this.ending === 'the ball') return 'the ball'; if (this.payoffs.flies.holds(s)) return null; // (the animal has the sky to itself)
+    const { guest, from, to } = this.now.act; if (!guest || s < from - 0.05 || s > to || this.pin) return null;
     // (The showpieces are the heaviest things here: with the detail low, the globe of beads instead.)
     return (this.detail > 0.4 || !HEAVY.has(guest) ? guest : 'the clock') as Solo;
   }
@@ -315,8 +337,8 @@ export class CalmShow {
     this.trim(s);
   }
   /** Another song: back to the beginning. */
-  again(seed: number) { this.shape.reset(seed); this.past = this.book; this.book = new Set(); this.cores.clear(); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
-  get showing(): string[] { return [`in ${this.fill.name}`, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
+  again(seed: number) { this.shape.reset(seed); this.past = this.book; this.book = new Set(); this.cores.clear(); this.payoffs.reset(); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
+  get showing(): string[] { return [`in ${this.fill.name}`, ...this.payoffs.showing, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
 
@@ -353,12 +375,22 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming, rest: this.ending === 'the ball' ? Math.min(1, Math.max(0.001, (s - this.shape.bow) / (this.shape.close - 1 - this.shape.bow))) : 0 });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.warming ? 1 : this.amount; this.fill.most = this.detail; this.fill.level = this.now.level; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, (running || this.warming ? 0.7 + this.now.level * 0.45 : 0.4) * dark, this.warming, this.at, vis.lifts);
-      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
-      this.wash.want = this.ending ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
+      // (The explosion has the sky to itself: what hangs there goes in the last moments before it, not after.)
+      const soon = this.shape.visits.find(v => v.name === ATOM && v.big && s < v.hit && s > v.hit - 2.2); this.clearing = !!soon; if (soon) for (const f of this.wheels.items) if (f) f.life = Math.min(f.life, soon.hit - f.t0);
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (soon || this.scene === ATOM || (this.ending as string) === ATOM ? 0 : 1 - round) * (this.fill.wet ? 1 : this.fill.floor), soon && s > soon.hit - 1.5 ? '' : this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      this.wash.want = this.ending || this.scene ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
       U.kick.value *= 0.3;
     }
-    this.endings.update(show ? this.ending : null, s, dt, this.shape.bow, this.shape.close, this.at.yaw, this.warming);
+    const { act } = this.now, mid = this.scene && this.scene !== 'the blast' ? this.scene as Ending : null;
+    this.endings.update(show ? mid ?? this.ending : null, s, dt, mid ? act.a : this.shape.bow, mid ? act.b : this.shape.close, this.at.yaw, this.warming);
+    // (It goes up where the last atom hung, unless you have turned away from that since. It may also be on the song's last note.)
+    const hung = this.payoffs.atom.yaw, there = hung !== null && Math.abs(Math.atan2(Math.sin(hung - this.at.yaw), Math.cos(hung - this.at.yaw))) < 0.9 ? hung : this.at.yaw, bow = show && this.ending === ATOM as string;
+    this.blast.update(show && this.scene === ATOM ? act.a : bow ? this.shape.bow : null, bow ? this.shape.close : act.b, s, score, there, this.warming);
+    const stand = PLACES[this.fill.place]; this.payoffs.update({ s, dt, score, shape: this.shape, look, hue: this.roomHue, light: dark, show, running, warming: this.warming, empty: act.bare || !!act.scene || act.role === 'tail',
+      dry: act.bare || !!act.scene || act.role === 'finale' || act.role === 'tail' || !DAMP.includes(stand.stage), lamp: SUNS[stand.name] ?? null, high: stand.stage === 'city' ? 0.72 : 0.42, floor: this.fill.floor, other: () => { const P = PLACES.map((_, i) => i).filter(i => i !== this.fill.place && OPEN.includes(PLACES[i].stage) && !PLACES[i].only), place = P[Math.floor(Math.random() * P.length)]; return { place, back: PLACES[place].backs?.[0] ?? '' }; } });
     if (running) this.notes(s, frontier, show);
+    // (The glass has just broken: what is behind it is there already.)
+    const { crack } = this.payoffs; if (crack.breaks(s) && crack.next) { if (this.fill.place !== crack.next.place) this.fill.go(crack.next.place, crack.next.back, s); this.fill.snap(); }
     if (show && running) this.gather(s);
     const light = (show ? 0.7 + this.now.level * 0.5 : 1) * dark;
     for (const k of this.kicks) k.update(s, light);
@@ -385,7 +417,7 @@ export class CalmShow {
       if (s - e.t > 0.3 || (show ? e.kind !== 'kick' && e.kind !== 'note' : e.kind !== 'kick' && e.kind !== 'snare')) continue;
       if (show) {
         if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
-        if (this.now.act.bare || this.now.act.role === 'tail') continue;
+        if (this.now.act.bare || this.now.act.scene || this.now.act.role === 'tail') continue;
         const much = this.amount, n = this.kicked++, side = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 1.1), hue = this.vis.palHue().hue;
         // (Every fourth kick opens something worth looking into, where you will see it but not in the very middle; two in eight an outline, further out. The floor has all of them.)
         if (n % 4 === 0 && much > 0.2 && this.openings.count < (much > 0.7 ? 3 : much > 0.45 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
@@ -405,7 +437,7 @@ export class CalmShow {
    */
   private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
     const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
-    const much = this.amount, solid = this.solids; if (this.now.act.role === 'tail' && this.ending !== 'the stars') return; if (this.now.act.bare || this.now.act.role === 'tail') { if (!bass && r() < 0.6) this.voice(t, pitch, vel, stay); return; }
+    const much = this.amount, solid = this.solids; if ((this.now.act.role === 'tail' && this.ending !== 'the stars') || this.scene === 'the blast') return; if (this.now.act.bare || this.now.act.scene || this.now.act.role === 'tail') { if (!bass && r() < 0.6) this.voice(t, pitch, vel, stay); return; }
     if (!solid && r() > (bass ? 0.06 : 0.1) * much) { if (!bass && !(on[12] > 0 && r() < 0.5) && r() < 0.3 + much * 0.5) this.voice(t, pitch, vel, stay); return; }
     if (r() > (bass ? 0.35 + much * 0.4 : 0.3 + much * 0.45) || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
     const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
@@ -419,7 +451,9 @@ export class CalmShow {
     (r() < 0.5 ? room.gems : room.shards).add({ t0: t, stay, at: where, size, axis, turn, spin: 0.6 + r() * 1.2, hue, sat: 0.85, light: 1.2 });
   }
 
+  private clearing = false;
   private voice(t: number, pitch: number, vel: number, stay: number) {
+    if (this.clearing) return;
     const r = Math.random, { at } = this, stage = PLACES[this.fill.place].stage, hue = this.vis.palHue().hue, yaw = at.yaw + (r() - 0.5) * 2.4, el = Math.max(-0.1, Math.min(0.95, ((pitch - 60) / 30) * 0.6 + 0.1 + (r() - 0.5) * 0.25));
     const sp = { t0: t, pop: 0.3, grow: 0, wobble: 0, vAz: 0, vEl: 0, spin: 0, az: yaw, el, hue, sat: 0.7, vel };
     if (stage === 'sea') return; // (no galaxies nor lanterns in the sea)
@@ -454,9 +488,9 @@ export class CalmShow {
     if (this.liftPtr > lifts.length) this.liftPtr = 0;
     while (this.liftPtr < lifts.length && lifts[this.liftPtr].t < s - 0.1) this.liftPtr++;
     while (this.liftPtr > 0 && lifts[this.liftPtr - 1].t >= s) this.liftPtr--;
-    // In the finale a shell bursts somewhere on every beat, and the last note is the biggest of all.
+    // The finale has its fireworks (fireworks.ts). In the mirrors after it, a small ball of sparks bursts on every beat instead; and the last note is the biggest of all.
     const { shape } = this, B = this.score.beats; if (s < shape.finale - 1) this.shells = 0;
-    if (s > shape.finale - 0.3) for (; this.shells < B.length && B[this.shells].t < s + 0.3; this.shells++) { const t = B[this.shells].t; if (t < s - 0.1 || t > shape.bow - 0.2) continue; const r = Math.random; this.burst(t, this.at.yaw + (r() - 0.5) * 2.6, 0.2 + r() * 0.6, this.vis.palHue().hue + r() * 0.4, this.detail > 0.4 ? 20 : 10, 0.24 + r() * 0.16, 16 * Math.pow(5, r()), true); }
+    if (s > shape.finale - 0.3) for (; this.shells < B.length && B[this.shells].t < s + 0.3; this.shells++) { const t = B[this.shells].t; if (t < s - 0.1 || t > shape.bow - 0.2 || this.fill.back.includes('fireworks')) continue; const r = Math.random; this.burst(t, this.at.yaw + (r() - 0.5) * 2.6, 0.2 + r() * 0.6, this.vis.palHue().hue + r() * 0.4, this.detail > 0.4 ? 12 : 8, 0.24 + r() * 0.16, 16 * Math.pow(5, r()), true); }
     const l = shape.bow > s - 0.1 && shape.bow - s < 2.6 ? { t: shape.bow, size: 1 } : lifts[this.liftPtr];
     if (!l || l.size < 0.45 || l.t - s > 2.4 || this.gathered === l.t) return;
     this.gathered = l.t;

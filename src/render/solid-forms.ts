@@ -43,6 +43,9 @@ import {
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { soft, softSharp } from './noise';
+import { fireworks, Shells } from './fireworks';
+import { lasers } from './lasers';
+import { paving, shimmeringPool, wetPavement } from './floors';
 import { sectionAt, type Score } from '../score/types';
 
 const TAU = Math.PI * 2, LAMP = vec3(0.35, 0.82, 0.45);
@@ -67,13 +70,13 @@ export interface Form {
 const flown = (h: any, on: any) => { const u = on.oneMinus(), a = h.mul(91.7); return vec3(sin(a), sin(h.mul(57.3)).mul(0.5).add(0.3), cos(a)).mul(u.mul(u).mul(30)); };
 const grown = (on: any) => smoothstep(0, 0.5, on);
 /** One shape drawn many times, each copy with its own numbers (four to a name). */
-const copies = (g: THREE.BufferGeometry, data: Record<string, number[]>) => {
+export const copies = (g: THREE.BufferGeometry, data: Record<string, number[]>) => {
   const x = new THREE.InstancedBufferGeometry(); x.index = g.index; for (const k of Object.keys(g.attributes)) x.setAttribute(k, g.attributes[k]);
   for (const k in data) { x.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(data[k]), 4)); x.instanceCount = data[k].length / 4; }
   return x;
 };
 /** Light laid over what is behind it. (Its alpha stays 0: in a headset alpha is what hides the sky.) */
-const glowing = () => {
+export const glowing = () => {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }); m.forceSinglePass = true;
   m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor;
   return m;
@@ -84,7 +87,7 @@ const veiled = () => {
   m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
   return m;
 };
-const solid = (side = THREE.FrontSide) => new THREE.MeshBasicNodeMaterial({ fog: false, side });
+export const solid = (side = THREE.FrontSide) => new THREE.MeshBasicNodeMaterial({ fog: false, side });
 /** A surface under one high lamp: `col` its colour, `lv` how brightly it shines by itself. */
 const shade = (n: any, col: any, lv: any) => {
   const v = normalize(cameraPosition.sub(positionWorld)), lit = dot(n, LAMP).mul(0.5).add(0.5), rim = pow(abs(dot(n, v)).oneMinus().clamp(0, 1), 3);
@@ -162,8 +165,9 @@ export class Forms {
   spread(x: any, z: any) { let f: any = float(0); [[-6, -13], [13, -5], [-5, 12]].forEach(([a, b], i) => { const n = this.runs.element(int(i)), d = length(vec2(x.sub(a), z.sub(b))), one = (age: any, v: any) => { const e = d.sub(age.mul(15)); return exp(e.mul(e).mul(-0.35)).mul(exp(age.mul(-1.5))).mul(v); }; f = f.add(one(n.x, n.y)).add(one(n.z, n.w)); }); return f.min(1.4); }
   /** The number of the coat it has on. */ wears(name: string) { return this.worn.get(name)!.coat; }
   /** Whether bolts are falling. */ storm = uniform(0);
+  /** The fireworks that are up (fireworks.ts). */ shells = new Shells(); private showOn: any = null;
 
-  make(f: Form, on: any) { if (WEARS[f.name]) this.worn.set(f.name, { on, coat: uniform(0), at: Math.floor(Math.random() * 5), out: true }); if (f.name === 'lightning') this.stormOn = on; const made = f.make(this, this.S, on); for (const m of made) m.frustumCulled = false; return made; }
+  make(f: Form, on: any) { if (WEARS[f.name]) this.worn.set(f.name, { on, coat: uniform(0), at: Math.floor(Math.random() * 5), out: true }); if (f.name === 'lightning') this.stormOn = on; if (f.name === 'fireworks') this.showOn = on; const made = f.make(this, this.S, on); for (const m of made) m.frustumCulled = false; return made; }
 
   update(s: number, dt: number, score: Score, frontier: number) {
     const B = score.beats, ev = score.events, R = this.ripples.array;
@@ -172,14 +176,16 @@ export class Forms {
     while (this.beat < B.length && B[this.beat].t <= s) this.beat++;
     const since = this.beat ? s - B[this.beat - 1].t : 0, k = Math.min(1, since / 0.22); this.cog.value = this.beat + k * k * (3 - 2 * k); this.bar.value = Math.floor(Math.max(0, this.beat - 1) / 4);
     for (const [name, w] of this.worn) { if (w.on.value > 0) w.out = false; else if (!w.out) { w.out = true; w.at++; } w.coat.value = this.onlyCoat ?? WEARS[name][w.at % WEARS[name].length]; }
-    this.storm.value = this.stormOn?.value ?? 0;
+    // (Where a bolt can light up the land, so can a firework, as long as there are no bolts.)
+    const bolts = this.stormOn?.value ?? 0, show = this.showOn?.value ?? 0; this.storm.value = Math.max(bolts, show * 0.55);
     // (It looks two seconds ahead, so that the light is well on its way when the part begins.)
     // How full a part is goes by its place among the others (most of a song is often about as loud), and a breakdown is always dark.
     const P = score.sections, now = sectionAt(score, s + 2).section, less = now ? P.reduce((n, x, i) => n + (x.energy < now.energy - 0.005 ? (P[i + 1]?.t ?? score.track.durationSec) - x.t : 0), 0) / Math.max(1, score.track.durationSec) : 0.5, full = Math.max(0, Math.min(1, (less - 0.1) / 0.6)), want = this.onlyDay ?? (now?.label === 'breakdown' ? 0 : full * full * (3 - 2 * full)); this.day.value += (want - this.day.value) * (Math.abs(dt) > 1 || s < 0 ? 1 : 1 - Math.exp(-dt / 2.2));
     const K = this.strikes.array; for (const k of K) k.w += dt;
+    this.shells.update(s, dt, score, frontier, this.S.floor, (a, size, ago) => { if (bolts < 0.01 && show > 0) K[this.struck++ % STRIKES].set(a, 250, 0, ago + 0.25 / Math.max(0.4, size)); });
     // A bolt takes a twentieth of a second to come down, so it starts that much before its snare. Three at a time, a third of the way round from each other, and never in a hurry.
     if (s < this.lastStrike) this.lastStrike = -9; if (this.snares > ev.length || (this.snares && ev[this.snares - 1].t > s + 1)) this.snares = 0;
-    for (; this.snares < ev.length && ev[this.snares].t <= s + 0.05 && ev[this.snares].t < frontier; this.snares++) {
+    for (; this.snares < ev.length && bolts > 0 && ev[this.snares].t <= s + 0.05 && ev[this.snares].t < frontier; this.snares++) {
       const e = ev[this.snares]; if (e.kind !== 'snare' || e.t < s - 0.1 || e.t - this.lastStrike < 0.42) continue; this.lastStrike = e.t; const a = Math.random() * TAU;
       for (let i = 0; i < 3; i++) K[this.struck++ % STRIKES].set(a + (i + Math.random() * 0.6) * (TAU / 3), 235 + Math.random() * 75, Math.random() * 50, s + 0.05 - e.t);
     }
@@ -450,6 +456,8 @@ const circuits: Form['make'] = (F, S, on) => {
 
 // ------------------------------------------------------------------ what the landscapes share
 const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+/** Ground is drawn after what stands on it, so that none is worked out where it can't be seen. */
+export const under = (m: THREE.Mesh) => { m.renderOrder = 1; return m; };
 /** Ground as far as `size` metres, in hoops that lie closer together near you; `land` says how high it is. */
 const rolling = (land: (x: number, z: number) => number, spokes: number, hoops: number, size: number) => {
   const P: number[] = [], I: number[] = []; for (let i = 0; i <= hoops; i++) for (let j = 0; j < spokes; j++) { const a = (j / spokes) * TAU, q = size * Math.pow(i / hoops, 2.25), x = Math.sin(a) * q, z = -Math.cos(a) * q; P.push(x, land(x, z), z); if (i < hoops) { const p = i * spokes + j, o = i * spokes + ((j + 1) % spokes); I.push(p, o, p + spokes, o, o + spokes, p + spokes); } }
@@ -706,13 +714,13 @@ const reef: Form['make'] = (F, S, on) => {
 
   // ---- All round, the water itself, with the underside of the waves high overhead.
   const dm = solid(THREE.BackSide), dir = normalize(positionWorld.sub(cameraPosition));
-  dm.colorNode = Fn(() => { Discard(hash(floor(dir.x.mul(70)).add(300).mul(157).add(floor(dir.y.mul(70)).add(300).mul(311)).add(floor(dir.z.mul(70)).add(300))).greaterThan(on.mul(1.02))); const p = dir.xz.div(dir.y.max(0.08)), high = smoothstep(0.1, 0.55, dir.y), w = net(p.mul(13)); return water(dir).add(vec3(0.5, 0.95, 0.9).mul(w).mul(high).mul(pow(max(dot(dir, SUN), 0), 2).mul(0.5).add(0.05)).mul(D)).mul(S.light); })();
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(460, 48, 32), dm); out.push(dome);
+  dm.colorNode = Fn(() => { Discard(hash(floor(dir.x.mul(70)).add(300).mul(157).add(floor(dir.y.mul(70)).add(300).mul(311)).add(floor(dir.z.mul(70)).add(300))).greaterThan(on.mul(1.02))); const p = dir.xz.div(dir.y.max(0.08)), high = smoothstep(0.1, 0.55, dir.y), w = float(0).toVar(); If(dir.y.greaterThan(0.1), () => { w.assign(net(p.mul(13))); }); return water(dir).add(vec3(0.5, 0.95, 0.9).mul(w).mul(high).mul(pow(max(dot(dir, SUN), 0), 2).mul(0.5).add(0.05)).mul(D)).mul(S.light); })();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(460, 48, 32), dm); dome.renderOrder = 2; out.push(dome); // (Last of the solid things, so that it is only worked out where nothing hides it.)
 
   // ---- The sea bed.
   const g = solid(THREE.DoubleSide), w = positionWorld, gn = varying(normalGeometry, 'vN'), q0 = soft(w.xz.mul(0.037)), q1 = soft(w.xz.mul(0.33)), phase = w.x.mul(3.3).add(w.z.mul(5.2)).add(q0.r.mul(30)), rip = sin(phase).mul(smoothstep(1.5, 0.4, fwidth(phase)));
   g.colorNode = Fn(() => { Discard(on.lessThan(0.3)); return wet(mix(vec3(0.5, 0.42, 0.3), vec3(0.25, 0.3, 0.24), smoothstep(0.45, 0.7, q0.g)).mul(q1.g.mul(0.5).add(0.6)).mul(rip.mul(0.16).add(0.85)), normalize(gn), hue(0.1).mul(F.spread(w.x, w.z)).mul(q1.r).mul(dark.mul(0.28).add(0.06))); })();
-  out.push(new THREE.Mesh(rolling(bed, 120, 52, 420), g));
+  out.push(under(new THREE.Mesh(rolling(bed, 120, 52, 420), g)));
 
   // ---- Corals. Where each colony stands:
   const spots: [number, number, number][] = []; for (let i = 0; i < 600 && spots.length < 150; i++) { const a = rnd() * TAU, q = 2.6 + 62 * Math.pow(rnd(), 1.25), x = Math.sin(a) * q, z = -Math.cos(a) * q, r = 0.5 + q * 0.022; if (spots.some(o => Math.hypot(o[0] - x, o[1] - z) < (o[2] + r) * 0.9)) continue; spots.push([x, z, r]); }
@@ -864,15 +872,11 @@ const city = (kind: 'neon' | 'hill' | 'above'): Form['make'] => (F, S, on) => {
   const out: THREE.Mesh[] = [walls(box, A, B, C, false)]; if (RA.length) out.push(walls(gable, RA, RB, RC, true)); if (KA.length) out.push(walls(new THREE.ConeGeometry(0.72, 1, hill ? 4 : 6).translate(0, 0.5, 0), KA, KB, KC, true));
 
   // ---- The ground: wet stone, in which every light of the town stands on its head as a long streak.
-  const g = solid(THREE.DoubleSide), w = positionWorld, gd = length(w.xz), v = w.sub(cameraPosition), eye = normalize(v), gq = soft(w.xz.mul(0.043)), gf = soft(w.xz.mul(0.41));
-  const ground = (top: boolean) => { const m = top ? solid(THREE.DoubleSide) : g; m.colorNode = Fn(() => {
+  const w = positionWorld, rain = step(KIND, 0.5), ground = (top: boolean) => { const m = solid(THREE.DoubleSide); m.colorNode = Fn(() => {
     Discard(on.lessThan(hash(floor(w.x.mul(1.5)).mul(151).add(floor(w.z.mul(1.5)).mul(313)).add(70000)).mul(0.7).add(0.02)));
-    const cell = w.xz.div(mix(1.2, 0.34, isHill)).add(vec2(floor(w.z.div(mix(1.2, 0.34, isHill))).mul(0.5), 0)), aa = fwidth(cell.x).add(fwidth(cell.y)), joint = smoothstep(0.5, 0.43, max(abs(fract(cell.x).sub(0.5)), abs(fract(cell.y).sub(0.5)))), slab = mix(joint.mul(0.6).add(0.4), float(0.85), smoothstep(0.15, 0.6, aa)), tone = hash(floor(cell.x).mul(37).add(floor(cell.y).mul(91)).add(50000)).mul(0.35).add(0.75);
-    const wetness = smoothstep(0.35, 0.62, gq.r).mul(mix(1, 0.45, isHill)), f = pow(eye.y.abs().oneMinus(), 3).mul(0.9).add(0.06), a = atan(w.x.add(eye.x.mul(16)), w.z.add(eye.z.mul(16))).mul(15).add(gf.r.sub(0.5).mul(0.55)), i = floor(a), streak = smoothstep(0.5, 0.12, abs(fract(a).sub(0.5))), lit = S.band(i.add(200).mul(7).mod(20)).x.mul(0.85).add(0.1), reach_ = gf.g.mul(0.7).add(0.5), mirror = mix(hue(hash(i.add(900)).mul(0.5)), vec3(1, 0.6, 0.28), isHill.mul(0.7)).mul(streak).mul(lit).mul(f).mul(reach_).mul(wetness.mul(0.85).add(0.15));
-    const dropAt = floor(w.xz.mul(1.3)), h = hash(dropAt.x.add(500).mul(71).add(dropAt.y.add(500).mul(211))), age = fract(t.mul(0.9).add(h.mul(13))), drop_ = smoothstep(0.045, 0, abs(length(fract(w.xz.mul(1.3)).sub(0.5)).sub(age.mul(0.42)))).mul(age.oneMinus()).mul(step(0.45, h)).mul(exp(gd.mul(-0.12))).mul(isHill.oneMinus()).mul(step(KIND, 0.5));
-    return haze(mix(vec3(0.028, 0.03, 0.038), vec3(0.13, 0.105, 0.085), isHill).mul(slab).mul(tone).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.5).mul(drop_).mul(wetness).mul(0.28)).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(slab).mul(tone).mul(0.17)), gd, w.y).mul(S.light);
+    return haze(paving(F, S, isHill, rain, top), length(w.xz), w.y).mul(S.light);
   })(); return m; };
-  out.push(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
+  out.push(under(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false)))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
 
   // ---- Signs. The letters are made up as they are needed: five dots by seven, the same on the left as on the right.
   if (SA.length) {
@@ -1130,4 +1134,8 @@ export const FORMS: Form[] = [
   { name: 'fire', element: 34, where: 'sky', wild: 0.85, make: fire },
   { name: 'caustics', element: 35, where: 'sky', wild: 0.1, make: water },
   { name: 'lightning', element: 5, where: 'sky', wild: 0.95, make: lightning },
+  { name: 'fireworks', element: 45, where: 'sky', wild: 0.8, make: fireworks },
+  { name: 'lasers', element: 32, where: 'sky', wild: 0.75, make: lasers },
+  { name: 'wet pavement', element: -1, where: 'sky', wild: 0.5, make: wetPavement },
+  { name: 'pool', element: -1, where: 'sky', wild: 0.3, make: shimmeringPool },
 ];
