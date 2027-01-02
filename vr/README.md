@@ -101,6 +101,9 @@ middle, and the LED wall as cubes of lights. Some are new: a circuit board as bi
 (`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies or one great one, a planet whose rings are a level meter, fire, and the surface of the water over your head. Nothing in
 them drifts one way: they boil where they are. `--bench --each` times everything by itself: every place, painted element, sky, solo and wash.
 
+Fireworks and lasers are solid too. The lasers only show where they cut through a bank of smoke (`BACK=lasers`). Two floors can
+go under anything that has none of its own, and melt from one to the other: `BACK="wet pavement+lasers"`, `BACK="pool+fireworks"`.
+
 They borrow from each other: each may come back wearing another effect as its surface (`COATS`; `COAT=2` holds lava), and a
 setting has something far behind it (`BACK="bass mountains+lightning"`). Now and then, when the song changes mood, a colour lies
 over the whole picture for a while (`src/wash.ts`; `WASH=heat` holds one). Every effect has a number, `wild`, from calm to full

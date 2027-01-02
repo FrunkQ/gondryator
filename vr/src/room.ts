@@ -3,7 +3,7 @@
 // On a screen the show can be a painting. In a headset a painting looks like a very big television, because both eyes
 // get the same picture. What makes a place feel real is each eye seeing it differently, near things hiding far ones,
 // and everything shifting as you move your head. So the show's big figures are taken off the sky and built here out of
-// beads, its lasers are beams you could walk round, and the tune and the bass drop solid things all about you.
+// beads, and the tune and the bass drop solid things all about you.
 //
 // All of it stays where it opens (see calm.ts): things turn, swell and fade in their own place.
 import * as THREE from 'three/webgpu';
@@ -112,19 +112,14 @@ export class Room {
   /** The bass, in turn: a hoop, a knot, the frame of a box, a spool. */
   readonly bass = [new THREE.TorusGeometry(1, 0.13, 14, 48), new THREE.TorusKnotGeometry(0.72, 0.17, 96, 10), frame(), new THREE.LatheGeometry([[0, -0.9], [0.85, -0.9], [0.9, -0.7], [0.3, -0.45], [0.24, 0], [0.3, 0.45], [0.9, 0.7], [0.85, 0.9], [0, 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 28)].map(g => new Things(g, 8));
   private beadSkin = uniform(0); private beads = many(new THREE.IcosahedronGeometry(1, 1), skinned(this.beadSkin), BEADS);
-  private beams: THREE.InstancedMesh;
   private shape = 49; private from = 49; private morph = 1; private size = 0;
   private centre = new THREE.Vector3(0, 0, -12); private big = 4;
   private n = 0;
   private a = new THREE.Vector3(); private b = new THREE.Vector3(); private q = new THREE.Quaternion(); private e = new THREE.Euler();
   private m = new THREE.Matrix4(); private s = new THREE.Vector3(); private c = new THREE.Color();
-  private fans: { at: THREE.Vector3; yaw: number }[] = []; private beamLight = 0;
 
   constructor() {
-    const tube = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), light: any = addsLight(new THREE.MeshBasicNodeMaterial({ side: THREE.FrontSide }));
-    light.colorNode = vec3(smoothstep(1.0, 0.05, positionGeometry.y).mul(1.5));
-    this.beams = many(tube, light, 35);
-    this.group.add(this.gems.mesh, this.shards.mesh, ...this.bass.map(b => b.mesh), this.beads, this.beams);
+    this.group.add(this.gems.mesh, this.shards.mesh, ...this.bass.map(b => b.mesh), this.beads);
     AROUND.worn.push(this.beads); this.place(0, 0);
   }
   get meshes() { return this.group.children; }
@@ -132,17 +127,16 @@ export class Room {
   static figure(e: number) { return e in FIGURES; }
   get things() { return [this.gems, this.shards, ...this.bass]; }
 
-  /** A new scene: the figure and the lasers take new places round where you are looking (only while something else flashes). */
+  /** A new scene: the figure takes a new place round where you are looking (only while something else flashes). */
   place(yaw: number, pitch: number) {
     // (Now across a room, now across a square, now as big as a building on the far side of a valley.)
     this.beadSkin.value = [0, 1, 3, 0, 2, 6][this.n % 6]; const d = [11, 26, 6, 48][this.n++ % 4];
     this.big = d * 0.34;
     this.centre.set(Math.sin(yaw), Math.max(0.02, Math.min(0.35, pitch + 0.12)), -Math.cos(yaw)).multiplyScalar(d);
     this.centre.y = Math.max(this.centre.y, FLOOR + this.big * 1.35); // (clear of the ground)
-    this.fans = ([[-1.9, 9], [-0.55, 34], [0.8, 14], [1.9, 24], [Math.PI, 12]] as const).map(([d, far]) => ({ yaw: yaw + d, at: new THREE.Vector3(Math.sin(yaw + d) * far, FLOOR, -Math.cos(yaw + d) * far) }));
   }
 
-  /** `V`, `weights`: the show's own. Takes over its figures and lasers, and gives how strongly a figure is showing. */
+  /** `V`, `weights`: the show's own. Takes over its figures, and gives how strongly a figure is showing. */
   update(s: number, dt: number, V: any, weights: Float32Array, hue: number, warming: boolean) {
     let best = 0, w = 0;
     for (const k of Object.keys(FIGURES).map(Number)) if (weights[k] > w) { w = weights[k]; best = k; }
@@ -165,21 +159,7 @@ export class Room {
       }
       this.beads.instanceMatrix.needsUpdate = true; this.beads.instanceColor!.needsUpdate = true;
     }
-    // The lasers: fans standing round you, each beam swaying its own way; the snare fires them.
-    const l = Math.min(1, weights[32]) * (0.3 + (U.snare.value as number) * 1.8);
-    this.beamLight = l; this.beams.visible = warming || l > 0.01;
-    if (this.beams.visible) {
-      this.fans.forEach((f, n) => { for (let j = 0; j < 7; j++) {
-        const i = n * 7 + j, sway = (j - 3) * 0.24 + 0.2 * Math.sin(t * (0.5 + n * 0.09) + j * 1.7), lean = 0.18 + 0.3 * Math.sin(t * 0.31 + n * 2 + j * 0.9);
-        // (Up, spread to the sides, and leaning in over your head or away.)
-        this.a.set(Math.cos(f.yaw) * sway - Math.sin(f.yaw) * lean, 1, Math.sin(f.yaw) * sway + Math.cos(f.yaw) * lean).normalize();
-        this.q.setFromUnitVectors(this.b.set(0, 1, 0), this.a);
-        this.beams.setMatrixAt(i, this.m.compose(f.at, this.q, this.s.set(0.03, 60, 0.03)));
-        this.beams.setColorAt(i, this.c.setHSL(hue + (n % 2) * 0.33 + j * 0.012, 1, 0.55).multiplyScalar(warming ? 0 : l));
-      } });
-      this.beams.instanceMatrix.needsUpdate = true; this.beams.instanceColor!.needsUpdate = true;
-    }
     for (const p of this.things) { p.update(s); p.mesh.visible = warming || p.any; }
-    return Math.max(this.size, this.beamLight * 0.4);
+    return this.size;
   }
 }

@@ -44,6 +44,8 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { soft, softSharp } from './noise';
 import { fireworks, Shells } from './fireworks';
+import { lasers } from './lasers';
+import { paving, shimmeringPool, wetPavement } from './floors';
 import { sectionAt, type Score } from '../score/types';
 
 const TAU = Math.PI * 2, LAMP = vec3(0.35, 0.82, 0.45);
@@ -85,7 +87,7 @@ const veiled = () => {
   m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
   return m;
 };
-const solid = (side = THREE.FrontSide) => new THREE.MeshBasicNodeMaterial({ fog: false, side });
+export const solid = (side = THREE.FrontSide) => new THREE.MeshBasicNodeMaterial({ fog: false, side });
 /** A surface under one high lamp: `col` its colour, `lv` how brightly it shines by itself. */
 const shade = (n: any, col: any, lv: any) => {
   const v = normalize(cameraPosition.sub(positionWorld)), lit = dot(n, LAMP).mul(0.5).add(0.5), rim = pow(abs(dot(n, v)).oneMinus().clamp(0, 1), 3);
@@ -455,7 +457,7 @@ const circuits: Form['make'] = (F, S, on) => {
 // ------------------------------------------------------------------ what the landscapes share
 const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
 /** Ground is drawn after what stands on it, so that none is worked out where it can't be seen. */
-const under = (m: THREE.Mesh) => { m.renderOrder = 1; return m; };
+export const under = (m: THREE.Mesh) => { m.renderOrder = 1; return m; };
 /** Ground as far as `size` metres, in hoops that lie closer together near you; `land` says how high it is. */
 const rolling = (land: (x: number, z: number) => number, spokes: number, hoops: number, size: number) => {
   const P: number[] = [], I: number[] = []; for (let i = 0; i <= hoops; i++) for (let j = 0; j < spokes; j++) { const a = (j / spokes) * TAU, q = size * Math.pow(i / hoops, 2.25), x = Math.sin(a) * q, z = -Math.cos(a) * q; P.push(x, land(x, z), z); if (i < hoops) { const p = i * spokes + j, o = i * spokes + ((j + 1) % spokes); I.push(p, o, p + spokes, o, o + spokes, p + spokes); } }
@@ -870,15 +872,9 @@ const city = (kind: 'neon' | 'hill' | 'above'): Form['make'] => (F, S, on) => {
   const out: THREE.Mesh[] = [walls(box, A, B, C, false)]; if (RA.length) out.push(walls(gable, RA, RB, RC, true)); if (KA.length) out.push(walls(new THREE.ConeGeometry(0.72, 1, hill ? 4 : 6).translate(0, 0.5, 0), KA, KB, KC, true));
 
   // ---- The ground: wet stone, in which every light of the town stands on its head as a long streak.
-  const g = solid(THREE.DoubleSide), w = positionWorld, gd = length(w.xz), v = w.sub(cameraPosition), eye = normalize(v), gq = soft(w.xz.mul(0.043)), gf = soft(w.xz.mul(0.41));
-  const ground = (top: boolean) => { const m = top ? solid(THREE.DoubleSide) : g; m.colorNode = Fn(() => {
+  const w = positionWorld, rain = step(KIND, 0.5), ground = (top: boolean) => { const m = solid(THREE.DoubleSide); m.colorNode = Fn(() => {
     Discard(on.lessThan(hash(floor(w.x.mul(1.5)).mul(151).add(floor(w.z.mul(1.5)).mul(313)).add(70000)).mul(0.7).add(0.02)));
-    const cell = w.xz.div(mix(1.2, 0.34, isHill)).add(vec2(floor(w.z.div(mix(1.2, 0.34, isHill))).mul(0.5), 0)), aa = fwidth(cell.x).add(fwidth(cell.y)), joint = smoothstep(0.5, 0.43, max(abs(fract(cell.x).sub(0.5)), abs(fract(cell.y).sub(0.5)))), slab = mix(joint.mul(0.6).add(0.4), float(0.85), smoothstep(0.15, 0.6, aa)), tone = hash(floor(cell.x).mul(37).add(floor(cell.y).mul(91)).add(50000)).mul(0.35).add(0.75);
-    const wetness = smoothstep(0.35, 0.62, gq.r).mul(mix(1, 0.45, isHill)), f = pow(eye.y.abs().oneMinus(), 3).mul(0.9).add(0.06), a = atan(w.x.add(eye.x.mul(16)), w.z.add(eye.z.mul(16))).mul(15).add(gf.r.sub(0.5).mul(0.55)), i = floor(a), streak = smoothstep(0.5, 0.12, abs(fract(a).sub(0.5))), lit = S.band(i.add(200).mul(7).mod(20)).x.mul(0.85).add(0.1), reach_ = gf.g.mul(0.7).add(0.5), mirror = mix(hue(hash(i.add(900)).mul(0.5)), vec3(1, 0.6, 0.28), isHill.mul(0.7)).mul(streak).mul(lit).mul(f).mul(reach_).mul(wetness.mul(0.85).add(0.15));
-    // (Overhead it is too far off for paving to show.)
-    if (top) return haze(vec3(0.028, 0.03, 0.038).mul(0.68).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(0.1)), gd, w.y).mul(S.light);
-    const dropAt = floor(w.xz.mul(1.3)), h = hash(dropAt.x.add(500).mul(71).add(dropAt.y.add(500).mul(211))), age = fract(t.mul(0.9).add(h.mul(13))), drop_ = smoothstep(0.045, 0, abs(length(fract(w.xz.mul(1.3)).sub(0.5)).sub(age.mul(0.42)))).mul(age.oneMinus()).mul(step(0.45, h)).mul(exp(gd.mul(-0.12))).mul(isHill.oneMinus()).mul(step(KIND, 0.5));
-    return haze(mix(vec3(0.028, 0.03, 0.038), vec3(0.13, 0.105, 0.085), isHill).mul(slab).mul(tone).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.5).mul(drop_).mul(wetness).mul(0.28)).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(slab).mul(tone).mul(0.17)), gd, w.y).mul(S.light);
+    return haze(paving(F, S, isHill, rain, top), length(w.xz), w.y).mul(S.light);
   })(); return m; };
   out.push(under(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false)))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
 
@@ -1139,4 +1135,7 @@ export const FORMS: Form[] = [
   { name: 'caustics', element: 35, where: 'sky', wild: 0.1, make: water },
   { name: 'lightning', element: 5, where: 'sky', wild: 0.95, make: lightning },
   { name: 'fireworks', element: 45, where: 'sky', wild: 0.8, make: fireworks },
+  { name: 'lasers', element: 32, where: 'sky', wild: 0.75, make: lasers },
+  { name: 'wet pavement', element: -1, where: 'sky', wild: 0.5, make: wetPavement },
+  { name: 'pool', element: -1, where: 'sky', wild: 0.3, make: shimmeringPool },
 ];
