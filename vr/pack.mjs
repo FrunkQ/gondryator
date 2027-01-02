@@ -47,7 +47,7 @@ const mine = [userInfo().username, homedir(), homedir().replaceAll('\\', '/')].m
 const look = d => readdirSync(d, { withFileTypes: true }).forEach(e => {
   const f = join(d, e.name);
   if (e.isDirectory()) return look(f);
-  if (/\.(mp3|flac|m4a|ogg|opus|wav|log|map|pdb)$|^(eyes|detail|music)\.json$/i.test(e.name)) throw new Error(`${f} should not be in the download`);
+  if (/\.(mp3|flac|m4a|ogg|opus|wav|log|map|pdb)$|^(eyes|ride|detail|music)\.json$/i.test(e.name)) throw new Error(`${f} should not be in the download`);
   const b = readFileSync(f).toString('latin1').toLowerCase(), wide = b.replaceAll('\0', '');
   for (const m of mine) if (b.includes(m) || wide.includes(m)) throw new Error(`${f} has your name in it`);
 });

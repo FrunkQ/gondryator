@@ -6,14 +6,15 @@ Your own music as a light show all round you, drawn on your PC and sent to the h
 anyone who might put the headset on, has photosensitive epilepsy or has ever had a seizure from flashing lights.** Sit down
 for your first go, and take the headset off at the first sign of feeling ill.
 
-This is an early test version. It has run on one PC so far, so you may be the second person ever to try it.
+This is an early test version, made on one PC, so you may be the second person ever to try it. If 0.2 gives you trouble, the
+version before it, 0.1, is still on the download page.
 
 ## What you need
 
 - A Steam Frame.
 - A Windows PC (64-bit Intel or AMD processor) that already runs SteamVR games in the headset.
-- A good graphics card. The one it is known to work on is an Nvidia RTX 4070 Laptop, at 90 frames a second for most of the
-  time. Other Nvidia cards should be fine. AMD and Intel graphics have not been tried.
+- A good graphics card. The one it is known to work on is an Nvidia RTX 4070 Laptop, at close to 90 frames a second for
+  most of the time (the train, below, is slower). Other Nvidia cards should be fine. AMD and Intel graphics have not been tried.
 - SteamVR on the PC (free, in the Steam store). Version 2.19.7 is the one it was tried with.
 
 ## 1. Get it
@@ -51,12 +52,21 @@ you like.
    **More info**, then **Run anyway**, if you are happy with where you got it.
 2. A black window opens on the PC. Leave it open: it is the app, and it says what is going on.
 3. Put the headset on. **Close any menu that is in front of you**, such as the SteamVR dashboard. The show waits until you do.
-4. Covers hang in front of you. Look at one until the circle closes on it (about two seconds), and the song starts. The first
-   start can take half a minute or more.
+4. Covers hang in front of you. Look at one until the circle closes on it (about two seconds), and the song starts. Loading
+   takes a few seconds, and the first ten seconds may be jerky.
 
-**Which songs?** It offers what it finds in your Music and Downloads folders (MP3, FLAC, M4A, OGG, OPUS), and a made-up demo
-song if there are few. To play one in particular, drop its file onto `Minterator-VR.cmd`. Songs from Spotify and the like
+**Which songs?** Put them in your Music or Downloads folder (MP3, FLAC, M4A, OGG or OPUS) and start the app again. It offers
+the newest few, and a made-up demo song if there aren't many. To play one in particular, drop its file onto `Minterator-VR.cmd`. Songs from Spotify and the like
 won't work, because it needs the file. Your music stays on your PC.
+
+## The train (experimental)
+
+Two plates hang above the songs: **Minterator** and **The train**. Look at the train's for a second, or press T in the black
+window, then choose a song. You sit in a little railway carriage, and the scenery passes in time with the music. Turn round for
+the other window.
+
+It isn't finished. It runs at about 65 frames a second where the headset wants 90, so it may judder, and unlike the Minterator
+it does move you along. Stop if it makes you feel queasy. It remembers your choice, so look at the Minterator's plate to go back.
 
 ## While it plays
 
@@ -67,8 +77,14 @@ won't work, because it needs the file. Your music stays on your PC.
 | Eyes on or off | Left X | E |
 | Hold one place, or let the song choose again | | G |
 | How much goes on (fewer things runs faster) | | D |
+| Rain now (find the sun for a rainbow) | | R |
+| Crack the sky now | | K |
+| Fireflies now | | L |
 | On to the comfort tests, and round to the show again | Right A | N |
+| The Minterator or the train, while choosing a song | | T |
 | Leave | | Q |
+
+G, D, R, K, L and N are for the Minterator.
 
 Now and then it tries following your eyes a little faster or slower, and asks which you liked. Look at your answer.
 
@@ -81,7 +97,7 @@ Now and then it tries following your eyes a little faster or slower, and asks wh
 | "Close the menu to begin" | The headset's own menu is in front. Close it, or press P in the black window. |
 | "Eye tracking: not offered" in the black window | Step 3. Check the setting, then restart SteamVR and the app. |
 | It looks the wrong way | Look where you want the front to be and press F, or B on the right controller. |
-| It stutters | Press D until it is smooth. Close other things that use the graphics card. |
+| It stutters | In the Minterator, press D until it is smooth. Close other things that use the graphics card. |
 | It asks for the Visual C++ runtime | Get it from Microsoft: https://aka.ms/vs/17/release/vc_redist.x64.exe |
 | Anything else | Tell whoever sent you here, or the Discord (https://discord.gg/xhHcDVfDwQ), and say which graphics card you have. `last-run.log`, next to the app, says what happened. It includes song titles and where you looked, so read it before you post it. |
 
