@@ -50,3 +50,14 @@ export function tuneRenderer(renderer: THREE.WebGPURenderer) {
     try { return shadow.call(this, m); } finally { m.colorNode = colour; }
   };
 }
+
+/** Ahead of time, three builds one shader, waits until the card has it, and only then starts on the next. This lets it write them all straight off and waits for the lot at the end (on many threads, in the driver). */
+export function buildTogether(renderer: THREE.WebGPURenderer) {
+  const r = renderer as any, pipes = r._pipelines, get = pipes.getForRender, compile = r.compileAsync, pending = new Set<Promise<unknown>>();
+  pipes.getForRender = function (o: unknown, promises: Promise<unknown>[] | null = null) {
+    const mine: Promise<unknown>[] = [], p = get.call(this, o, promises && mine);
+    for (const x of mine) { pending.add(x); void x.finally(() => pending.delete(x)); }
+    return p;
+  };
+  r.compileAsync = async function (...a: unknown[]) { await compile.apply(this, a); await Promise.all(pending); };
+}

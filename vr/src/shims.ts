@@ -8,7 +8,10 @@ g.self ??= g;
 g.window ??= g;
 g.location = { search: '', href: 'http://localhost/', pathname: '/' };
 g.requestAnimationFrame = () => 0; // (we draw when the headset asks, never on a screen's clock)
-g.scheduler = { yield: () => new Promise(r => setImmediate(r)) }; // (three.js builds shaders in slices, between frames)
+// (three.js builds shaders in slices, between frames, and stops to ask after every small step. In the headset each stop costs a
+// whole frame, so it only really stops once it has had a few milliseconds.)
+const SLICE = 4; let since = 0;
+g.scheduler = { yield: () => performance.now() - since < SLICE ? Promise.resolve() : new Promise<void>(r => setImmediate(() => { since = performance.now(); r(); })) };
 g.cancelAnimationFrame = () => {};
 g.addEventListener ??= () => {};
 g.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
