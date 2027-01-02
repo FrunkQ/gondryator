@@ -20,6 +20,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Play even behind a menu | | P |
 | How much goes on: the next level of detail | | D |
 | Hold one stage: floor, horizon, circuit, sea, city, space, inside, or as the song goes | | G |
+| Make it rain now | | R |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -82,6 +83,21 @@ ending, and `STAGE=space` holds a stage. An effect can also be planned to pay of
 big one on a drop or the last note (`families` in `src/shape.ts`).
 
 The disco's ground follows the song: a pool when it is calm, wet pavement in the middle, tiles when it is full.
+
+## Effects that are set up, and pay off
+
+Some effects come back small a few times in a song and then pay off on a drop (`src/payoffs.ts`; `families` and `visits` in `src/shape.ts`
+plan when).
+
+- **The rain** lands on the glass of your headset, on the hats. Each drop is a lens with the world upside down in it (`src/visor.ts`). Before a
+  lift it becomes a shower and a sun comes up to one side. From the drop on, the next time you look at the sun a huge rainbow opens round it, on
+  the beat, its seven colours playing the tune from low (red) to high. If you never look, it opens by itself about 16 seconds after the drop. R in
+  the window starts it at once.
+- **The atom** is helium, then carbon, then iron. The last is uranium: it shakes, splits on the drop, and the mushroom cloud (`src/blast.ts`)
+  goes up where it hung. In some songs that is kept for the last note.
+
+The drops are stuck to the glass, so they turn with your head; few, and small in the middle. The sun and the rainbow belong to the world. `PAY=atom`, `PAY=last`
+(on the last note) and `PAY=rain` hold them, and `bash soft.sh 97` draws small pictures without the graphics card.
 
 ## Why it isn't a giant television
 
