@@ -20,7 +20,7 @@ import * as THREE from 'three/webgpu';
 import '../../src/render/models-paper'; // (first: it and shaders.ts need each other, and only this way round works)
 import { SettledGaze } from '../../src/ui/eyes';
 import { emptyScore, type Score } from '../../src/score/types';
-import { tuneRenderer } from '../../src/render/three-tuning';
+import { buildTogether, tuneRenderer } from '../../src/render/three-tuning';
 import { CalmShow, TESTS, type Look } from './calm';
 import { Glass } from './glass';
 import { Lids } from './lids';
@@ -79,7 +79,7 @@ async function main() {
   const canvas: any = { width: 16, height: 16, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => ({ configure() {}, getCurrentTexture: () => both }) };
   const renderer = new THREE.WebGPURenderer({ canvas, device, antialias: false } as any);
   await renderer.init();
-  tuneRenderer(renderer);
+  tuneRenderer(renderer); buildTogether(renderer);
   renderer.toneMapping = THREE.NoToneMapping;
   const eyes = [0, 1].map(() => {
     const rt = new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true });
