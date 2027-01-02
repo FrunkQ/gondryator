@@ -30,17 +30,20 @@ const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.54
 /** What the floor is like in each: the size of a tile (m), how far it goes, how bright. And what stands on it. */
 const ROUND: Record<string, { tile: number; reach: number; bright: number; wild: number }> = {
   plasma: { tile: 1.5, reach: 6, bright: 0.7, wild: 0.35 }, truchet: { tile: 1.5, reach: 7, bright: 0.8, wild: 0.6 }, 'hex pulse': { tile: 1.5, reach: 8, bright: 0.7, wild: 0.95 },
-  'stained glass': { tile: 1.5, reach: 7, bright: 0.45, wild: 0.15 }, 'fractal kaleidoscope': { tile: 1.5, reach: 5, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
+  'stained glass': { tile: 1.5, reach: 7, bright: 0.45, wild: 0.35 }, 'fractal kaleidoscope': { tile: 1.5, reach: 5, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
 };
-export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; round?: boolean }[] = [
-  { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7 },
-  { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5 },
-  { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9 },
-  { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2 },
-  { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8 },
-  { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45 },
+const RANGE = 'bass mountains', GALAXY = 'galaxy';
+export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
+  { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7, backs: [RANGE, GALAXY, ''] },
+  { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5, backs: [GALAXY, RANGE] },
+  { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9, backs: [GALAXY, RANGE] },
+  { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2, backs: [RANGE, GALAXY] },
+  { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, backs: [RANGE, ''] },
+  { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, backs: [GALAXY] },
   // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
   ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, ...ROUND[f.name] })),
+  // (The kaleidoscope again, with solid things thrown about inside it.)
+  { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, often: 0.25 },
 ];
 
 /** What they share with fill.ts. */

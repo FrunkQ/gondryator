@@ -78,12 +78,14 @@ export class Fill {
   private put(p: Part, m: THREE.Mesh) { m.frustumCulled = false; this.meshes[p].push(m); this.group.add(m); }
   get all() { return this.group.children; }
 
-  /** Somewhere else: wild places for the loud parts, gentle ones for the quiet, and none of the last few. */
+  /** Somewhere else: wild places for the loud parts, gentle ones for the quiet, none of the last few, and sooner one not seen yet. */
   move(s: number, energy: number) {
-    const fit = PLACES.map((p, i) => ({ i, k: Math.abs(p.wild - energy) + Math.random() * 0.45 + (this.before.includes(i) ? 1 : 0) + (i === this.place_ ? 9 : 0) })).sort((a, b) => a.k - b.k)[0].i;
-    this.before = [this.place_, ...this.before.slice(0, 3)]; this.place_ = this.only ?? fit; this.since = s;
+    const fit = PLACES.map((p, i) => ({ i, k: Math.abs(p.wild - energy) + Math.random() * 0.45 + (this.before.includes(i) ? 1 : 0) + (i === this.place_ ? 9 : 0) + this.seen[i] * 0.3 - (p.often ?? 0) })).sort((a, b) => a.k - b.k)[0].i;
+    this.before = [this.place_, ...this.before.slice(0, 3)]; this.place_ = this.only ?? fit; this.since = s; this.seen[this.place_]++;
   }
-  private before: number[] = [];
+  private before: number[] = []; private seen = PLACES.map(() => 0); private first = Math.floor(Math.random() * 6);
+  /** What stands far behind this place: another one each time. */
+  get back() { const b = PLACES[this.place_].backs; return b?.length ? b[(this.first + this.seen[this.place_]) % b.length] : ''; }
 
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);

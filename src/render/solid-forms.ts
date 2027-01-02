@@ -9,15 +9,15 @@
 //     plasma         a grid of beads that swell and shrink where the plasma is thick
 //     truchet        a maze of bent pipes; on the beat, blocks of it turn a quarter and join up another way
 //     hex pulse      you are inside a honeycomb, and each kick sends ripples through its wall from several places
-//     stained glass  panes hung at three distances, so their colours mix, each lit by its own note
+//     stained glass  panes hung at four distances, from across a street to across a valley, so their colours mix, each lit by its own note
 //     kaleidoscope   crystals in forty-eight mirrors, and you in the middle
 //     LED wall       cubes of lights with a new pattern every bar, and the Kefrens bars as leaning towers
 //   in the sky or on the horizon (round whatever place it is)
 //     caustics       the surface of the water, over your head, with light coming down through it
 //     fire           flames with depth, as tall as the bass
 //     nebula         clouds you can see between
-//     galaxy         a wheel of stars, far off and tilted
-//     bass mountains a range that stands up with the bass
+//     galaxy         six wheels of stars, all round, each tilted and turning its own way
+//     bass mountains a range that stands up with the bass, and far behind it peaks that light up like level meters
 //     aurora         curtains hung across the sky
 //
 // To be comfortable all round you, nothing drifts one way, turns or swells as a whole: patterns boil where they are (waves
@@ -25,7 +25,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, Discard, attribute, uniform, uniformArray, varying, varyingProperty, positionGeometry, normalGeometry, positionWorld, cameraPosition, cameraWorldMatrix, instanceIndex,
-  vec2, vec3, vec4, float, int, uint, mix, max, min, abs, exp, pow, dot, cross, sin, cos, floor, fract, length, normalize, smoothstep, step, select, clamp, fwidth, hash,
+  vec2, vec3, vec4, float, int, uint, mix, max, min, abs, exp, pow, dot, cross, sin, cos, floor, fract, length, normalize, smoothstep, sign, step, select, clamp, fwidth, hash,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { soft, softSharp } from './noise';
@@ -182,10 +182,10 @@ const honeycomb: Form['make'] = (F, S, on) => {
 const glass: Form['make'] = (F, S, on) => {
   const pos: number[] = [], C: number[] = [], E: number[] = [], U: number[] = [];
   // Far panes first, so that each is laid over what is behind it.
-  for (const [layer, r0, r1, N, keep] of [[0, 46, 62, 190, 0.85], [1, 25, 34, 130, 0.5], [2, 12, 17, 90, 0.26]]) {
+  for (const [layer, r0, r1, N, keep] of [[0, 170, 230, 340, 0.8], [1, 92, 125, 230, 0.5], [2, 50, 66, 150, 0.3], [3, 27, 36, 110, 0.13]]) {
     const P = Array.from({ length: N }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / N, a = i * 2.39996 + layer, r = Math.sqrt(1 - y * y), j = (k: number) => (chance(i * 3 + k + layer * 50) - 0.5) * 0.22; return new THREE.Vector3(Math.cos(a) * r + j(1), y + j(2), Math.sin(a) * r + j(3)).normalize(); });
     P.forEach((p, i) => {
-      const own = chance(i + 77 * layer + 5); if (own > keep || (layer === 2 && p.y < -0.1)) return;
+      const own = chance(i + 77 * layer + 5); if (own > keep || (layer > 1 && p.y < -0.1)) return;
       const X = new THREE.Vector3(0, 1, 0).cross(p).normalize(), Y = p.clone().cross(X), d = r0 + (r1 - r0) * chance(i + 31 * layer);
       // The part of the sky nearer to this point than to any other, as a polygon on its own flat pane.
       let poly = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(q => q.map(x => x * 0.7));
@@ -209,7 +209,7 @@ const glass: Form['make'] = (F, S, on) => {
     const N = normalize(n), eye = normalize(cameraPosition.sub(positionWorld)), aa = fwidth(v.x), lead = smoothstep(float(0.075).add(aa), 0.06, v.x), grain = soft(q.mul(1.9).add(v.z)), streak = grain.r.mul(0.7).add(grain.b.mul(0.5));
     const col = S.paint(S.hue.add(v.z.mul(0.9)).add(grain.g.mul(0.09))), hot = lv.mul(lv), lamp = exp(length(q.sub(vec2(v.z.sub(0.5).mul(0.2), 0.04))).mul(-5));
     const shine = pow(abs(dot(N, normalize(eye.add(LAMP)))), 60).mul(0.5).add(pow(abs(dot(N, eye)).oneMinus(), 3).mul(0.3)), pane = col.mul(streak.mul(hot.mul(1.6).add(0.3)).add(lamp.mul(hot).mul(1.3)).add(lamp.mul(0.12)).add(S.band(22).x.mul(step(0.75, v.z)).mul(0.5))).add(shine.mul(0.35));
-    const leads = col.mul(0.06).add(shine.mul(0.5)), k = S.light.mul(far(v.w, 0.011)).mul(grown(on)), hide = mix(float(0.42), float(1), lead).mul(grown(on));
+    const leads = col.mul(0.06).add(shine.mul(0.5)), k = S.light.mul(far(v.w, 0.0028)).mul(grown(on)), hide = mix(float(0.42), float(1), lead).mul(grown(on));
     return vec4(mix(pane, leads, lead).mul(k), hide);
   })();
   const x = new THREE.Mesh(g, m); x.renderOrder = -2; return [x];
@@ -330,16 +330,22 @@ const clouds: Form['make'] = (F, S, on) => [[150, 0.0042, 0, 0.8], [75, 0.0078, 
 });
 
 // ------------------------------------------------------------------ galaxy
+/** Each one: how many stars, how big (m), which way and how high it is, how far off, its two tilts, how fast it goes round, its colour. */
+const WHEELS = [[15000, 62, -0.3, 0.5, 92, 0.75, 0.35, 0.075, 0], [5200, 40, 1.35, 0.34, 118, 1.15, -0.5, -0.12, 0.3], [5200, 52, 2.7, 0.62, 120, 0.35, 0.7, 0.1, 0.55], [3600, 30, -1.75, 0.25, 105, 1.3, 0.9, 0.16, 0.75], [2600, 24, 0.55, 0.95, 110, 0.5, -0.9, -0.18, 0.15], [2400, 22, -2.5, 0.8, 100, 0.95, 0.2, 0.17, 0.42]];
 const galaxy: Form['make'] = (F, S, on) => {
-  const N = 30000, R = 58, m = glowing(), g = new THREE.InstancedBufferGeometry(), id = uint(instanceIndex), h = (k: number) => hash(id.add(uint(k))), hue = varyingProperty('float', 'vH'), lit = varyingProperty('float', 'vW');
-  g.setAttribute('position', new THREE.Float32BufferAttribute([-1.74, -1, 0, 1.74, -1, 0, 0, 2, 0], 3)); g.instanceCount = N;
-  const tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.75, 0, 0.35)), at = new THREE.Vector3(-22, 40, -72), X = new THREE.Vector3(1, 0, 0).transformDirection(tilt), Y = new THREE.Vector3(0, 1, 0).transformDirection(tilt), Z = new THREE.Vector3(0, 0, 1).transformDirection(tilt), V = (v: THREE.Vector3) => vec3(v.x, v.y, v.z);
+  const m = glowing(), g = new THREE.InstancedBufferGeometry(), id = uint(instanceIndex), h = (k: number) => hash(id.add(uint(k))), hue = varyingProperty('float', 'vH'), lit = varyingProperty('float', 'vW');
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-1.74, -1, 0, 1.74, -1, 0, 0, 2, 0], 3)); g.instanceCount = WHEELS.reduce((n, w) => n + w[0], 0);
+  const turned = (w: number[]) => new THREE.Matrix4().makeRotationY(-w[2]).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(w[5], 0, w[6])));
+  const axis = (k: number, size: number) => uniformArray(WHEELS.map(w => { const v = new THREE.Vector3().setFromMatrixColumn(turned(w), k); return new THREE.Vector4(v.x, v.y, v.z, w[size]); })), X = axis(0, 1), Y = axis(1, 7), Z = axis(2, 8);
+  const at = uniformArray(WHEELS.map(w => new THREE.Vector4(Math.sin(w[2]) * Math.cos(w[3]) * w[4], Math.sin(w[3]) * w[4], -Math.cos(w[2]) * Math.cos(w[3]) * w[4], w[4] / 92)));
   m.positionNode = Fn(() => {
-    // Three arms, and dust between them; the middle goes round quickest, as they do.
-    const q = h(11), r = pow(q, 0.72).add(0.015), arm = floor(h(23).mul(3)), loose = h(37).sub(0.5), stray = loose.mul(loose).mul(loose).mul(8).mul(mix(float(1), float(3), step(0.78, h(41)))), heart = step(0.83, h(53));
-    const a = arm.mul(TAU / 3).add(pow(r, 0.55).mul(6.2)).add(stray.mul(0.75)).add(S.t.mul(0.05).div(r.add(0.22))), up = h(61).sub(0.5).mul(exp(r.mul(-5)).mul(0.3).add(0.035)), y = h(67).mul(2).sub(1), rr = y.mul(y).oneMinus().max(0).sqrt(), c = h(71).mul(TAU), ball = vec3(cos(c).mul(rr), y.mul(0.7), sin(c).mul(rr)).mul(pow(h(73), 1.7).mul(0.2));
-    const p = mix(vec3(cos(a).mul(r), up, sin(a).mul(r)), ball, heart), band = mix(floor(r.mul(13)).add(6), float(2), heart), l = S.band(band).x; hue.assign(r.mul(0.42).add(h(79).mul(0.08))); lit.assign(l.mul(l).mul(1.5).add(0.3).mul(mix(float(1), float(0.6), heart)).mul(pow(h(83), 4).mul(1.8).add(0.5)));
-    const s = float(0.11).add(pow(h(89), 9).mul(0.3)).mul(l.mul(0.3).add(1)), w = V(X).mul(p.x).add(V(Y).mul(p.y)).add(V(Z).mul(p.z)).mul(R).add(V(at));
+    let n = 0, mine: any = int(0); for (const w of WHEELS.slice(0, -1)) { n += w[0]; mine = mine.add(select(id.greaterThanEqual(uint(n)), int(1), int(0))); } const wheel = mine.toVar(), x = X.element(wheel), yy = Y.element(wheel), z = Z.element(wheel), o = at.element(wheel);
+    // Two or three arms, and dust between them. The arms go round all in one piece, as real ones do (if the middle went faster, they would wind up into a plain disc in a few
+    // minutes), moved on a little by each beat.
+    const q = h(11), r = pow(q, 0.72).add(0.015), arms = select(wheel.mod(2).equal(int(0)), float(3), float(2)), arm = floor(h(23).mul(arms)), loose = h(37).sub(0.5), stray = loose.mul(loose).mul(loose).mul(8).mul(mix(float(1), float(3), step(0.78, h(41)))), heart = step(0.83, h(53)), go = S.t.mul(yy.w).add(F.cog.mul(yy.w).mul(0.35));
+    const a = arm.mul(TAU).div(arms).add(pow(r, 0.55).mul(6.2).mul(sign(yy.w)).negate()).add(stray.mul(0.75)).add(go), up = h(61).sub(0.5).mul(exp(r.mul(-5)).mul(0.3).add(0.035)), y = h(67).mul(2).sub(1), rr = y.mul(y).oneMinus().max(0).sqrt(), c = h(71).mul(TAU).add(go.mul(2)), ball = vec3(cos(c).mul(rr), y.mul(0.7), sin(c).mul(rr)).mul(pow(h(73), 1.7).mul(0.2));
+    const p = mix(vec3(cos(a).mul(r), up, sin(a).mul(r)), ball, heart), band = mix(floor(r.mul(13)).add(6), float(2), heart), l = S.band(band).x; hue.assign(r.mul(0.42).add(h(79).mul(0.08)).add(z.w)); lit.assign(l.mul(l).mul(1.5).add(0.38).mul(mix(float(1), float(0.6), heart)).mul(pow(h(83), 4).mul(1.8).add(0.5)));
+    const s = float(0.11).add(pow(h(89), 9).mul(0.3)).mul(l.mul(0.3).add(1)).mul(o.w), w = x.xyz.mul(p.x).add(yy.xyz.mul(p.y)).add(z.xyz.mul(p.z)).mul(x.w).add(o.xyz);
     return w.add(cameraWorldMatrix.element(int(0)).xyz.mul(positionGeometry.x).add(cameraWorldMatrix.element(int(1)).xyz.mul(positionGeometry.y)).mul(s));
   })();
   m.colorNode = S.paint(S.hue.add(hue)).add(0.12).mul(lit).mul(smoothstep(1, 0, length(varying(positionGeometry.xy, 'vQ')))).mul(S.light).mul(on);
@@ -347,6 +353,22 @@ const galaxy: Form['make'] = (F, S, on) => {
 };
 
 // ------------------------------------------------------------------ bass mountains
+/** Far behind them, one great peak to each note of the tune, lit from the foot up like the lamps of a level meter, with its last high mark left shining. */
+const peaks = (S: Scene3, on: any) => {
+  const N = 42, U = N * 8, W = 12, g = new THREE.PlaneGeometry(1, 1, U, W), p = g.attributes.position, hi = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    const u = Math.round((p.getX(i) + 0.5) * U) % U, w = Math.round((0.5 - p.getY(i)) * W), k = Math.floor(u / 8), x = (u % 8) / 8, peak = (j: number) => 0.62 + 0.38 * chance((((j % N) + N) % N) * 5.3), cone = Math.max(peak(k) * (1 - 1.25 * x), peak(k + 1) * (1 - 1.25 * (1 - x)), 0.2);
+    hi[i] = w >= W ? 0 : Math.max(0, cone * Math.sin(Math.PI * Math.min(0.5, (w / W) * 0.9)) + (w ? (chance(u * 3.1 + w * 77) - 0.5) * 0.07 : 0));
+  }
+  g.setAttribute('aH', new THREE.Float32BufferAttribute(hi, 1));
+  const m = solid(THREE.DoubleSide), u = positionGeometry.x.add(0.5), w = float(0.5).sub(positionGeometry.y), h = attribute('aH', 'float');
+  m.positionNode = Fn(() => { const d = w.mul(170).add(330), a = u.mul(TAU); return vec3(sin(a).mul(d), h.mul(190).mul(on).add(S.floor - 0.5), cos(a).negate().mul(d)); })();
+  // (Which note it is has to be worked out for each dot: between two peaks it changes at once, in the valley.)
+  const v = varying(u, 'vU'), up = varying(h, 'vUp'), note = floor(v.mul(N).add(0.5)).mod(N), lv = S.band(note.mod(14).add(6)), rung = up.mul(17), aa = fwidth(rung).max(0.001), gap = abs(fract(rung).sub(0.5)), bar = smoothstep(aa.add(0.36), 0.36, gap), at = floor(rung).add(0.5).div(17), top = float(0.1).add(lv.x.mul(0.85)), held = float(0.1).add(lv.y.mul(0.85));
+  const on1 = smoothstep(0.03, -0.03, at.sub(top)), mark = smoothstep(0.04, 0.02, abs(at.sub(held))), col = S.paint(S.hue.add(0.3).add(up.mul(0.42)));
+  m.colorNode = col.mul(bar.mul(on1.mul(0.75).add(mark.mul(0.6)).add(0.045)).add(0.012)).mul(S.light).mul(on);
+  return new THREE.Mesh(g, m);
+};
 const mountains: Form['make'] = (F, S, on) => {
   const U = 192, W = 15, g = new THREE.PlaneGeometry(1, 1, U, W), p = g.attributes.position, hi = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) {
@@ -363,7 +385,7 @@ const mountains: Form['make'] = (F, S, on) => {
   const q = vec2(varying(u, 'vU').mul(U), varying(w, 'vW').mul(W)), aa = fwidth(q).max(0.001), e = abs(fract(q.sub(0.5)).sub(0.5)), line = max(smoothstep(aa.x.mul(1.6).add(0.02), aa.x.mul(0.5), e.x), smoothstep(aa.y.mul(1.6).add(0.02), aa.y.mul(0.5), e.y)).mul(smoothstep(1.2, 0.3, max(aa.x, aa.y)).mul(0.8).add(0.2));
   const col = S.paint(S.hue.add(up.mul(0.5)));
   m.colorNode = col.mul(line.mul(up.mul(1.3).add(lv.mul(0.7)).add(0.12)).add(up.mul(up).mul(lv).mul(0.3)).add(up.mul(0.05)).add(0.01)).mul(S.light).mul(on);
-  return [new THREE.Mesh(g, m)];
+  return [new THREE.Mesh(g, m), peaks(S, on)];
 };
 
 // ------------------------------------------------------------------ aurora

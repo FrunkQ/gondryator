@@ -264,7 +264,7 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.detail; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, this.warming, this.at, vis.lifts);
-      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
       U.kick.value *= 0.3;
     }
     if (running) this.notes(s, frontier, show);
