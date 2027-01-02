@@ -30,6 +30,7 @@ import { AFTER, ENDINGS, Endings, type Ending } from './endings';
 import { suits } from './grades';
 import { Shape, type Now } from './shape';
 import { Skies } from './skies';
+import { Wash } from './wash';
 import { SOLOS, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
@@ -109,6 +110,8 @@ export class CalmShow {
   readonly fill = new Fill();
   /** The sky's paintings that are real things here. */
   readonly skies = new Skies(this.fill.forms, this.fill.scene3);
+  /** Colour over the finished picture (main.ts hands it to glass.ts). */
+  readonly wash = new Wash();
   private spot: THREE.Mesh; private settled: THREE.Mesh;
   private anchor = { yaw: 0, pitch: 0 };
   private at = { yaw: 0, pitch: 0 };
@@ -304,7 +307,7 @@ export class CalmShow {
   }
   /** Another song: back to the beginning. */
   again(seed: number) { this.shape.reset(seed); this.acted = null; this.scenes = 0; this.trimmed = -99; this.gathered = -1; this.now = this.shape.at(0); this.fill.go(this.now.act.place, this.now.act.back, 0); }
-  get showing(): string[] { return [`in ${this.fill.name}`, ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
+  get showing(): string[] { return [`in ${this.fill.name}`, ...(this.wash.name ? [`washed in ${this.wash.name}`] : []), ...(this.solos.showing ? [this.solos.showing.toUpperCase()] : []), ...this.vis.showing]; }
   /** A fair moment to put words up: no drop just gone or nearly here. */
   quiet(s: number) { return !this.vis.lifts.some((l: any) => l.size > 0.45 && l.t > s - 2 && l.t < s + 4); }
 
@@ -342,6 +345,7 @@ export class CalmShow {
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.warming ? 1 : this.amount; this.fill.most = this.detail; this.fill.level = this.now.level; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, (running || this.warming ? 0.7 + this.now.level * 0.45 : 0.4) * dark, this.warming, this.at, vis.lifts);
       const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      this.wash.want = this.ending ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
       U.kick.value *= 0.3;
     }
     this.endings.update(show ? this.ending : null, s, dt, this.shape.bow, this.shape.close, this.at.yaw, this.warming);

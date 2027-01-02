@@ -69,7 +69,7 @@ export class Fill {
     for (let i = 0; i < 3; i++) for (const m of this.moon(i)) this.put('moons', m);
     this.ground = this.tiles(); this.put('tiles', this.ground);
     this.places = new Places({ band: this.band, paint: this.paint, hue: this.hue, light: this.light, on: this.on, air: this.air, BANDS }); const made = this.places.make(); for (const p in made) for (const m of made[p]) this.put(p as Part, m);
-    this.scene3 = { band: this.band, paint: this.paint, hue: this.hue, light: this.light, t: U.showTime, floor: FLOOR }; this.forms = new Forms(this.scene3);
+    this.scene3 = { band: this.band, paint: this.paint, hue: this.hue, light: this.light, t: U.showTime, floor: FLOOR }; this.forms = new Forms(this.scene3); if (process.env.COAT) this.forms.onlyCoat = Number(process.env.COAT);
     for (const f of FORMS) if (f.where === 'round') for (const m of this.forms.make(f, this.on[f.name])) this.put(f.name, m);
   }
   get name() { return PLACES[this.place_].name; }
@@ -80,9 +80,9 @@ export class Fill {
   get all() { return this.group.children; }
 
   /** Go to this place (an index into PLACES), with this far behind it. shape.ts says where and when. */
-  go(place: number, back: string, s: number) { if (this.only === null) { if (place !== this.place_) this.since = s; this.place_ = place; } this.back = this.only === null ? back : PLACES[this.only].backs?.[0] ?? ''; }
+  go(place: number, back: string, s: number) { if (this.only === null) { if (place !== this.place_) this.since = s; this.place_ = place; } this.back = this.onlyBack !== null ? this.onlyBack : this.only === null ? back : PLACES[this.only].backs?.[0] ?? ''; }
   /** What stands far behind this place (skies.ts): one, or two with a + between. */
-  back = '';
+  back = ''; /** Hold this one (BACK=galaxy). */ onlyBack: string | null = process.env.BACK ?? null;
   /** The song's level now, 0 to 1 (shape.ts): towers stand up as it climbs. */
   level = 1; private grow = uniform(1);
 

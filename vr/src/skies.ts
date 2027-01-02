@@ -17,7 +17,7 @@ export class Skies {
   }
   get meshes() { return this.group.children; }
 
-  /** `room`: how much of the sky is free for them, 0 to 1. `back`: the one that belongs to this place, whatever the show calls for. Gives how strongly one is showing. */
+  /** `room`: how much of the sky is free for them, 0 to 1. `back`: those that belong to this place (names, with + between), whatever the show calls for. Gives how strongly one is showing. */
   update(dt: number, V: any, weights: ArrayLike<number>, room: number, back: string, warming: boolean) {
     let most = 0;
     for (const m of this.made) {
