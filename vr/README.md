@@ -40,7 +40,7 @@ back when the song ends. The show is made ready while you choose, so a song usua
 - **If it won't choose,** `last-run.log` says every three seconds where your eyes point and what it thinks you are looking at.
 - **Which songs:** `music.json` in this folder, which stays on your PC (`src/music.ts` says what goes in it): some songs of your
   own, and a library to find a varied handful in, one to an artist. A library on a drive that is away is left out until it
-  is back. Without the file it offers what is in your Music and Downloads folders. `--test` plays its `test` song straight away.
+  is back. After those come the newest songs in your Music and Downloads folders. `--test` plays its `test` song straight away.
 
 ## The comfort tests
 

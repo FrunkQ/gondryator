@@ -5,7 +5,7 @@
 //     "songs": ["C:\\...\\a song.mp3", ...],             always on the wall, in this order
 //     "library": "M:\\Albums",                           a folder of artists, or of letters with artists in them
 //     "artists": { "AC/DC": ["Thunderstruck"], ... } }   who to look for there, and which songs for choice
-// Without it: whatever is in your Music and Downloads folders. Nothing is copied, changed or sent anywhere.
+// After those, and without it: whatever is in your Music and Downloads folders, the newest first. Nothing is copied, changed or sent anywhere.
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -16,19 +16,18 @@ const AUDIO = new Set(['.mp3', '.flac', '.m4a', '.ogg', '.opus']), SMALLEST = 1.
 const plain = (x: string) => x.toLowerCase().normalize('NFD').replace(/^the\s+|,\s*the$/g, '').replace(/[^a-z0-9]/g, '');
 
 export class Music {
-  private c: Choice = {}; private known = false;
+  private c: Choice = {};
   constructor(file: URL, private say: (x: string) => void) {
-    try { if (existsSync(file)) { this.c = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); this.known = true; } } catch (e) { say(`music.json can't be read (${(e as Error).message}): looking in your Music and Downloads folders instead`); }
+    try { if (existsSync(file)) { this.c = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } } catch (e) { say(`music.json can't be read (${(e as Error).message}): looking in your Music and Downloads folders instead`); }
   }
   /** What the checks play, or undefined for the made-up song. */
   get test() { return this.c.test && existsSync(this.c.test) ? this.c.test : undefined; }
 
-  /** Songs on this PC. */
+  /** Songs on this PC: yours first, then whatever is in your Music and Downloads folders, the newest first. */
   async near(most: number): Promise<string[]> {
-    if (this.known) return (this.c.songs ?? []).filter(f => existsSync(f)).slice(0, most);
-    const found: string[] = [];
-    for (const d of ['Music', 'Downloads']) found.push(...await songsIn(join(homedir(), d), 3, most - found.length));
-    return found;
+    const mine = (this.c.songs ?? []).filter(f => existsSync(f)), same = new Set(mine.map(f => f.toLowerCase())), found: { f: string; t: number }[] = [];
+    for (const d of ['Music', 'Downloads']) for (const f of await songsIn(join(homedir(), d), 3, 400)) if (!same.has(f.toLowerCase())) found.push({ f, t: (await stat(f)).birthtimeMs });
+    return [...mine, ...found.sort((a, b) => b.t - a.t).map(x => x.f)].slice(0, most);
   }
 
   /** Songs from the library, one to an artist, handed over as they are found. A drive that is away is no trouble. */
