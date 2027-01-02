@@ -19,6 +19,7 @@ any OpenXR headset, following your real eyes where the headset shares them. The 
 | Turn the show to face you | Right B | F |
 | Play even behind a menu | | P |
 | How much goes on: the next level of detail | | D |
+| Hold one stage: floor, horizon, space, inside, or as the song goes | | G |
 | Choose another song | Left Y (B on Index) | S |
 | Leave | | Q |
 
@@ -56,6 +57,20 @@ Nothing may look like travel. `src/calm.ts` holds the show to that from outside,
 is: no tunnels, starfields, zooms or whole-sky turning; every burst has its own centre and fades in place; before a drop
 sparks gather at places all round you and burst there; faint stars stay fixed to the room. Left out for now: inks and
 trails.
+
+## How it follows the song
+
+`src/shape.ts` reads the whole song ahead and plans the show like a story: it opens calm, climbs, empties where the song
+breaks, winds up before each lift, and is only ever at its fullest in the finale. Each part of the song gets a **stage** (the
+disco floor; a horizon with something far off; space, with no floor at all; or something all round you), a **place** on it, and
+sometimes a **guest**, one big idea for a quarter of a minute. The longest break is always in space. The plan is written to the
+log as the song starts, so you can see what comes when.
+
+A level from 0 to 1 says how much goes on at each moment. Everything has a grade to go with it (`src/grades.ts`, and `wild` on
+places and backdrops): flowers and fireflies when it is quiet, lasers and fireworks when it is full. Give anything new its grade.
+
+After the last note comes an ending (`src/endings.ts`), another for each song: left among the stars, the glitterball after the
+party, a llama at sunset, or a giant lava lamp. `END=llama` (`ball`, `lamp`, `stars`) holds one, and `STAGE=space` holds a stage.
 
 ## Why it isn't a giant television
 

@@ -18,7 +18,7 @@ import {
   vec2, vec3, vec4, float, int, mix, max, min, abs, exp, pow, dot, sin, cos, floor, fract, length, normalize, smoothstep, step, select, fwidth,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { sampleEnvelope, sectionAt, type Score } from '../../src/score/types';
+import { sampleEnvelope, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
 import { FORMS, Forms, type Scene3 } from '../../src/render/solid-forms';
 import { PLACES, Places, flown, grown } from './places';
@@ -29,7 +29,7 @@ const TAU = Math.PI * 2, BANDS = 24, BLOCKS = 18, TOWERS = 48;
 /** Bands: 0-5 the bass, 6-19 the tune from low to high, 20 kick, 21 snare, 22-23 hats. */
 const KICK = 20, SNARE = 21, HATS = 22;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
-const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void', ...FORMS.filter(f => f.where === 'round').map(f => f.name)];
+const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void', 'city', 'deep', ...FORMS.filter(f => f.where === 'round').map(f => f.name)];
 type Part = string;
 
 export class Fill {
@@ -56,7 +56,7 @@ export class Fill {
   /** How much of the view one of those places has taken up, 0 to 1. */
   get round() { let k = 0; for (const f of FORMS) if (f.where === 'round') k = Math.max(k, this.on[f.name].value); return k; }
   /** How much of it there is, 0 to 1. */
-  detail = 1; private flash = uniform(1); private flash2 = uniform(1);
+  detail = 1; /** The most there may be of it (the detail you chose). */ most = 1; private flash = uniform(1); private flash2 = uniform(1);
   /** The floor, in place of plain dark glass. */
   readonly ground: THREE.Mesh;
   /** How much of the floor is there: in one place it goes, a tile at a time, and comes back. */
@@ -73,19 +73,18 @@ export class Fill {
     for (const f of FORMS) if (f.where === 'round') for (const m of this.forms.make(f, this.on[f.name])) this.put(f.name, m);
   }
   get name() { return PLACES[this.place_].name; }
+  get place() { return this.place_; }
   /** Hold to one place (for trying it out). */
   only: number | null = null;
   private put(p: Part, m: THREE.Mesh) { m.frustumCulled = false; this.meshes[p].push(m); this.group.add(m); }
   get all() { return this.group.children; }
 
-  /** Somewhere else: wild places for the loud parts, gentle ones for the quiet, none of the last few, and sooner one not seen yet. */
-  move(s: number, energy: number) {
-    const fit = PLACES.map((p, i) => ({ i, k: Math.abs(p.wild - energy) + Math.random() * 0.45 + (this.before.includes(i) ? 1 : 0) + (i === this.place_ ? 9 : 0) + this.seen[i] * 0.3 - (p.often ?? 0) })).sort((a, b) => a.k - b.k)[0].i;
-    this.before = [this.place_, ...this.before.slice(0, 3)]; this.place_ = this.only ?? fit; this.since = s; this.seen[this.place_]++;
-  }
-  private before: number[] = []; private seen = PLACES.map(() => 0); private first = Math.floor(Math.random() * 6);
-  /** What stands far behind this place: another one each time. */
-  get back() { const b = PLACES[this.place_].backs; return b?.length ? b[(this.first + this.seen[this.place_]) % b.length] : ''; }
+  /** Go to this place (an index into PLACES), with this far behind it. shape.ts says where and when. */
+  go(place: number, back: string, s: number) { if (this.only === null) { if (place !== this.place_) this.since = s; this.place_ = place; } this.back = this.only === null ? back : PLACES[this.only].backs?.[0] ?? ''; }
+  /** What stands far behind this place (skies.ts): one, or two with a + between. */
+  back = '';
+  /** The song's level now, 0 to 1 (shape.ts): towers stand up as it climbs. */
+  level = 1; private grow = uniform(1);
 
   private rgb = (h: any) => cos(vec3(0, 0.33, 0.67).add(h).mul(TAU)).mul(0.5).add(0.5);
   private paint = (h: any) => pow(this.rgb(h), vec3(1.5)).mul(0.95).add(0.03);
@@ -97,9 +96,8 @@ export class Fill {
     this.last = s;
     const K = this.kick.value, S = this.snare.value, Hh = this.hat.value; K.y *= Math.exp(-dt / 0.3); S.y *= Math.exp(-dt / 0.26); Hh.y *= Math.exp(-dt / 0.1);
     if (s < this.since) this.since = s; if (this.only !== null) this.place_ = this.only;
-    // A change at the start of a phrase, once this place has had its turn. (calm.ts asks for one on the big changes.)
     let leap = false, f = this.phrase; const P = score.phrases; if (f >= P.length || (f >= 0 && P[f].t > s)) f = -1; while (f + 1 < P.length && P[f + 1].t <= s) f++;
-    if (f !== this.phrase) { const first = this.phrase < 0, energy = sectionAt(score, s).section?.energy ?? 0.5; this.phrase = f; if (!first && frontier > 0) { if (s - this.since > 15) this.move(s, energy); else if (s - this.since > 5 && energy > 0.3) leap = true; } }
+    if (f !== this.phrase) { const first = this.phrase < 0; this.phrase = f; if (!first && frontier > 0 && s - this.since > 5 && this.level > 0.5) leap = true; }
     const here = PLACES[this.place_], F = this.flash2; for (const p of PARTS) this.want[p] = p === 'tiles' || (here.parts as readonly string[]).includes(p) ? 1 : 0;
     // (Another size of tile comes in while the floor is dark.)
     if (this.size.value !== here.tile) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) this.size.value = here.tile; } else F.value = Math.min(1, F.value + dt / 0.25);
@@ -132,7 +130,8 @@ export class Fill {
     this.hue.value += (hue - this.hue.value) * (1 - Math.exp(-dt / 0.6)); this.light.value = light;
     AROUND.kick.value = K.y; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
     const D = this.detail, from: Partial<Record<Part, number>> = { lamps: 0.2, moons: 0.4 }; this.flash.value += (0.35 + 0.65 * D - this.flash.value) * (1 - Math.exp(-dt / 0.5));
-    for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * D));
+    for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * this.most));
+    this.grow.value += (Math.min(1, 0.12 + this.level * 1.15) - this.grow.value) * (1 - Math.exp(-dt / 0.5)); if (warming) this.grow.value = 1;
     for (const p of PARTS) {
       const u = this.on[p], to = D >= (from[p] ?? 0) ? this.want[p] : 0; u.value += (to - u.value) * (1 - Math.exp(-dt / (to ? 0.28 : 0.2))); if (!to && u.value < 0.01) u.value = 0;
       for (const m of this.meshes[p]) m.visible = warming || (p === 'tiles' && this.gone.value < 1) || u.value > 0;
@@ -156,7 +155,7 @@ export class Fill {
       // Near ones and far ones by turns, all the way round; neighbours belong to different instruments.
       const k = chance(i * 3.7), near = i % 2 === 0, a = ((i + (k - 0.5) * 0.5) / TOWERS) * TAU, d = near ? 27 + chance(i + 50) * 24 : 62 * Math.pow(5.2, ((i * 7) % 23) / 22);
       const w = 1.3 + d * 0.021 + k * 1.2, tall = 7 + d * 0.21 + chance(i + 9) * (near ? 7 : 14);
-      for (let j = 0; j < BLOCKS; j++) { A.push(Math.sin(a) * d, -Math.cos(a) * d, w, tall); B.push((i * 7) % BANDS, j, k, a + k); }
+      for (let j = 0; j < BLOCKS; j++) { A.push(Math.sin(a) * d, -Math.cos(a) * d, w, tall); B.push((i * 7) % BANDS, j, n + k * 0.99, a + k); } // (its turn to stand up, and a number of its own)
     }
     const g = this.copies(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial();
     const a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), n = varyingProperty('vec3', 'vNor'), v = varyingProperty('vec3', 'vInfo');
@@ -164,13 +163,13 @@ export class Fill {
       const c = cos(b.w), sn = sin(b.w), turn = (p: any) => vec3(p.x.mul(c).add(p.z.mul(sn)), p.y, p.z.mul(c).sub(p.x.mul(sn)));
       const lv = this.band(b.x), j = b.y.add(0.5).div(BLOCKS), lit = smoothstep(j.sub(0.03), j.add(0.03), lv.x), cap = smoothstep(0.045, 0.02, abs(lv.y.sub(j)));
       n.assign(turn(normalGeometry)); v.assign(vec3(max(lit, cap.mul(1.0)), j, cap.mul(lit.oneMinus())));
-      const q = positionGeometry, wide = a.z.mul(lit.mul(0.16).add(0.84)), h = a.w.div(BLOCKS), on = this.on.towers, own = fract(sin(b.y.mul(12.99).add(b.w.mul(78.2))).mul(43758.5)), air = this.air.x, arc = air.mul(air.oneMinus()).mul(4);
+      const q = positionGeometry, wide = a.z.mul(lit.mul(0.16).add(0.84)), h = a.w.div(BLOCKS), on = this.on.towers.mul(smoothstep(floor(b.z).div(TOWERS), floor(b.z).div(TOWERS).add(0.06), this.grow.mul(1.06))), own = fract(sin(b.y.mul(12.99).add(b.w.mul(78.2))).mul(43758.5)), air = this.air.x, arc = air.mul(air.oneMinus()).mul(4);
       // (In the air each turns over once or twice, a little to one side, and comes down where it was.)
       const t = air.mul(TAU).mul(floor(own.mul(2)).add(1)), y = q.y.sub(0.5).mul(0.74).mul(h), y2 = y.mul(cos(t)).sub(q.z.mul(wide).mul(sin(t))), z2 = y.mul(sin(t)).add(q.z.mul(wide).mul(cos(t))), p = turn(vec3(q.x.mul(wide), 0, z2));
       const off = flown(own, on).add(vec3(sin(own.mul(40)).mul(a.w.mul(0.3)), own.mul(0.9).add(0.35).mul(a.w), cos(own.mul(40)).mul(a.w.mul(0.3))).mul(arc)), g = grown(on);
       return this.stand(m, vec3(p.x.mul(g).add(a.x), y2.mul(g).add(b.y.add(0.37).mul(h)).add(FLOOR), p.z.mul(g).add(a.y)).add(off), up);
     })();
-    const far = varying(length(a.xy), 'vFar'), own = varying(b.z, 'vOwn'), face = dot(normalize(n), vec3(0.35, 0.5, 0.6)).mul(0.3).add(0.7);
+    const far = varying(length(a.xy), 'vFar'), own = varying(fract(b.z), 'vOwn'), face = dot(normalize(n), vec3(0.35, 0.5, 0.6)).mul(0.3).add(0.7);
     const edge = max(abs(positionGeometry.x), max(abs(positionGeometry.z), abs(positionGeometry.y.sub(0.5)))), col = this.paint(this.hue.add(own.mul(0.22)).add(v.y.mul(0.34)));
     m.colorNode = mix(col.mul(0.05).add(0.006), mix(col.mul(v.y.mul(0.9).add(0.75)), vec3(1.3, 1.25, 1.15), v.z.mul(0.7)), v.x).mul(face).mul(exp(far.mul(-0.0022))).mul(this.light);
     return new THREE.Mesh(g, m);

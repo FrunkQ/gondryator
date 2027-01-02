@@ -39,7 +39,7 @@ for (const p of SHOWPIECES) for (const part of p.suits) SOLO_FOR[part].unshift(p
 /** How far off each stands, and how big it is (metres). */
 const PLACE: Record<Solo, [number, number]> = { 'the clock': [9, 3.2], 'the hand': [13, 5], flame: [15, 7], 'the appointment': [22, 9], veils: [20, 1], 'the ball': [8, 1.5], 'the windows': [7, 1.7], ...Object.fromEntries(SHOWPIECES.map(p => [p.name, [p.far, p.big]])) } as Record<Solo, [number, number]>;
 
-export interface Now { s: number; dt: number; score: Score; frontier: number; lifts: { t: number; size: number }[]; notes: ArrayLike<number>; hue: number; light: number; warming: boolean }
+export interface Now { s: number; dt: number; score: Score; frontier: number; lifts: { t: number; size: number }[]; notes: ArrayLike<number>; hue: number; light: number; warming: boolean; /** The party is over, and this is how far gone it is (0 to 1). */ rest?: number }
 
 const TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0);
 const smoother = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
@@ -368,18 +368,18 @@ export class Solos {
     obj.add(hang, dots);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), z = new THREE.Vector3(0, 0, 1), s3 = new THREE.Vector3(), c = new THREE.Color();
     return { obj, light, update: (n: Now, on: number) => {
-      const kick = U.kick.value as number, last = n.lifts.filter(l => l.t <= n.s && l.size > 0.45).pop(), flash = last ? Math.exp(-(n.s - last.t) / 0.7) : 0;
+      const rest = n.rest ?? 0, kick = U.kick.value as number, last = n.lifts.filter(l => l.t <= n.s && l.size > 0.45).pop(), flash = last ? Math.exp(-(n.s - last.t) / 0.7) : 0;
       hang.position.y = n.warming ? 0 : 14 * (1 - smoother(on)); // (let down on its cord)
-      ball.rotation.y = (ball.rotation.y + n.dt * 0.35) % TAU; bright.value = 0.6 + kick * 1.2 + flash * 2;
-      for (let i = 0; i < 12; i++) { c.setHSL(n.hue + (i % 3) * 0.16 + i * 0.01, 0.85, 0.55).multiplyScalar(0.35 + 1.8 * n.notes[i]); lamps.array[i].set(c.r, c.g, c.b, 0); }
+      ball.rotation.y = (ball.rotation.y + n.dt * 0.35 * (1 - rest) ** 1.5) % TAU; bright.value = (0.6 - rest * 0.45) + kick * 1.2 + flash * 2;
+      for (let i = 0; i < 12; i++) { c.setHSL(n.hue + (i % 3) * 0.16 + i * 0.01, 0.85, 0.55).multiplyScalar(0.35 + (rest > 0 ? 0.9 * (1 - rest) : 0) + 1.8 * n.notes[i]); lamps.array[i].set(c.r, c.g, c.b, 0); }
       for (let i = 0; i < SPOTS; i++) {
         // Each lives a few seconds in its own place, then has another.
         const long = 4 + chance(i) * 4, turn = n.s / long + chance(i + 0.5), life = Math.floor(turn), f = turn - life, k = i * 7.3 + life * 3.1, a = chance(k) * TAU, way = chance(k + 2) * TAU, go = (f - 0.5) * 0.09;
-        const note = n.notes[i % 12], low = i % 2 === 0; let size: number;
+        const note = n.notes[i % 12] + (rest > 0 ? 0.7 : 0), gone = Math.max(0, Math.min(1, (chance(i * 3.1) * 0.95 + 0.05 - rest) * 12)), low = i % 2 === 0; let size: number;
         if (low) { const d = 2.5 * Math.pow(12, chance(k + 1)); p.set(Math.sin(a) * d + Math.cos(way) * go * d, FLOOR + 0.02, -Math.cos(a) * d + Math.sin(way) * go * d); size = 0.12 + d * 0.022; q.setFromAxisAngle(s3.set(1, 0, 0), -Math.PI / 2); }
         else { const d = 25 + chance(k + 1) * 35, e = 0.05 + chance(k + 3) * 1.1 + Math.sin(way) * go; p.set(Math.sin(a + Math.cos(way) * go) * Math.cos(e), Math.sin(e), -Math.cos(a + Math.cos(way) * go) * Math.cos(e)); q.setFromUnitVectors(z, s3.copy(p).negate()); p.multiplyScalar(d); size = d * 0.02; }
         dots.setMatrixAt(i, m.compose(p.sub(obj.position), q, s3.setScalar(size)));
-        dots.setColorAt(i, c.setHSL(n.hue + (i % 3) * 0.16, 0.8, 0.55).multiplyScalar(Math.sin(f * Math.PI) ** 1.5 * (0.3 + note * 1.2 + kick * 0.7 + flash * 1.5)));
+        dots.setColorAt(i, c.setHSL(n.hue + (i % 3) * 0.16, 0.8, 0.55).multiplyScalar(Math.sin(f * Math.PI) ** 1.5 * gone * (0.3 + note * 1.2 + kick * 0.7 + flash * 1.5)));
       }
       dots.instanceMatrix.needsUpdate = true; dots.instanceColor.needsUpdate = true;
     } };

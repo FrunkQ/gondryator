@@ -33,6 +33,7 @@ import { Steady } from './steady';
 import { Detail } from './detail';
 import { MOST, Wall } from './wall';
 import { PLACES } from './places';
+import { STAGES } from './shape';
 import { ELEMENTS } from '../../src/render/visualiser';
 
 const HOME = new URL('..', import.meta.url), here = (p: string) => new URL(p, HOME);
@@ -165,7 +166,7 @@ async function main() {
   /** Enough of the song heard for the show to begin. */
   const hear = async (x: Song) => { const t = performance.now(); await Promise.race([x.heard, (async () => { while (x.score.frontierSec < Math.min(25, x.seconds)) await wait(20); })()]); say(`Listened ahead in ${Math.round(performance.now() - t)} ms`); };
   const prepare = async (score: Score) => {
-    const s = new CalmShow(score);
+    const s = new CalmShow(score); s.shape.tell = say;
     if (value('--elements')) s.pin = value('--elements')!.split(',').map(Number);
     s.pinSolo = value('--solo') ?? null; s.detail = detail.amount;
     s.vis.applyScene(s.vis.makeScene());
@@ -193,7 +194,7 @@ async function main() {
   Song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
   lids = new Lids(say);
   const wall = choose ? new Wall(detail) : null;
   let choosing = !!wall, songs = false;
@@ -207,7 +208,7 @@ async function main() {
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -273,8 +274,10 @@ async function main() {
     if (show && !playing && ours) { song.play(Number(value('--from') ?? 0)); playing = true; signUntil = wall_ + 4; busyUntil = t0 + 1500; sign.write(title, eyesOn && look.eye!.w > 0 ? 'following your eyes' : 'following your head'); }
     if (show && playing) {
       let s = song.now() + LEAD;
-      if (s > song.seconds + 1.5 && wall) { another(); xr.show(undefined); await tick(); continue; }
-      if (s > song.seconds + 1.5) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
+      // (After the end, a few seconds more for the last of the lights to go out.)
+      const over = (show as CalmShow).shape.close + 0.5; // (the last note, and its ending)
+      if (s > over && wall) { another(); xr.show(undefined); await tick(); continue; }
+      if (s > over) { song.play(0); (show as CalmShow).vis.reset(0); s = -0.1; }
       if (next) { (show as CalmShow).setMode((show as CalmShow).mode + next, s); sign.write(TESTS[(show as CalmShow).mode], (show as CalmShow).mode === 4 ? 'yellow: your eyes now. blue: where they have settled' : 'next: right A'); say(`Now: ${TESTS[(show as CalmShow).mode]}`); sign.face(look.yaw); signUntil = wall_ + 3.5; next = 0; }
       (show as CalmShow).update(s, dt, look, !!ours && s >= 0);
       const c = show as CalmShow;

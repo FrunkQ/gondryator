@@ -1,0 +1,167 @@
+// The shape of the show: the whole song read ahead, and turned into a story with a beginning, a build and an end.
+//
+// Without this the show picks whatever is fresh, all the time, at full strength: busy, and the same from start to finish.
+// Here the song is cut into acts where it changes (its sections, drops, lifts and breaks), and each act is given:
+//
+//   a stage    what you stand on. `floor`: the disco floor for ever. `horizon`: open ground with something far away.
+//              `space`: no floor at all. `inside`: something all round you
+//   a place    which one of those (places.ts)
+//   a guest    one big idea (solos.ts) for a quarter of a minute, or nobody
+//
+// And for every moment there is a level, 0 (nearly nothing) to 1 (everything there is), which the rest of the show goes by.
+// It starts low, climbs over the song, drops where the song breaks, winds up before a lift and lets go on it, and is only
+// ever 1 in the finale.
+//
+// The floor always goes away in the longest break, and comes back on the hit that ends it. The finale is the floor with
+// everything on it, then the kaleidoscope full of solid things, and on the last note it all bursts and an ending follows:
+// each song has the next one of ENDINGS (endings.ts). What is how intense, and so belongs where, is in grades.ts.
+//
+// (Nothing here draws, or knows about three.js.)
+import { findBreaks } from '../../src/score/breaks';
+import { sampleEnvelope, type Score } from '../../src/score/types';
+import { suits } from './grades';
+
+export const STAGES = ['floor', 'horizon', 'space', 'inside'] as const;
+export type Stage = (typeof STAGES)[number];
+/** What this needs to know about a place: how lively it is (0 to 1), and `only`: kept for the finale. `solid`: full of plain shapes. */
+export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
+type Role = 'opening' | 'groove' | 'lift' | 'break' | 'finale' | 'tail';
+export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number }
+export interface Now { act: Act; index: number; level: number; /** The lights, which go down after the last note. */ light: number }
+
+const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const GUEST = 15, WIND = 8, LASTS = 12;
+/** Who suits what. Earlier in the list is asked sooner: the big soft shapes, and things made of dots, before the rest. */
+const GUESTS: Record<'quiet' | 'middling', string[]> = {
+  quiet: ['the jelly', 'the clock', 'the lantern', 'flame', 'veils', 'the jar', 'the windows'],
+  middling: ['the lantern', 'the clock', 'the jelly', 'flame', 'the hand', 'the ball', 'the puzzle'],
+};
+
+export class Shape {
+  acts: Act[] = [];
+  /** The song's last real note, and when the finale starts. */
+  bow = Infinity; finale = Infinity;
+  lifts: { t: number; size: number }[] = [];
+  /** Which of the endings this song has (a number, for whoever keeps the list), and when the last light is out. */
+  ending = Math.floor(Math.random() * 1000);
+  get close() { const end = this.score.track.durationSec; return this.bow < Infinity ? Math.max(end, this.bow + LASTS) : end + 3.5; }
+  /** Keep to one stage, or null for the song to choose. */
+  hold: Stage | null = null;
+  /** Is told the plan, once the whole song is known. */
+  tell: ((plan: string) => void) | null = null;
+  private read_ = -1; private key = '';
+  constructor(private score: Score, private venues: readonly Venue[], private seed = 1, /** The place for each ending. */ private after: readonly string[] = ['the deep']) {}
+
+  /** Forget the last song. */
+  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.ending++; }
+
+  /** Where the song is in all this. Plans it again when more of the song has been heard. */
+  at(s: number): Now {
+    const sc = this.score, heard = sc.final ? sc.track.durationSec : sc.frontierSec, key = `${sc.final}|${this.hold}|${sc.track.title}`;
+    if (!this.acts.length || key !== this.key || (!sc.final && heard - this.read_ > 12)) { const held = key.split('|')[1] === this.key.split('|')[1]; this.key = key; this.read_ = heard; this.plan(heard, held ? s : -1); }
+    let i = 0; while (i + 1 < this.acts.length && this.acts[i + 1].a <= s) i++;
+    return { act: this.acts[i], index: i, level: this.level(s, this.acts[i]), light: s > this.bow ? clamp((this.close - s) / 1.5) : 1 };
+  }
+
+  private level(s: number, act: Act) {
+    if (act.role === 'tail') return 0.08;
+    const u = clamp((s - act.a) / Math.max(1, act.b - act.a));
+    if (act.role === 'finale') return clamp(0.86 + 0.14 * clamp((s - this.finale) / Math.max(1, this.bow - this.finale)) * 1.3);
+    // Each act has somewhere to go: it starts under its mark and ends over it.
+    let k = act.base * (0.8 + 0.35 * u);
+    for (const l of this.lifts) {
+      if (l.t > s + WIND) break;
+      const d = s - l.t;
+      if (d < 0) k += l.size * 0.4 * (1 + d / WIND) ** 2; else k += l.size * 0.45 * Math.exp(-d / 9);
+    }
+    k += 0.12 * clamp(sampleEnvelope(this.score.envelopes.rise, s) || 0);
+    return clamp(k, 0.05, 0.92);
+  }
+
+  private plan(end: number, s: number) {
+    const sc = this.score, D = Math.max(end, sc.track.durationSec || 0), old = this.acts.slice();
+    // How loud each second is.
+    const loud: number[] = []; for (let t = 0; t < end; t++) { let m = 0; for (let j = 0; j < 8; j++) m += (sampleEnvelope(sc.envelopes.mix, t + j / 8) || 0) + 0.4 * (sampleEnvelope(sc.envelopes.drums, t + j / 8) || 0); loud.push(m / 8); }
+    const mean = (a: number, b: number) => { let m = 0, n = 0; for (let t = Math.floor(a); t < b && t < loud.length; t++, n++) m += loud[t]; return n ? m / n : 0; };
+    const sorted = loud.slice().sort((a, b) => a - b), q = (f: number) => sorted[Math.floor((sorted.length - 1) * f)] ?? 0, lo = q(0.06), hi = Math.max(lo + 0.05, q(0.94));
+    const moments = (sc.moments ?? []).filter(m => m.t < end), snap = (t: number, xs: { t: number }[], within: number) => xs.reduce((b, x) => Math.abs(x.t - t) < Math.abs(b - t) && Math.abs(x.t - t) <= within ? x.t : b, Infinity);
+
+    // ------------------------------------------------ the end, first
+    this.bow = this.finale = Infinity;
+    if (sc.final && end > 20) {
+      let t = loud.length - 1; const mid = q(0.5); while (t > end * 0.6 && mean(t - 3, t + 1) < mid * 0.7) t--; // (the last of it that is as full as the song; a tail may ring on)
+      let bow = Math.min(end - 0.5, t + 1); const m = snap(bow, moments.filter(x => x.kind === 'break' || x.kind === 'stop' || x.kind === 'drop'), 3), b = snap(bow, sc.beats, 1);
+      bow = m < Infinity ? m : b < Infinity ? b : bow; this.bow = bow;
+      const long = clamp(end * 0.1, 10, 34), near = moments.filter(x => (x.kind === 'drop' || x.kind === 'lift') && x.t > bow - long * 1.7 && x.t < bow - long * 0.45).sort((x, y) => y.size - Math.abs(bow - y.t - long) / 60 - x.size + Math.abs(bow - x.t - long) / 60)[0];
+      const p = snap(bow - long, sc.phrases, 10); this.finale = near?.t ?? (p < Infinity ? p : bow - long);
+    }
+
+    // ------------------------------------------------ where it changes
+    const cuts: { t: number; k: number; size: number; role: Role }[] = [{ t: 0, k: 9, size: 0, role: 'opening' }];
+    for (const m of moments) if (m.size >= 0.35) { if (m.kind === 'drop' || m.kind === 'lift') cuts.push({ t: m.t, k: 2 + m.size, size: m.size, role: 'lift' }); else if (m.kind === 'break') cuts.push({ t: m.t, k: 1.5 + m.size, size: m.size, role: 'break' }); }
+    // (Kicks are easily missed in some songs: it is only a break if the drums are quieter there too.)
+    const drums = (a: number, b: number) => { let m = 0, n = 0; for (let t = a; t < b; t += 0.5, n++) m += sampleEnvelope(sc.envelopes.drums, t) || 0; return n ? m / n : 0; }, usual = drums(0, end);
+    const breaks = findBreaks(sc).filter(b => b.a < this.finale - 5 && drums(b.a, b.b) < usual * 0.75), long = breaks.slice().sort((a, b) => b.b - b.a - a.b + a.a)[0];
+    for (const b of breaks) cuts.push({ t: b.a, k: 4, size: 0.5, role: 'break' }, { t: b.b, k: 4, size: 0.7, role: 'lift' });
+    for (let i = 1; i < sc.sections.length; i++) { const x = sc.sections[i], d = mean(x.t, x.t + 10) - mean(x.t - 10, x.t); cuts.push({ t: x.t, k: 1, size: Math.abs(d), role: d > (hi - lo) * 0.3 ? 'lift' : d < (lo - hi) * 0.3 ? 'break' : 'groove' }); }
+    if (this.finale < Infinity) { cuts.push({ t: this.finale, k: 8, size: 0.8, role: 'finale' }, { t: this.bow, k: 9, size: 1, role: 'tail' }); }
+    const kept: typeof cuts = [];
+    for (const c of cuts.sort((a, b) => b.k - a.k)) if (c.t < Math.max(end, 1) && !(c.t > this.finale && c.k < 8) && !kept.some(x => Math.abs(x.t - c.t) < 7)) kept.push(c);
+    kept.sort((a, b) => a.t - b.t);
+    // Nothing stays longer than about half a minute: long stretches are cut at the start of a phrase. Half way through the finale there is one more turn.
+    const all: typeof kept = [];
+    kept.forEach((c, i) => {
+      const b = kept[i + 1]?.t ?? (sc.final ? D : end), n = c.role === 'tail' ? 1 : c.role === 'finale' ? (b - c.t > 13 ? 2 : 1) : Math.max(1, Math.round((b - c.t) / 25)); all.push(c);
+      for (let j = 1; j < n; j++) { const want = c.t + ((b - c.t) * j) / n, downs = sc.beats.filter(x => x.downbeat), p = snap(want, sc.phrases, 6), d = snap(want, downs, 2), t = p < Infinity ? p : d < Infinity ? d : want; if (t > all[all.length - 1].t + 5 && t < b - 5) all.push({ t, k: 0, size: 0, role: c.role === 'finale' || c.role === 'break' ? c.role : 'groove' }); }
+    });
+
+    this.lifts = all.filter(c => c.role === 'lift').map(c => ({ t: c.t, size: Math.max(0.35, c.size) }));
+    for (const m of moments) if (m.kind === 'build' && m.dur && m.t + m.dur < this.finale && !this.lifts.some(l => Math.abs(l.t - m.t - m.dur!) < 4)) this.lifts.push({ t: m.t + m.dur, size: m.size * 0.5 });
+    if (this.finale < Infinity) this.lifts.push({ t: this.finale, size: 0.8 });
+    this.lifts.sort((a, b) => a.t - b.t);
+
+    // ------------------------------------------------ and what goes where
+    let h = this.seed >>> 0; const rand = () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const V = this.venues, used = V.map(() => 0), last: number[] = [], asked = new Map<string, number>(), named = (n: string) => V.findIndex(v => v.name === n), climax = this.finale < Infinity ? this.finale : D;
+    const gone = long ?? (() => { const b = all.filter(c => c.role === 'break' && c.t > 12).sort((x, y) => y.size - x.size)[0], i = b ? all.indexOf(b) : -1; return b ? { a: b.t, b: all[i + 1]?.t ?? end } : all.length > 3 ? { a: all[all.length >> 1].t, b: all[(all.length >> 1) + 1].t } : null; })();
+    const acts: Act[] = []; let quiet = 0;
+    all.forEach((c, i) => {
+      const a = c.t, b = all[i + 1]?.t ?? (sc.final ? D + 10 : 1e9), p = clamp(a / climax), e = clamp((mean(a, Math.min(b, end)) - lo) / (hi - lo));
+      // The ceiling climbs all through the song; within it, the louder the fuller. A break takes away more than half.
+      const inBreak = c.role === 'break' || breaks.some(x => a >= x.a - 1 && a < x.b - 1), base = c.role === 'opening' ? 0.1 + 0.1 * e : (0.22 + 0.5 * p ** 0.9) * (0.55 + 0.45 * e) * (inBreak ? 0.42 : 1);
+      const before = old.find(x => Math.abs(x.a - a) < 0.5 && a <= s), space = !!gone && a >= gone.a - 1 && a < gone.b - 1;
+      let place: number;
+      if (before) place = before.place;
+      else if (c.role === 'finale' && !this.hold) place = acts[i - 1]?.role === 'finale' ? named('the kaleidoscope with the tumble in it') : named('the finale');
+      else if (c.role === 'tail' && !this.hold) place = named(this.after[this.ending % this.after.length]);
+      else {
+        // (A break's first act is the emptier; if it goes on, it fills.)
+        const want = clamp(base * 1.15 + (c.role === 'lift' ? 0.3 : 0)), held = this.hold ? V.filter(v => v.stage === this.hold).length : 0, was = V[acts[i - 1]?.place];
+        const cost = V.map((v, j) => (v.only && !(this.hold && held < 2) ? 50 : 0) + (this.hold ? (v.stage === this.hold ? 0 : 99) : space ? (v.stage === 'space' ? 0 : 99) : v.stage === 'space' ? 0.5 : 0)
+          + Math.abs(v.wild - want) * 1.1 + used[j] * 0.4 + (last.includes(j) ? 0.8 : 0) + (was && was.stage === v.stage && !this.hold && !space ? 0.3 : 0) + (v.solid && want < 0.6 ? 0.5 : 0) + (c.role === 'opening' ? (v.stage === 'horizon' ? 0 : 0.6) : 0)
+          // (Coming back from space, the floor comes up under you.)
+          + (c.role === 'lift' && was?.stage === 'space' && !this.hold ? (v.name === 'the disco' ? -2 : 0) : 0) - (v.often ?? 0) + rand() * 0.25
+          // (The kaleidoscope is too good to spend in the first minute.)
+          + (v.name.includes('kaleidoscope') ? (p < 0.25 ? 1 : 0) + (last.slice(0, 2).some(x => V[x].name.includes('kaleidoscope')) ? 1.5 : 0) : 0));
+        place = cost.indexOf(Math.min(...cost));
+      }
+      used[place]++; last.unshift(place); last.length = Math.min(3, last.length);
+      // Every other act or so has a guest; never the loud ones, nor the very beginning. Before a lift, the dust that is on its way to it.
+      let guest: string | null = null, from = a + 1, to = from + GUEST; const room = b - a > 13 && !['opening', 'finale', 'tail'].includes(c.role) && (!V[place].solid || V[place].name.includes('kaleidoscope')), mirrors = V[place].name.includes('kaleidoscope');
+      if (before) ({ guest, from, to } = before);
+      else if (room && (mirrors || (++quiet % 3 !== 0 && base < 0.75))) {
+        // (In the mirrors, always one of the big soft shapes.)
+        const ask = mirrors ? ['the lantern', 'the jelly'] : base < 0.35 ? GUESTS.quiet : GUESTS.middling, waits = !mirrors && all[i + 1]?.role === 'lift' && !asked.has('the appointment');
+        guest = waits ? 'the appointment' : ask.map((g, j) => ({ g, k: (asked.get(g) ?? 0) * 10 + j + rand() * 2 + (1 - suits(g, base)) * 8 + (acts.slice(-2).some(x => x.guest === g) ? 15 : 0) })).sort((x, y) => x.k - y.k)[0].g;
+        if (waits) { from = Math.max(a + 1, b - GUEST); to = b + 3; }
+        asked.set(guest, (asked.get(guest) ?? 0) + 1);
+      }
+      const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + i) % backs.length];
+      acts.push({ a, b, role: c.role, base, place, back, guest, from, to });
+    });
+    this.acts = acts; if (sc.final) this.tell?.(`The plan for ${sc.track.title}:\n${this.story}`);
+  }
+
+  /** The whole plan, a line to an act. */
+  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}`).join('\n'); }
+}

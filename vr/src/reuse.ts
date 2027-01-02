@@ -37,7 +37,7 @@ export class Reuse {
     vis.seed = h >>> 0;
     vis.rand = () => { h = (h + 0x6d2b79f5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     (show as any).fx.setScore(score);
-    show.setMode(0, 0);
+    show.again(h >>> 0); show.setMode(0, 0);
     vis.applyScene(vis.makeScene()); vis.reset(-0.1);
   }
 }

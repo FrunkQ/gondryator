@@ -7,6 +7,8 @@
 //   the tumble      no ground but your own piece of floor: solid things all round that are thrown across from place to
 //                   place, each landing on a kick (we know when it comes, so they are thrown in time to be there)
 //   the works       clockwork as big as houses, every wheel moving on one tooth to the beat
+//   the plain       nothing but dark ground as far as you can see, and what stands at the end of it: the sky has the room
+//   the far city    the same ground, and a city on the horizon whose windows are the song
 //   the void        the floor goes, tile by tile, and there is nothing under you but stars: near ones and far ones, three
 //                   small galaxies, and constellations drawn line by line by the notes. They keep still, so you do too
 //
@@ -22,6 +24,7 @@ import type { Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
 import { FORMS } from '../../src/render/solid-forms';
 import { FLOOR, addsLight } from './room';
+import type { Stage } from './shape';
 import { AROUND, deal, skin } from './skins';
 
 const TAU = Math.PI * 2;
@@ -33,17 +36,23 @@ const ROUND: Record<string, { tile: number; reach: number; bright: number; wild:
   'stained glass': { tile: 1.5, reach: 7, bright: 0.45, wild: 0.35 }, 'fractal kaleidoscope': { tile: 1.5, reach: 5, bright: 0.6, wild: 0.5 }, 'LED wall': { tile: 1.5, reach: 900, bright: 0.5, wild: 0.75 },
 };
 const RANGE = 'bass mountains', GALAXY = 'galaxy';
-export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
-  { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7, backs: [RANGE, GALAXY, ''] },
-  { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5, backs: [GALAXY, RANGE] },
-  { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9, backs: [GALAXY, RANGE] },
-  { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2, backs: [RANGE, GALAXY] },
-  { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, backs: [RANGE, ''] },
-  { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, backs: [GALAXY] },
+export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; /** What it is to stand there (shape.ts). */ stage: Stage; /** Kept for the finale. */ only?: 'finale'; /** Full of plain solid shapes. */ solid?: boolean; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
+  { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7, stage: 'floor', backs: [RANGE, GALAXY, ''] },
+  { name: 'the causeway', parts: ['causeway', 'moons'], tile: 1.5, reach: 9, bright: 1, wild: 0.5, stage: 'horizon', backs: [GALAXY, RANGE] },
+  { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9, stage: 'inside', solid: true, backs: [GALAXY, RANGE] },
+  { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2, stage: 'horizon', backs: [RANGE, GALAXY] },
+  { name: 'the plain', parts: [], tile: 3, reach: 900, bright: 0.22, wild: 0.12, stage: 'horizon', backs: [RANGE] },
+  { name: 'the far city', parts: ['city'], tile: 3, reach: 900, bright: 0.3, wild: 0.35, stage: 'horizon', backs: [GALAXY, ''] },
+  { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, stage: 'floor', backs: [RANGE, ''] },
+  { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, stage: 'space', backs: [GALAXY] },
+  { name: 'the deep', parts: ['deep'], tile: 1.5, reach: 0, bright: 1, wild: 0.1, stage: 'space', backs: [GALAXY] },
+  { name: 'the finale', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1.15, wild: 1, stage: 'floor', only: 'finale', backs: [`${RANGE}+${GALAXY}`] },
+  // (For after the last note: endings.ts puts something on it.)
+  { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },
   // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
-  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, ...ROUND[f.name] })),
+  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : 'inside') as Stage, ...ROUND[f.name] })),
   // (The kaleidoscope again, with solid things thrown about inside it.)
-  { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, often: 0.25 },
+  { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, stage: 'inside', solid: true, often: 0.25 },
 ];
 
 /** What they share with fill.ts. */
@@ -67,7 +76,7 @@ export class Places {
   private ptr = 0; private last = -1e9; private thrown = 0; private beat = 0;
   constructor(private S: Song_) {}
 
-  make(): Record<string, THREE.Mesh[]> { return { causeway: [this.causeway()], garden: [this.garden()], tumble: this.tumble(), works: [this.works()], void: [this.stars(), this.lines()] }; }
+  make(): Record<string, THREE.Mesh[]> { return { causeway: [this.causeway()], garden: [this.garden()], tumble: this.tumble(), works: [this.works()], void: [this.stars(), this.lines()], city: [this.city()], deep: [] }; }
 
   update(s: number, score: Score, frontier: number, kicks: number, bright: number, throwing: boolean) {
     const ev = score.events, beats = score.beats; this.now.value = s; this.kick.value.set(kicks, bright);
@@ -186,6 +195,24 @@ export class Places {
     const brushed = sin(r.mul(190)).mul(0.06).add(1), metal = mix(vec3(0.5), col, 0.65).mul(lit.mul(lit).mul(0.3).add(0.035)).mul(brushed).add(pow(abs(dot(N3, normalize(eye.add(LAMP)))), 24).mul(0.3)).add(AROUND.light(reflect(eye.negate(), normalize(N3.add(vec3(sin(v.x.mul(9)), sin(v.y.mul(9)), 0).mul(0.12))))).mul(mix(vec3(0.6), col, 0.5)).mul(0.8)), edge = smoothstep(0.82, 0.86, r).mul(0.16).add(smoothstep(0.24, 0.2, r).mul(0.25));
     m.colorNode = metal.add(col.mul(edge).mul(this.kick.y.mul(2).add(0.5))).mul(bulb.oneMinus()).add(mix(col, vec3(1), lamp.mul(0.25)).mul(bulb).mul(lamp.mul(1.5).add(0.1))).mul(light);
     const x = new THREE.Mesh(g, m); AROUND.worn.push(x); return x;
+  }
+
+  // ------------------------------------------------------------------ the far city
+  /** On the horizon, all round: each building is one band of the song, its windows lit from the ground up as far as that is loud. */
+  private city() {
+    const { band, paint, hue, light, on, BANDS } = this.S, A: number[] = [], B: number[] = [];
+    for (let i = 0; i < 210; i++) {
+      // (In three rows, the far ones taller, and gathered here and there as towns are, with open country between.)
+      const row = i % 3, a = (i / 210) * TAU + chance(i) * 0.02, town = 0.5 + 0.5 * Math.sin(a * 3 + 0.8) * Math.sin(a * 2 - 0.5), d = 210 + row * 75 + chance(i + 3) * 30, w = (8 + chance(i + 5) * 9) * (1 + row * 0.25), h = (9 + 52 * town * town * (0.35 + chance(i + 7) * 0.9)) * (0.7 + row * 0.35);
+      A.push(Math.sin(a) * d, -Math.cos(a) * d, w, h); B.push((i * 7) % BANDS, chance(i + 11), a, d);
+    }
+    const g = copies(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial(), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4');
+    m.positionNode = Fn(() => { const c = cos(b.z), s = sin(b.z), p = positionGeometry.mul(vec3(a.z, a.w, a.z)); return vec3(p.x.mul(c).sub(p.z.mul(s)).add(a.x), p.y.mul(smoothstep(b.y.mul(0.5), b.y.mul(0.5).add(0.5), on.city)).add(FLOOR), p.x.mul(s).add(p.z.mul(c)).add(a.y)); })();
+    const size = varying(a.zw, 'vSize'), own = varying(b.y, 'vOwn'), lv = varying(band(b.x), 'vBand'), p = varying(positionGeometry, 'vAt'), side = step(0.499, abs(p.z)), x = mix(p.z, p.x, side).add(0.5).mul(size.x).div(2.1), y = p.y.mul(size.y).div(2.7), f = vec2(fract(x), fract(y)), cell = vec2(floor(x), floor(y));
+    const k = fract(sin(dot(cell, vec2(12.9898, 78.233)).add(own.mul(91))).mul(43758.5453)), pane = smoothstep(0.5, 0.36, abs(f.x.sub(0.5))).mul(smoothstep(0.5, 0.32, abs(f.y.sub(0.5)))), up = smoothstep(p.y.sub(0.05), p.y.add(0.03), lv.x), cap = smoothstep(0.03, 0.01, abs(lv.y.sub(p.y)));
+    const col = paint(hue.add(own.mul(0.3)).add(p.y.mul(0.25))), roof = step(0.999, p.y).oneMinus();
+    m.colorNode = col.mul(0.018).add(mix(col, vec3(1, 0.9, 0.7), 0.25).mul(pane).mul(up.mul(1.25).mul(step(0.16, k)).add(step(0.86, k).mul(0.3)))).add(col.mul(cap).mul(1.1)).mul(roof.mul(0.97).add(0.03)).mul(light).mul(smoothstep(0, 0.6, on.city));
+    return new THREE.Mesh(g, m);
   }
 
   // ------------------------------------------------------------------ the void
