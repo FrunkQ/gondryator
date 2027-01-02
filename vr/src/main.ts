@@ -6,6 +6,7 @@
 //   node dist/app.mjs --bench [--size 2000]          no headset: how long a frame takes on this card
 //   node dist/app.mjs --skycheck [--elements 45]     no headset: is the shared sky where each eye would have drawn it?
 //   node dist/app.mjs --bench --compare              ...and how long in each place, and with each background, by itself
+//   --train                                          the train instead of the Minterator (or look at its plate over the songs, or press T)
 //   --trace lists where the time of every late frame went (with a headset, real or stand-in)
 //   --solo flame holds one of the big single ideas on (solos.ts); --hurry 8 asks about your eyes eight times as soon
 //   --yaw 90 turns the head that many degrees right for the pictures
@@ -32,6 +33,8 @@ import { Song } from './song';
 import { Steady } from './steady';
 import { Detail } from './detail';
 import { MOST, Wall } from './wall';
+import { RidePick } from './ride-pick';
+import { TrainTrip } from './train-trip';
 import { PLACES } from './places';
 import { STAGES } from './shape';
 import { ELEMENTS } from '../../src/render/visualiser';
@@ -195,12 +198,15 @@ async function main() {
   Song.ready();
   const st = xr.start(w * 2, h, WANT_HZ);
   say(`Each eye ${w} x ${h}. Refresh: ${st.hz ? st.hz.toFixed(0) + ' Hz' : 'not told'}${st.rates.length ? ` (it can do ${st.rates.map((r: number) => Math.round(r)).join(', ')})` : ''}`);
-  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
+  say('Keys in this window: N next test, E eyes on or off, F face forward, G the stage (as the song goes, or one you hold), T the other ride, S choose a song, + and - eye speed, D detail, P play even behind a menu, Q quit.\n');
   lids = new Lids(say);
   const wall = choose ? new Wall(detail) : null;
+  // The train (train-trip.ts) is a ride of its own, with its own way of drawing: while there is a trip, the frame is its.
+  const ride = new RidePick(flag('--train') || !choose ? null : here('ride.json'), say); if (flag('--train')) ride.at = 1;
+  let trip: TrainTrip | null = null, trainAt = 0;
   let choosing = !!wall, songs = false;
   if (wall) {
-    scene.add(wall.group);
+    scene.add(wall.group); wall.group.add(ride.group);
     for (const f of await music.near(MOST - 1)) await wall.add(f);
     if (wall.size < 4) await wall.add(undefined);
     void music.far(wall.room, f => { void wall.add(f); });
@@ -209,7 +215,7 @@ async function main() {
   sign.write(title || 'Choose a song', 'Getting ready');
   let quit = false, next = 0, front = false, anyway = false;
   const keys = process.stdin;
-  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
+  if (keys.isTTY) { keys.setRawMode(true); keys.resume(); keys.on('data', b => { for (const c of String(b).toLowerCase()) { if (c === 'q' || c === '\u0003') quit = true; if (c === 'n') next++; if (c === 'e') eyesOn = !eyesOn; if (c === 'f') front = true; if (c === 's') songs = true; if (c === 't' && choosing) ride.set(ride.at + 1); if (c === 'g' && show) { const x = show.shape, i = x.hold ? STAGES.indexOf(x.hold) : -1; x.hold = STAGES[i + 1] ?? null; pace.news = `Stage: ${x.hold ?? 'as the song goes'}`; } if (c === '+' || c === '=') pace.nudge(1); if (c === '-') pace.nudge(-1); if (c === 'p') anyway = true; if (c === 'd') { detail.step(); pace.news = `Detail: ${detail.name}`; } } }); }
   process.on('SIGINT', () => { quit = true; });
   let preparing: Promise<void> | null = null, failed: unknown = null, playing = false, idle = false, last = 0, left = 0, part = 1, warm = 12, signUntil = Infinity, busyUntil = 0;
   const stats = new Stats(), runFor = Number(value('--run') ?? 0) * 1000, began = performance.now();
@@ -221,6 +227,7 @@ async function main() {
     if (how && how !== was) { say(how); was = how; }
     if (now === ours) return;
     ours = now; stats.skip();
+    if (trip) { if (now) trip.carryOn(); else trip.hold(); }
     if (now && !playing) front = true; // (you may have put it on, sat down or turned round since it was last ours)
     if (playing) { if (now) { song.carryOn(); signUntil = 0; } else { song.hold(); sign.write('Close the menu to go on', title); signUntil = Infinity; } }
     else sign.write(now ? title : 'Close the menu to begin', now ? 'Getting ready' : title);
@@ -254,15 +261,32 @@ async function main() {
     if (f.pressed[0]) { if (pace.asking) pace.answer(true); else next++; }
     if (f.pressed[1] && !choosing) { if (pace.asking) pace.answer(false); else eyesOn = !eyesOn; }
     const look = lookOf(f, dt), wall_ = t0 / 1000, blink = lids!.update(f.gaze.length > 0); headAt.set(f.head[0], f.head[1], f.head[2]).applyMatrix4(faceInv);
+    if (trip) {
+      // (The plain gaze: the train settles it in its own way. Held through nothing: a blink is a blink.)
+      const g = eyesOn && f.gaze.length && !lids!.down ? p.set(f.gaze[0], f.gaze[1], f.gaze[2]).normalize().transformDirection(faceInv) : null, t1 = performance.now();
+      const gap = t0 - trainAt; trainAt = t0; part = trip.pace.part;
+      const over = trip.frame(f, dt, part, look, g ? { yaw: Math.atan2(g.x, -g.z), pitch: Math.asin(Math.max(-1, Math.min(1, g.y))) } : null, headAt, faceInv, !!ours);
+      if (!trip.standing) { sign.write(title, trip.wait); sign.face(0); sign.fade(1); draw(f, part); } // (nothing of the railway to see yet)
+      next = 0; stats.scenes.add('the train');
+      const t2 = performance.now(), behind = xr.show(shown); ended = performance.now(); parts.think = t1 - t0; parts.draw = t2 - t1; parts.show = ended - t2;
+      stats.frame(t0, f.period, t2 - t0, !!g, part, behind, false);
+      const news = trip.away && ours ? trip.pace.frame(f.period, gap / 1000, (t2 - t0) / 1000) : null; if (news) say(news);
+      if (over || ((songs || f.pressed[3]) && wall)) { trip.close(); trip = null; part = 1; songs = false; if (!wall) { quit = true; } else { (song as any) = undefined; title = ''; choosing = wall.group.visible = true; wall.again(); sign.fade(0); say('Choosing again'); } }
+      await tick(); continue;
+    }
+    if (!choosing && ride.id === 'train' && !playing) { trip = new TrainTrip(device, both, out, w, h, song, hear(song), say); xr.show(undefined); await tick(); continue; }
     if (choosing && wall) {
       if (!preparing) { preparing = prepare(blank).then(() => { show!.group.visible = false; reuse = new Reuse(show!, blank); }); preparing.catch(e => { failed = e; }); }
-      const c = ours ? wall.update(dt, eyesOn ? look.raw : null, eyesOn && look.eye!.w > 0, look, headAt, blink, f.pressed.some(Boolean)) : null;
+      const press = f.pressed.some(Boolean), seesEyes = eyesOn && look.eye!.w > 0;
+      const onRide = !!ours && !wall.busy && ride.update(dt, seesEyes ? look.raw : look, headAt, press); // (at the plates, not at a song)
+      const c = ours ? wall.update(dt, eyesOn && !onRide ? look.raw : null, seesEyes || onRide, look, headAt, blink, press && !onRide) : null;
       if (ours && t0 > toldAt) { toldAt = t0 + 3000; const d = (x: number) => Math.round((x * 180) / Math.PI), r = look.raw; say(`  eyes ${r ? `${d(r.yaw)} right, ${d(r.pitch)} up` : 'not seen'}; head ${d(look.yaw)} right, ${d(look.pitch)} up, moved ${headAt.toArray().map(x => x.toFixed(2)).join(' ')} m; looking at ${wall.looking}; lids ${lids!.range}`); }
       if (c) { say(`Chosen: ${c.title}`); open(c.file).then(() => hear(song)).then(() => { chosen = true; }, e => { say(`That song can't be played: ${e.message ?? e}`); wall.spoil(); }); }
       // (The slow first drawing of each thing, out of sight: the wall is drawn over it.)
       if (reuse && warm-- > 0) { const s = show as unknown as CalmShow; s.group.visible = s.warming = true; wall.group.visible = false; s.update(-0.1, dt, look, false); draw(f, part); s.group.visible = s.warming = false; wall.group.visible = true; }
       next = 0; songs = false; stats.restart();
       sign.fade(ours ? 0 : 1); draw(f, part); xr.show(shown); ended = performance.now();
+      if (chosen && ride.id === 'train') { chosen = choosing = wall.group.visible = false; await tick(); continue; }
       if (chosen && reuse && warm <= 0) { chosen = choosing = wall.group.visible = false; (reuse as Reuse).take(song); (show as unknown as CalmShow).group.visible = true; sign.face(look.yaw); }
       await tick(); continue;
     }

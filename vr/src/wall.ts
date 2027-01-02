@@ -54,6 +54,8 @@ export class Wall {
   }
   get room() { return MOST - this.cards.length; }
   get size() { return this.cards.length; }
+  /** A song has been chosen and is being got ready. */
+  get busy() { return !!this.taken; }
   /** What is being looked at, for the log. */
   get looking() { return this.cards[this.on]?.title ?? 'nothing'; }
 
