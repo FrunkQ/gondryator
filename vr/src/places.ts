@@ -54,7 +54,7 @@ export const PLACES: { name: string; parts: readonly string[]; tile: number; rea
   { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },
   { name: 'still water', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'horizon', only: 'finale', backs: [''] },
   // And the show's own backgrounds, to stand inside (src/render/solid-forms.ts): with a piece of floor to stand on, and the thing itself all round, below you too.
-  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : f.name === 'circuits' ? 'circuit' : f.name === 'meadow' || f.name === 'desert' ? 'horizon' : 'inside') as Stage, ...(f.name === 'circuits' ? { backs: [GALAXY] } : f.name === 'meadow' ? { backs: [RANGE] } : f.name === 'desert' ? { backs: [GALAXY, ''] } : {}), ...ROUND[f.name] })),
+  ...FORMS.filter(f => f.where === 'round').map(f => ({ name: `the ${f.name}`, parts: [f.name], round: true, stage: (f.name === 'LED wall' ? 'floor' : f.name === 'circuits' ? 'circuit' : f.name === 'reef' ? 'sea' : f.name === 'meadow' || f.name === 'desert' ? 'horizon' : 'inside') as Stage, ...(f.name === 'circuits' ? { backs: [GALAXY] } : f.name === 'meadow' ? { backs: [RANGE] } : f.name === 'desert' ? { backs: [GALAXY, ''] } : {}), ...ROUND[f.name] })),
   // (The kaleidoscope again, with solid things thrown about inside it.)
   { name: 'the kaleidoscope with the tumble in it', parts: ['fractal kaleidoscope', 'tumble'], round: true, ...ROUND['fractal kaleidoscope'], wild: 0.8, stage: 'inside', solid: true, often: 0.25 },
 ];

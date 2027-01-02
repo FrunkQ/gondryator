@@ -422,7 +422,7 @@ export class CalmShow {
   private voice(t: number, pitch: number, vel: number, stay: number) {
     const r = Math.random, { at } = this, stage = PLACES[this.fill.place].stage, hue = this.vis.palHue().hue, yaw = at.yaw + (r() - 0.5) * 2.4, el = Math.max(-0.1, Math.min(0.95, ((pitch - 60) / 30) * 0.6 + 0.1 + (r() - 0.5) * 0.25));
     const sp = { t0: t, pop: 0.3, grow: 0, wobble: 0, vAz: 0, vEl: 0, spin: 0, az: yaw, el, hue, sat: 0.7, vel };
-    if (PLACES[this.fill.place].name === 'the reef') return; // (no galaxies nor lanterns in the sea)
+    if (stage === 'sea') return; // (no galaxies nor lanterns in the sea)
     if (stage === 'space' || (stage === 'circuit' && r() < 0.4) || (stage === 'inside' && r() < 0.5)) {
       // (None in front of the planet and its rings: those go as far below as they were above.)
       let up = stage === 'space' ? el - 0.25 + (r() - 0.5) * 0.9 : el; const off = Math.atan2(Math.sin(yaw - 0.43), Math.cos(yaw - 0.43)); if (this.fill.back.includes('planets') && Math.hypot(off * Math.cos(up), up - 0.48) < 0.68) up = -0.28 - r() * 0.5;

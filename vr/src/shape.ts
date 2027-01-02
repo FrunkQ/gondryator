@@ -23,7 +23,7 @@ import { findBreaks } from '../../src/score/breaks';
 import { sampleEnvelope, sectionAt, type Score } from '../../src/score/types';
 import { suits } from './grades';
 
-export const STAGES = ['floor', 'horizon', 'circuit', 'space', 'inside'] as const;
+export const STAGES = ['floor', 'horizon', 'circuit', 'sea', 'space', 'inside'] as const;
 export type Stage = (typeof STAGES)[number];
 /** What this needs to know about a place: how lively it is (0 to 1), and `only`: kept for the finale. `solid`: full of plain shapes. */
 export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
