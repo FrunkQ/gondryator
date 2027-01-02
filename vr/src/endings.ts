@@ -10,6 +10,8 @@
 // Its other three, the television, the burning film and the cassette, do it to the whole picture, and a headset should
 // not have its whole picture squeezed, melted or carried off.
 //
+// A song has the stars, or now and then one of the others (shape.ts). The llama and the lamp also come in the middle of a song, where it is quiet.
+//
 // Each takes the time from the last note (`bow`) to when the lights are out (`close`). Nothing here comes towards you.
 import * as THREE from 'three/webgpu';
 import {
@@ -22,7 +24,7 @@ import { FLOOR, addsLight } from './room';
 export const ENDINGS = ['the stars', 'the ball', 'the llama', 'the lamp'] as const;
 export type Ending = (typeof ENDINGS)[number];
 /** Where each of them is (places.ts). How long they last is LASTS in shape.ts. */
-export const AFTER = ['the deep', 'the empty floor', 'still water', 'still water'];
+export const AFTER: Record<Ending, string> = { 'the stars': 'the deep', 'the ball': 'the empty floor', 'the llama': 'still water', 'the lamp': 'still water' };
 
 const TAU = Math.PI * 2, BLOBS = 9;
 const ease = (x: number) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };

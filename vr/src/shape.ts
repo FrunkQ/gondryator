@@ -16,7 +16,8 @@
 // changed and a step stronger, and a song keeps to a handful of each. Where the drums drop out there is only space and
 // galaxies, with nothing in front, and the ground comes back on the hit that ends it. The finale is the floor with
 // everything on it, then the kaleidoscope full of solid things, and on the last note it all bursts and an ending follows:
-// each song has the next one of ENDINGS (endings.ts). What is how intense, and so belongs where, is in grades.ts.
+// the stars, and every other song a staged one (endings.ts). Two of those come in the middle of a song too, where it is quiet, and
+// on the hit that ends the emptiest stretch a mushroom cloud may go up (blast.ts). What is how intense, and so belongs where, is in grades.ts.
 //
 // (Nothing here draws, or knows about three.js.)
 import { findBreaks } from '../../src/score/breaks';
@@ -28,7 +29,7 @@ export type Stage = (typeof STAGES)[number];
 /** What this needs to know about a place: how lively it is (0 to 1), and `only`: kept for the finale. `solid`: full of plain shapes. */
 export interface Venue { name: string; stage: Stage; wild: number; only?: 'finale'; solid?: boolean; often?: number; backs?: readonly string[] }
 type Role = 'opening' | 'groove' | 'lift' | 'break' | 'finale' | 'tail';
-export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number; /** What the song calls this part: acts with the same theme look alike. */ theme: string; /** Its first time, its second... */ take: number; /** Nothing in front: only space, and galaxies. */ bare: boolean }
+export interface Act { a: number; b: number; role: Role; /** How much goes on, before the winding up and letting go. */ base: number; place: number; back: string; guest: string | null; /** When the guest comes and goes. */ from: number; to: number; /** What the song calls this part: acts with the same theme look alike. */ theme: string; /** Its first time, its second... */ take: number; /** Nothing in front: only space, and galaxies. */ bare: boolean; /** One big scene that has it to itself (blast.ts, endings.ts). */ scene: string | null }
 export interface Now { act: Act; index: number; level: number; /** The lights, which go down after the last note. */ light: number }
 
 const clamp = (x: number, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -44,8 +45,12 @@ export class Shape {
   /** The song's last real note, and when the finale starts. */
   bow = Infinity; finale = Infinity;
   lifts: { t: number; size: number }[] = [];
-  /** Which of the endings this song has (a number, for whoever keeps the list), and when the last light is out. */
-  ending = Math.floor(Math.random() * 1000);
+  /** Goes up by one with each song, and says whose turn it is. */
+  private turn = Math.floor(Math.random() * 1000); private plays = 0;
+  /** Hold this ending. */ end: string | null = null;
+  /** The staged scene that a quiet part of this song may have, and how the song ends. */
+  get interlude() { return this.turn % 4 < 2 ? 'the llama' : 'the lamp'; }
+  get ending(): string { return this.end ?? (this.turn % 2 === 0 ? 'the stars' : this.turn % 4 === 1 ? 'the ball' : 'the llama'); }
   get close() { const end = this.score.track.durationSec; return this.bow < Infinity ? Math.max(end, this.bow + LASTS) : end + 3.5; }
   /** Keep to one stage, or null for the song to choose. */
   hold: Stage | null = null;
@@ -54,10 +59,10 @@ export class Shape {
   /** The places the last song had, which this one leaves alone if it can, and the ones it has. */
   private past = new Set<number>(); private mine = new Set<number>();
   private read_ = -1; private key = '';
-  constructor(private score: Score, private venues: readonly Venue[], private seed = 1, /** The place for each ending. */ private after: readonly string[] = ['the deep']) {}
+  constructor(private score: Score, private venues: readonly Venue[], private seed = 1, /** The place for each ending. */ private after: Record<string, string> = {}) {}
 
   /** Forget the last song. */
-  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.ending++; this.past = this.mine; }
+  reset(seed: number) { this.acts = []; this.key = ''; this.read_ = -1; this.seed = seed; this.turn++; this.plays++; this.past = this.mine; }
 
   /** Where the song is in all this. Plans it again when more of the song has been heard. */
   at(s: number): Now {
@@ -143,10 +148,14 @@ export class Shape {
       // Nothing but space and galaxies: where the drums are gone a while (the longest time of all, and one more), and once where a part comes round for the third time.
       const gap = !!gone && a >= gone.a - 1 && a < gone.b - 1, other = !gap && emptied < 2 && (breaks.some(x => x.b - x.a > 11 && Math.abs(x.a - a) < 1) || (c.role === 'break' && b - a > 15)) && !acts.some(x => x.bare && a - x.b < 40), third = plain && !inBreak && take >= 3 && c.role !== 'lift' && emptied < 2 && b - a > 12 && !acts.some(x => x.bare && a - x.b < 40);
       const space = gap || other || third;
+      // The big one, in two songs of three: on the hit that ends the emptiest stretch. And once, where it is quiet but not empty, a sunset or a lamp.
+      const scene = before ? before.scene : this.hold || !plain ? null : gone && !inBreak && Math.abs(a - gone.b) < 1.5 && b - a > 11 && this.plays % 3 !== 2 ? 'the blast'
+        : !space && a > 20 && b - a > 14 && (c.role === 'break' || (c.role === 'groove' && p > 0.3 && base < 0.33)) && !acts.some(x => x.scene === this.interlude) ? this.interlude : null;
       let place: number;
       if (before) place = before.place;
       else if (c.role === 'finale' && !this.hold) place = last_?.role === 'finale' ? named('the kaleidoscope with the tumble in it') : named('the finale');
-      else if (c.role === 'tail' && !this.hold) place = named(this.after[this.ending % this.after.length]);
+      else if (c.role === 'tail' && !this.hold) place = named(this.after[this.ending] ?? 'the deep');
+      else if (scene) place = named('still water');
       else if (space && !this.hold) place = named(emptied % 2 ? 'the void' : 'the deep');
       else if (known && known.place !== last_?.place && V[known.place].stage !== 'space' && (!this.hold || V[known.place].stage === this.hold)) place = known.place;
       else {
@@ -161,7 +170,7 @@ export class Shape {
       const bare = before?.bare ?? (space && V[place].stage === 'space' && !this.hold); if (bare) emptied++;
       used[place]++; stood.set(V[place].stage, (stood.get(V[place].stage) ?? 0) + 1); last.unshift(place); last.length = Math.min(3, last.length);
       // Every other part or so has a guest, which comes back with it; never the loud ones, nor the very beginning. Before a lift, the dust that is on its way to it.
-      let guest: string | null = null, from = a + 1, to = from + GUEST; const mirrors = V[place].name.includes('kaleidoscope'), room = b - a > 13 && plain && !bare && c.role !== 'opening' && (!V[place].solid || mirrors);
+      let guest: string | null = null, from = a + 1, to = from + GUEST; const mirrors = V[place].name.includes('kaleidoscope'), room = b - a > 13 && plain && !bare && !scene && c.role !== 'opening' && (!V[place].solid || mirrors);
       if (before) ({ guest, from, to } = before);
       else if (room) {
         const again = known?.guest && last_?.guest !== known.guest && (!mirrors || BIG.includes(known.guest)) ? known.guest : null;
@@ -174,14 +183,14 @@ export class Shape {
         if (guest === 'the appointment') { from = Math.max(a + 1, b - GUEST); to = b + 3; }
         if (guest) asked.set(guest, (asked.get(guest) ?? 0) + 1);
       }
-      if (known) { known.takes++; known.guest ??= guest; } else if (plain) themes.set(key, { place, guest, takes: 1 });
+      if (scene) {} else if (known) { known.takes++; known.guest ??= guest; } else if (plain) themes.set(key, { place, guest, takes: 1 });
       const backs = V[place].backs ?? [''], back = before?.back ?? backs[(used[place] - 1 + Math.floor(this.seed % 7)) % backs.length];
-      acts.push({ a, b, role: c.role, base, place, back, guest, from, to, theme: key, take, bare });
+      acts.push({ a, b, role: c.role, base, place, back, guest, from, to, theme: scene ?? key, take, bare, scene });
     });
     this.mine = own;
     this.acts = acts; if (sc.final) this.tell?.(`The plan for ${sc.track.title}:\n${this.story}`);
   }
 
   /** The whole plan, a line to an act. */
-  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}${x.bare ? '; nothing in front' : ''}   [${x.theme}${x.take > 1 ? `, time ${x.take}` : ''}]`).join('\n'); }
+  get story() { const t = (x: number) => x > 9e8 ? '...' : `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`; return this.acts.map(x => `  ${t(x.a)} ${x.role.padEnd(8)} ${'#'.repeat(Math.round(this.level(x.a + Math.min(6, (x.b - x.a) / 2), x) * 20)).padEnd(21)}${this.venues[x.place].stage.padEnd(8)} ${this.venues[x.place].name}${x.back ? `, ${x.back} behind` : ''}${x.guest ? `; ${x.guest} at ${t(x.from)}` : ''}${x.bare ? '; nothing in front' : ''}${x.scene ? `; ${x.scene.toUpperCase()}` : ''}   [${x.theme}${x.take > 1 ? `, time ${x.take}` : ''}]`).join('\n'); }
 }
