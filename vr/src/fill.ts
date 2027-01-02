@@ -29,6 +29,7 @@ const TAU = Math.PI * 2, BANDS = 24, BLOCKS = 18, TOWERS = 48;
 /** Bands: 0-5 the bass, 6-19 the tune from low to high, 20 kick, 21 snare, 22-23 hats. */
 const KICK = 20, SNARE = 21, HATS = 22;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+const WET = ['pool', 'wet pavement'];
 const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void', 'city', 'deep', ...FORMS.filter(f => f.where === 'round').map(f => f.name)];
 type Part = string;
 
@@ -60,6 +61,8 @@ export class Fill {
   detail = 1; /** The most there may be of it (the detail you chose). */ most = 1; private flash = uniform(1); private flash2 = uniform(1);
   /** The floor, in place of plain dark glass. */
   readonly ground: THREE.Mesh;
+  /** Is there another floor than the tiles? (floors.ts; it is named with what stands behind, since it goes all the way out there.) */
+  get wet() { return WET.some(w => this.back.split('+').includes(w)); }
   /** How much of the floor is there: in one place it goes, a tile at a time, and comes back. */
   get floor() { return 1 - this.gone.value; }
   private gone = uniform(0);
@@ -103,8 +106,9 @@ export class Fill {
     // (Another size of tile, or another kind of ground, comes in while it is dark.)
     const lake = here.stage === 'floor' ? 0 : 1;
     if (this.size.value !== here.tile || this.lake.value !== lake) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) { this.size.value = here.tile; this.lake.value = lake; } } else F.value = Math.min(1, F.value + dt / 0.25);
-    this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach ? -dt / 0.9 : dt / 1.8)));
-    if (here.reach) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
+    // (Wet pavement, or a pool, in place of the tiles: they go one at a time, and it is there underneath.)
+    const wet = this.wet; this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach && !wet ? -dt / 0.9 : dt / 1.8)));
+    if (here.reach && !wet) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
     // Something big, or a new phrase in the same place: up they go, to land four beats later.
     leap ||= lifts.some(l => l.size > 0.3 && l.t <= s && l.t > s - 0.1); if (leap && this.up.to < s) { const next = score.beats.filter(b => b.t > s + 0.2).slice(0, 4).pop(); this.up = { from: s, to: Math.min(s + 3, next?.t ?? s + 2) }; }
     const u = (s - this.up.from) / (this.up.to - this.up.from); this.air.value.set(u > 0 && u < 1 ? u : 0, 1);

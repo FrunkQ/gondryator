@@ -27,10 +27,10 @@ import { FLOOR, Room, addsLight } from './room';
 import { AROUND } from './skins';
 import { PLACES } from './places';
 import { Blast } from './blast';
-import { ATOM, Payoffs } from './payoffs';
+import { ATOM, Payoffs, RAIN } from './payoffs';
 import { AFTER, ENDINGS, Endings, type Ending } from './endings';
 import { suits } from './grades';
-import { Shape, type Now } from './shape';
+import { Shape, type Now, type Stage } from './shape';
 import { Skies } from './skies';
 import { Wash } from './wash';
 import { SOLOS, Solos, type Solo } from './solos';
@@ -53,7 +53,7 @@ const HEAVY = new Set<string>(SHOWPIECES.map(p => p.name));
 const allowed = (e: number) => !OUT.has(e);
 
 /** Stages it can rain on, and the places that have a sun of their own (which way it is). */
-const DAMP = ['floor', 'horizon', 'circuit', 'city'], SUNS: Record<string, THREE.Vector3> = { 'the desert': new THREE.Vector3(-0.66, 0.36, -0.42) };
+const DAMP: Stage[] = ['floor', 'horizon', 'circuit', 'city'], SUNS: Record<string, THREE.Vector3> = { 'the desert': new THREE.Vector3(-0.66, 0.36, -0.42) };
 
 export const TESTS = ['the show', 'test 1: bursts everywhere', 'test 2: the same bursts, one centre', 'test 3: one centre, with fixed stars', 'eye check'] as const;
 
@@ -141,15 +141,15 @@ export class CalmShow {
   /** Is this a place, or a moment, for plain solid shapes in numbers? */
   get solids() { const p = PLACES[this.fill.place]; return !!p.solid || this.now.level > 0.85; }
   /** What comes after the last note, if it has. */
-  readonly endings = new Endings(); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
+  readonly endings = new Endings(this.fill.scene3); get ending(): Ending | null { return this.now.act.role === 'tail' && this.mode === 0 ? this.shape.ending as Ending : null; }
   readonly blast = new Blast(this.fill.scene3); /** The one big scene of this part of the song, if it has one. */ get scene() { return this.mode === 0 && !this.pin && !this.warming ? this.now.act.scene : null; }
   /** What is set up and pays off: the rain and its rainbow, the atom and its cloud. */
   readonly payoffs = new Payoffs();
   private wheels: any; private lanterns: any; private beams: any;
 
   constructor(private score: Score) {
-    this.shape = new Shape(score, PLACES, 1, { ...AFTER, [ATOM]: 'still water' }); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp or stars)
-    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
+    this.shape = new Shape(score, PLACES, 1, { ...AFTER, [ATOM]: 'still water' }); if (process.env.END) this.shape.end = ENDINGS.find(e => e.endsWith(process.env.END!)) ?? null; // (END=llama, ball, lamp, set, film, cassette or stars)
+    this.shape.families = [{ name: ATOM, seeds: 3, at: process.env.PAY === 'atom' ? 'drop' : process.env.PAY === 'last' ? 'last note' : 'either' }, { name: RAIN, seeds: 2, at: 'drop', subtle: true, times: 2, winds: 20, stages: DAMP }]; if (['atom', 'last'].includes(process.env.PAY!)) this.shape.pay = ATOM; // (PAY=atom holds the atom with its cloud on a drop, PAY=last on the last note, PAY=rain starts the rain at once)
     this.shape.hold = (process.env.STAGE as any) ?? null; this.now = this.shape.at(0); // (STAGE=space holds one stage)
     // The show thinks a camera sits at the middle of the room: yours are drawn from where your eyes really are.
     this.cam = new THREE.PerspectiveCamera();
@@ -301,7 +301,7 @@ export class CalmShow {
   private trim(s: number) {
     const v = this.vis, cur = v.current; if (!cur || this.pin || cur.solo || s - this.trimmed < 2.5 || this.now.act.bare || this.now.act.scene || this.now.act.role === 'tail') return;
     const n = this.room_, have = cur.elements.length; if (Math.abs(n - have) < 1) return;
-    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
+    this.trimmed = s; const more = n > have ? v.orchestrate(s, (e: number) => e > 0 && !cur.elements.includes(e) && suits(ELEMENTS[e].name, this.now.level) > 0.5 && !(this.payoffs.atom.showing && Room.figure(e)) && (this.book.size < 9 || this.book.has(e) || this.now.act.role === 'finale')).filter((e: number) => e > 0 && !cur.elements.includes(e) && !(PAINT.has(e) && cur.elements.some((x: number) => PAINT.has(x)))) : [];
     const els = n > have ? [...cur.elements, ...more.slice(0, 1)] : cur.elements.slice(0, have - 1); if (els.length === have) return;
     this.scenes--; this.fixed = els; v.applyScene(cur); this.fixed = null;
   }
@@ -365,7 +365,7 @@ export class CalmShow {
       const solo = this.solos.update({ s, dt, score, frontier, lifts: vis.lifts, notes: vis.noteAct, hue: this.roomHue, light: running || this.warming ? 0.75 + vis.arcLvl * 0.4 : 0.4, warming: this.warming, rest: this.ending === 'the ball' ? Math.min(1, Math.max(0.001, (s - this.shape.bow) / (this.shape.close - 1 - this.shape.bow))) : 0 });
       V.dim.value = Math.max(V.dim.value, solo * 0.4);
       this.fill.detail = this.warming ? 1 : this.amount; this.fill.most = this.detail; this.fill.level = this.now.level; this.fill.update(s, dt, score, running ? frontier : 0, this.roomHue, (running || this.warming ? 0.7 + this.now.level * 0.45 : 0.4) * dark, this.warming, this.at, vis.lifts);
-      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * this.fill.floor, this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
+      const round = this.fill.round; this.skies.update(dt, V, vis.weights, (1 - round) * (this.fill.wet ? 1 : this.fill.floor), this.fill.back, this.warming); if (!this.pin) { Skies.hush(V, DOME, round); vis.dome.visible = round < 0.98 || this.warming; } // (inside one of the show's own backgrounds, nothing is painted behind it, and the card has that much less to do)
       this.wash.want = this.ending || this.scene ? 'none' : (process.env.WASH as any) ?? null; this.wash.update(s, running ? dt : 0, score, this.roomHue);
       U.kick.value *= 0.3;
     }
