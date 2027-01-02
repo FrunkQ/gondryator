@@ -7,9 +7,10 @@
 //
 // All of it stays where it opens (see calm.ts): things turn, swell and fade in their own place.
 import * as THREE from 'three/webgpu';
-import { abs, cameraPosition, dot, max, normalWorld, normalize, positionGeometry, positionWorld, pow, smoothstep, vec3 } from 'three/tsl';
+import { abs, attribute, cameraPosition, dot, max, normalWorld, normalize, positionGeometry, positionWorld, pow, smoothstep, uniform, varying, varyingProperty, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from '../../src/render/shaders';
+import { AROUND, deal, skin } from './skins';
 
 /** Light is only ever added, and the sky still shows through it (a solid thing's alpha is what hides the sky: glass.ts). */
 export function addsLight(m: any) {
@@ -23,6 +24,12 @@ export function solid() {
   const m = new THREE.MeshBasicNodeMaterial(), n = normalWorld, L = vec3(0.35, 0.82, 0.45), v = normalize(cameraPosition.sub(positionWorld));
   const lit = dot(n, L).mul(0.5).add(0.5), rim = pow(max(abs(dot(n, v)).oneMinus(), 0), 3), shine = pow(max(dot(n, normalize(v.add(L))), 0), 48);
   m.colorNode = vec3(lit.mul(lit).mul(0.85).add(0.06).add(rim.mul(0.8)).add(shine.mul(1.6)));
+  return m;
+}
+/** Something solid in a skin (skins.ts): `kind` says which. Its colour comes with each copy, and how bright its note is with that. */
+export function skinned(kind: any, middle: any = null) {
+  const m = new THREE.MeshBasicNodeMaterial(), ic: any = varyingProperty('vec3', 'vInstanceColor');
+  m.colorNode = (skin as any)(kind, normalWorld, positionGeometry, ic, middle ? normalize(positionWorld.sub(middle)) : normalWorld).div(max(ic, 0.02)); // (three.js multiplies by the copy's colour afterwards)
   return m;
 }
 export const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => {
@@ -42,9 +49,11 @@ const OPEN = 0.3, SHUT = 0.7;
 export class Things {
   readonly mesh: THREE.InstancedMesh;
   private items: (Thing | null)[]; private next = 0;
-  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private s = new THREE.Vector3(); private c = new THREE.Color();
-  constructor(g: THREE.BufferGeometry, private count: number) { this.mesh = many(g, solid(), count); this.items = new Array(count).fill(null); }
-  add(x: Thing) { this.items[this.next] = x; this.next = (this.next + 1) % this.count; }
+  private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private s = new THREE.Vector3(); private c = new THREE.Color(); private skins: THREE.InstancedBufferAttribute; private n = 0;
+  constructor(g: THREE.BufferGeometry, private count: number) {
+    g.setAttribute('aSkin', this.skins = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4)); const a: any = varying(attribute('aSkin', 'vec4') as any, 'vSkin'); this.mesh = many(g, skinned(a.w, a.xyz), count); AROUND.worn.push(this.mesh); this.items = new Array(count).fill(null);
+  }
+  add(x: Thing) { this.items[this.next] = x; this.skins.setXYZW(this.next, x.at.x, x.at.y, x.at.z, deal(this.n++)); this.skins.needsUpdate = true; this.next = (this.next + 1) % this.count; }
   clear() { this.items.fill(null); }
   get any() { return this.items.some(Boolean); }
   update(s: number) {
@@ -102,7 +111,7 @@ export class Room {
   readonly shards = new Things(new THREE.OctahedronGeometry(1, 0).scale(0.55, 1.35, 0.55), 48);
   /** The bass, in turn: a hoop, a knot, the frame of a box, a spool. */
   readonly bass = [new THREE.TorusGeometry(1, 0.13, 14, 48), new THREE.TorusKnotGeometry(0.72, 0.17, 96, 10), frame(), new THREE.LatheGeometry([[0, -0.9], [0.85, -0.9], [0.9, -0.7], [0.3, -0.45], [0.24, 0], [0.3, 0.45], [0.9, 0.7], [0.85, 0.9], [0, 0.9]].map(([x, y]) => new THREE.Vector2(x, y)), 28)].map(g => new Things(g, 8));
-  private beads = many(new THREE.IcosahedronGeometry(1, 1), solid(), BEADS);
+  private beadSkin = uniform(0); private beads = many(new THREE.IcosahedronGeometry(1, 1), skinned(this.beadSkin), BEADS);
   private beams: THREE.InstancedMesh;
   private shape = 49; private from = 49; private morph = 1; private size = 0;
   private centre = new THREE.Vector3(0, 0, -12); private big = 4;
@@ -116,7 +125,7 @@ export class Room {
     light.colorNode = vec3(smoothstep(1.0, 0.05, positionGeometry.y).mul(1.5));
     this.beams = many(tube, light, 35);
     this.group.add(this.gems.mesh, this.shards.mesh, ...this.bass.map(b => b.mesh), this.beads, this.beams);
-    this.place(0, 0);
+    AROUND.worn.push(this.beads); this.place(0, 0);
   }
   get meshes() { return this.group.children; }
   /** Is this element one of the figures? */
@@ -126,7 +135,7 @@ export class Room {
   /** A new scene: the figure and the lasers take new places round where you are looking (only while something else flashes). */
   place(yaw: number, pitch: number) {
     // (Now across a room, now across a square, now as big as a building on the far side of a valley.)
-    const d = [11, 26, 6, 48][this.n++ % 4];
+    this.beadSkin.value = [0, 1, 3, 0, 2, 6][this.n % 6]; const d = [11, 26, 6, 48][this.n++ % 4];
     this.big = d * 0.34;
     this.centre.set(Math.sin(yaw), Math.max(0.02, Math.min(0.35, pitch + 0.12)), -Math.cos(yaw)).multiplyScalar(d);
     this.centre.y = Math.max(this.centre.y, FLOOR + this.big * 1.35); // (clear of the ground)

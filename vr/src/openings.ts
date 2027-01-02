@@ -131,11 +131,11 @@ export class Openings {
   /** How many are open now or about to be. */
   get count() { return this.items.filter(Boolean).length; }
 
-  /** One more, for the note at `t`: to one side of where you are looking (`yaw`) or behind you, never in the middle, and clear of the others and of `avoid`. Without `views`, none that needs the show drawn again. */
+  /** One more, for the note at `t`: in view but to one side of where you are looking (`yaw`), never in the very middle, and clear of the others and of `avoid`. Without `views`, none that needs the show drawn again. */
   add(t: number, stay: number, yaw: number, pitch: number, avoid: THREE.Vector3 | null, views = true) {
     const r = Math.random, dir = (a: number, e: number) => new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)), taken = [...this.items.filter(Boolean).map(x => x!.at.clone().normalize()), ...(avoid ? [avoid.clone().normalize()] : [])];
     let best = dir(yaw, 0.1), room = -1;
-    for (let i = 0; i < 10; i++) { const d = dir(yaw + (r() < 0.5 ? -1 : 1) * (0.5 + 1.5 * r() ** 1.5), Math.max(-0.05, 0.28 + (r() - 0.5) * 0.9)), near = taken.length ? Math.min(...taken.map(q => q.angleTo(d))) : 9; if (near > room) { room = near; best = d; } }
+    for (let i = 0; i < 10; i++) { const d = dir(yaw + (r() < 0.5 ? -1 : 1) * (0.2 + 0.8 * r() ** 1.4), Math.max(-0.1, pitch * 0.5 + 0.12 + (r() - 0.5) * 0.6)), near = taken.length ? Math.min(...taken.map(q => q.angleTo(d))) : 9; if (near > room) { room = near; best = d; } }
     if (room < 0.3) return;
     const d = 5 * Math.pow(5, r()), size = 0.23 * Math.pow(d, 0.86) * (0.8 + r() * 0.55), at = best.multiplyScalar(d); at.y = Math.max(at.y, -1.4 + size);
     // (Facing you, but not quite: a little turned and leant, like a picture somebody knocked.)
@@ -167,7 +167,7 @@ export class Openings {
   /** Draw what the mirrors and the far views show, before the eyes are drawn: by turns, so never more than one small picture a frame. */
   views(renderer: any, scene: THREE.Object3D, sky: THREE.Object3D, frame: number, all: boolean) {
     const which = all ? [0, 1] : this.busy[0] && this.busy[1] ? [frame % 2] : this.busy[0] ? [0] : this.busy[1] ? [1] : [];
-    if (!which.length) return;
+    if (!which.length) return false;
     const was = this.mesh.visible; this.mesh.visible = false;
     for (const i of which) {
       const v = i ? this.there : this.behind;
@@ -175,6 +175,6 @@ export class Openings {
       v.cam.updateMatrixWorld(); if (!i) this.turned.value.copy(v.cam.matrixWorldInverse);
       renderer.setRenderTarget(v.things); renderer.render(scene, v.cam); renderer.setRenderTarget(v.sky); renderer.render(sky, v.cam);
     }
-    renderer.setRenderTarget(null); this.mesh.visible = was;
+    renderer.setRenderTarget(null); this.mesh.visible = was; return true;
   }
 }

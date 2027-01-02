@@ -7,18 +7,21 @@
 //   the tumble      no ground but your own piece of floor: solid things all round that are thrown across from place to
 //                   place, each landing on a kick (we know when it comes, so they are thrown in time to be there)
 //   the works       clockwork as big as houses, every wheel moving on one tooth to the beat
+//   the void        the floor goes, tile by tile, and there is nothing under you but stars: near ones and far ones, three
+//                   small galaxies, and constellations drawn line by line by the notes. They keep still, so you do too
 //
 // You never move: what makes up a place flies apart as the next flies together, every piece its own way.
 // (A whole view that streamed one way would feel like travelling: see calm.ts.)
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, uniform, varying, varyingProperty, positionGeometry, normalGeometry, normalWorld, positionWorld, cameraPosition,
-  vec2, vec3, vec4, float, mix, max, min, abs, exp, pow, dot, sin, cos, atan, floor, fract, length, normalize, smoothstep, step, clamp,
+  vec2, vec3, vec4, float, mix, max, min, abs, exp, pow, dot, sin, cos, atan, floor, fract, length, normalize, smoothstep, step, clamp, reflect,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
-import { FLOOR } from './room';
+import { FLOOR, addsLight } from './room';
+import { AROUND, deal, skin } from './skins';
 
 const TAU = Math.PI * 2;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
@@ -30,6 +33,7 @@ export const PLACES = [
   { name: 'the tumble', parts: ['tumble', 'moons'], tile: 1.5, reach: 7, bright: 1, wild: 0.9 },
   { name: 'the garden', parts: ['garden'], tile: 0.5, reach: 900, bright: 0.45, wild: 0.2 },
   { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8 },
+  { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45 },
 ] as const;
 
 /** What they share with fill.ts. */
@@ -53,7 +57,7 @@ export class Places {
   private ptr = 0; private last = -1e9; private thrown = 0; private beat = 0;
   constructor(private S: Song_) {}
 
-  make(): Record<string, THREE.Mesh[]> { return { causeway: [this.causeway()], garden: [this.garden()], tumble: this.tumble(), works: [this.works()] }; }
+  make(): Record<string, THREE.Mesh[]> { return { causeway: [this.causeway()], garden: [this.garden()], tumble: this.tumble(), works: [this.works()], void: [this.stars(), this.lines()] }; }
 
   update(s: number, score: Score, frontier: number, kicks: number, bright: number, throwing: boolean) {
     const ev = score.events, beats = score.beats; this.now.value = s; this.kick.value.set(kicks, bright);
@@ -125,23 +129,23 @@ export class Places {
 
   // ------------------------------------------------------------------ the tumble
   private tumble() {
-    const { band, paint, hue, light, on, BANDS } = this.S, N = 150, F: number[] = [], T: number[] = [], B: number[] = [];
+    const { band, paint, hue, light, on, BANDS } = this.S, N = 104, F: number[] = [], T: number[] = [], B: number[] = [];
     for (let i = 0; i < N; i++) { const a = i * 2.39996, d = 7 * Math.pow(5, chance(i + 2)), y = FLOOR + 1 + chance(i + 5) * (3 + d * 0.75); F.push(Math.sin(a) * d, y, -Math.cos(a) * d, -99); T.push(Math.sin(a) * d, y, -Math.cos(a) * d, -99); B.push((i * 11) % BANDS, chance(i + 1), chance(i + 9), i); }
     const shapes = [new THREE.BoxGeometry(1.3, 1.3, 1.3), new THREE.IcosahedronGeometry(0.95, 0), new THREE.TorusGeometry(0.75, 0.3, 10, 24), new THREE.CylinderGeometry(0.1, 0.9, 1.5, 4)];
     this.from = new THREE.InstancedBufferAttribute(new Float32Array(F), 4); this.to = new THREE.InstancedBufferAttribute(new Float32Array(T), 4); for (const x of [this.from, this.to]) x.setUsage(THREE.DynamicDrawUsage);
     // (One list of places for all four shapes: each shape draws every fourth.)
     return shapes.map((s, q) => {
-      const g = copies(s, { aB: B }); g.setAttribute('aFrom', this.from); g.setAttribute('aTo', this.to);
-      const m = new THREE.MeshBasicNodeMaterial(), a = attribute('aFrom', 'vec4'), z = attribute('aTo', 'vec4'), b = attribute('aB', 'vec4'), n = varyingProperty('vec3', 'vNor'), glow = varyingProperty('float', 'vGlow');
+      const g = copies(s, { aB: B }); g.setAttribute('aSkin', new THREE.InstancedBufferAttribute(new Float32Array(Array.from({ length: N }, (_, i) => deal(Math.floor(i / 4) * 5 + q * 3))), 1)); g.setAttribute('aFrom', this.from); g.setAttribute('aTo', this.to);
+      const m = new THREE.MeshBasicNodeMaterial(), a = attribute('aFrom', 'vec4'), z = attribute('aTo', 'vec4'), b = attribute('aB', 'vec4'), n = varyingProperty('vec3', 'vNor'), glow = varyingProperty('float', 'vGlow'), kind = varying(attribute('aSkin', 'float'), 'vSkin'), where = varying(positionGeometry, 'vWhere'), round = varyingProperty('vec3', 'vRound');
       m.positionNode = Fn(() => {
         const u = clamp(this.now.sub(a.w).div(z.w.sub(a.w).max(0.1)), 0, 1).toVar(), k = u.mul(mix(float(1), u, 0.35)), hit = exp(max(this.now.sub(z.w), 0).mul(-4)).mul(step(1, u)).mul(step(0, z.w)), l = band(b.x).x, d = length(z.xyz);
         const at = mix(a.xyz, z.xyz, k).add(vec3(0, u.mul(u.oneMinus()).mul(d.mul(0.55).add(4)), 0)), t = this.now.mul(b.y.mul(0.5).add(0.15)), way = (v: any) => spin(v, t.add(u.mul(TAU)).add(b.z.mul(9)), t.mul(0.7).add(u.mul(TAU)).add(b.y.mul(9)));
         const mine = step(abs(fract(b.w.sub(q).div(4)).sub(0)), 0.01), size = d.mul(0.035).add(0.35).mul(b.z.mul(0.9).add(0.6)).mul(hit.mul(0.45).add(l.mul(0.25)).add(1)).mul(grown(on.tumble)).mul(mine);
-        glow.assign(hit.mul(1.5).add(l.mul(0.6))); n.assign(way(normalGeometry)); return way(positionGeometry).mul(size).add(at).add(flown(b.y, on.tumble));
+        glow.assign(hit.mul(1.5).add(l.mul(0.6))); n.assign(way(normalGeometry)); round.assign(way(positionGeometry)); return way(positionGeometry).mul(size).add(at).add(flown(b.y, on.tumble));
       })();
-      const own = varying(b.y, 'vOwn'), N3 = normalize(n), v = normalize(cameraPosition.sub(positionWorld)), lit = dot(N3, LAMP).mul(0.5).add(0.5), col = paint(hue.add(own.mul(0.6)));
-      m.colorNode = col.mul(lit.mul(lit).mul(0.65).add(0.05).add(glow.mul(0.65))).add(col.add(0.2).mul(pow(abs(dot(N3, v)).oneMinus().clamp(0, 1), 3)).mul(0.7)).add(pow(max(dot(N3, normalize(v.add(LAMP))), 0), 50).mul(0.8)).add(glow.mul(glow).mul(0.12)).mul(light);
-      return new THREE.Mesh(g, m);
+      const own = varying(b.y, 'vOwn');
+      m.colorNode = skin(kind, n, where, paint(hue.add(own.mul(0.6))).mul(glow.mul(0.9).add(0.75)), normalize(round)).mul(light);
+      const x = new THREE.Mesh(g, m); AROUND.worn.push(x); return x;
     });
   }
 
@@ -169,8 +173,37 @@ export class Places {
     const r = length(v.xy), ang = atan(v.x, v.y).div(TAU).add(0.5), N3 = normalize(n), eye = normalize(cameraPosition.sub(positionWorld)), lit = dot(N3, LAMP).mul(0.5).add(0.5), col = paint(hue.add(v.z.mul(0.45)));
     // A ring of lamps on each, one to a tooth, lit round as far as its band is loud; and metal that catches the light.
     const j = floor(ang.mul(TEETH)).add(0.5), cell = vec2(fract(ang.mul(TEETH)).sub(0.5).mul(TAU / TEETH).mul(0.75), r.sub(0.75)), bulb = smoothstep(0.065, 0.04, length(cell)), lamp = smoothstep(j.div(TEETH).sub(0.03), j.div(TEETH).add(0.03), v.w);
-    const brushed = sin(r.mul(190)).mul(0.06).add(1), metal = mix(vec3(0.5), col, 0.65).mul(lit.mul(lit).mul(0.3).add(0.035)).mul(brushed).add(pow(abs(dot(N3, normalize(eye.add(LAMP)))), 24).mul(0.45)), edge = smoothstep(0.82, 0.86, r).mul(0.16).add(smoothstep(0.24, 0.2, r).mul(0.25));
+    const brushed = sin(r.mul(190)).mul(0.06).add(1), metal = mix(vec3(0.5), col, 0.65).mul(lit.mul(lit).mul(0.3).add(0.035)).mul(brushed).add(pow(abs(dot(N3, normalize(eye.add(LAMP)))), 24).mul(0.3)).add(AROUND.light(reflect(eye.negate(), normalize(N3.add(vec3(sin(v.x.mul(9)), sin(v.y.mul(9)), 0).mul(0.12))))).mul(mix(vec3(0.6), col, 0.5)).mul(0.8)), edge = smoothstep(0.82, 0.86, r).mul(0.16).add(smoothstep(0.24, 0.2, r).mul(0.25));
     m.colorNode = metal.add(col.mul(edge).mul(this.kick.y.mul(2).add(0.5))).mul(bulb.oneMinus()).add(mix(col, vec3(1), lamp.mul(0.25)).mul(bulb).mul(lamp.mul(1.5).add(0.1))).mul(light);
+    const x = new THREE.Mesh(g, m); AROUND.worn.push(x); return x;
+  }
+
+  // ------------------------------------------------------------------ the void
+  private stars() {
+    const { band, paint, hue, light, on, BANDS } = this.S, A: number[] = [], B: number[] = [], put = (x: number, y: number, z: number, size: number, h: number) => { const i = A.length / 4; A.push(x, y, z, size); B.push((i * 7) % BANDS, chance(i), h, chance(i + 0.5)); };
+    for (let i = 0; i < 2200; i++) { const y = 1 - (2 * (i + 0.5)) / 2200, a = i * 2.39996 + chance(i) * 0.8, r = Math.sqrt(1 - y * y), d = 14 * Math.pow(18, Math.pow(chance(i + 3), 0.7)); put(Math.cos(a) * r * d, y * d, Math.sin(a) * r * d, d * (0.0016 + 0.005 * Math.pow(chance(i + 8), 6)) + 0.012, chance(i + 6) * 0.5); }
+    // Three galaxies, tipped this way and that: two arms each, and a bright heart.
+    for (const [a, e, d, big, tip, h] of [[0.5, 0.35, 120, 34, 1.1, 0.1], [2.7, -0.4, 90, 30, 0.5, 0.45], [4.4, 0.1, 150, 38, 1.35, 0.7]]) {
+      const at = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).multiplyScalar(d), turn = new THREE.Euler(tip, a, tip * 0.4), p = new THREE.Vector3();
+      for (let i = 0; i < 620; i++) { const r = Math.pow(chance(i + 2 + d), 1.4), w = (i % 2) * Math.PI + r * 5.5 + (chance(i + 4) - 0.5) * (0.9 - r * 0.4), f = (chance(i + 5) - 0.5) * 0.12 * (1.2 - r); p.set(Math.cos(w) * r, f, Math.sin(w) * r).multiplyScalar(big).applyEuler(turn).add(at); put(p.x, p.y, p.z, d * (0.0014 + 0.0035 * Math.pow(1 - r, 4)), h + r * 0.35); }
+    }
+    const g = copies(new THREE.PlaneGeometry(2, 2), { aA: A, aB: B }), m = new THREE.MeshBasicNodeMaterial(), a = attribute('aA', 'vec4'), b = attribute('aB', 'vec4'), lv = varying(band(b.x).x, 'vLvl'), own = varying(b, 'vOwn'), flat = varying(positionGeometry.xy, 'vFlat'); addsLight(m);
+    m.positionNode = Fn(() => { const d = normalize(a.xyz), x = normalize(vec3(d.z.negate(), 0.001, d.x)), y = x.cross(d), k = a.w.mul(band(b.x).x.mul(0.8).add(1)).mul(grown(on.void)).mul(2.2); return a.xyz.add(x.mul(positionGeometry.x).add(y.mul(positionGeometry.y)).mul(k)).add(flown(b.y, on.void).mul(0.6)); })();
+    const r = length(flat), dotty = exp(r.mul(r).mul(-7)).add(exp(abs(flat.x.mul(flat.y)).mul(-90)).mul(r.oneMinus().max(0)).mul(0.25)), twinkle = sin(U.showTime.mul(own.w.mul(3).add(1)).add(own.y.mul(40))).mul(0.2).add(0.8);
+    m.colorNode = mix(vec3(0.9, 0.95, 1), paint(hue.add(own.z)), 0.6).mul(dotty.mul(smoothstep(1, 0.7, r))).mul(lv.mul(1.6).add(0.55)).mul(twinkle).mul(light);
+    return new THREE.Mesh(g, m);
+  }
+  /** Constellations: each line is drawn by its note, from one star to the next. */
+  private lines() {
+    const { band, paint, hue, light, on, BANDS } = this.S, F: number[] = [], T: number[] = [], B: number[] = [], p = new THREE.Vector3(), q = new THREE.Vector3();
+    for (let c = 0, n = 0; c < 20; c++) {
+      let y = Math.asin(0.95 - (1.9 * (c + 0.5)) / 20), a = c * 2.39996; const d = 24 + chance(c + 3) * 70, k = 5 + Math.floor(chance(c) * 4);
+      for (let i = 0; i <= k; i++, n++) { p.set(Math.sin(a) * Math.cos(y), Math.sin(y), -Math.cos(a) * Math.cos(y)).multiplyScalar(d * (0.85 + chance(n + 7) * 0.3)); if (i) { F.push(q.x, q.y, q.z, c); T.push(p.x, p.y, p.z, d); B.push((c * 5 + i * 2) % BANDS, chance(n), c / 20, 0); } q.copy(p); const w = chance(n + 9) * TAU, s = 0.09 + chance(n + 11) * 0.11; a += (Math.cos(w) * s) / Math.max(0.3, Math.cos(y)); y = Math.max(-1.4, Math.min(1.4, y + Math.sin(w) * s)); }
+    }
+    const g = copies(new THREE.PlaneGeometry(2, 1, 1, 1).translate(0, 0.5, 0), { aFrom: F, aTo: T, aB: B }), m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }), a = attribute('aFrom', 'vec4'), z = attribute('aTo', 'vec4'), b = attribute('aB', 'vec4'), lv = varying(band(b.x).x, 'vLvl'), own = varying(b, 'vOwn'), x = varying(positionGeometry.x, 'vAcross'), y = varying(positionGeometry.y, 'vAlong'); addsLight(m);
+    m.positionNode = Fn(() => { const way = z.xyz.sub(a.xyz), side = normalize(way.cross(a.xyz)); return mix(a.xyz, z.xyz, positionGeometry.y).add(side.mul(positionGeometry.x).mul(z.w.mul(0.0035))).add(flown(b.z, on.void).mul(0.4)); })();
+    const drawn = smoothstep(y.sub(0.1), y.add(0.02), lv.mul(1.4)), line = exp(x.mul(x).mul(-6)), ends = exp(min(y, y.oneMinus()).mul(-22));
+    m.colorNode = paint(hue.add(own.z.mul(0.7))).mul(line).mul(drawn.mul(1.3).add(0.05).add(ends.mul(0.8))).mul(grown(on.void)).mul(light);
     return new THREE.Mesh(g, m);
   }
 }

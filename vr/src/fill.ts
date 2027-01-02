@@ -1,6 +1,6 @@
 // @ts-nocheck -- TSL node typings are too strict for swizzles and number arguments.
 // What stands all round you, so that no way you turn is empty: a busy place that plays the song, with the big ideas in it.
-// There are five such places and the show moves between them (places.ts has the other four). These are the disco's, and
+// There are six such places and the show moves between them (places.ts has the other five). These are the disco's, and
 // the floor and the moons, which others borrow.
 //
 //   towers    forty-eight VU meters, near and far: each is one band of the song (the bass, the tune from low to high,
@@ -22,12 +22,13 @@ import { sampleEnvelope, sectionAt, type Score } from '../../src/score/types';
 import { U } from '../../src/render/shaders';
 import { PLACES, Places, flown, grown } from './places';
 import { FLOOR } from './room';
+import { AROUND } from './skins';
 
 const TAU = Math.PI * 2, BANDS = 24, BLOCKS = 18, TOWERS = 48;
 /** Bands: 0-5 the bass, 6-19 the tune from low to high, 20 kick, 21 snare, 22-23 hats. */
 const KICK = 20, SNARE = 21, HATS = 22;
 const chance = (k: number) => { const x = Math.sin(k * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
-const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works'] as const;
+const PARTS = ['towers', 'lamps', 'tiles', 'moons', 'causeway', 'garden', 'tumble', 'works', 'void'] as const;
 type Part = (typeof PARTS)[number];
 
 export class Fill {
@@ -35,7 +36,7 @@ export class Fill {
   /** How loud each band is now (x), and its last peak (y). */
   private bands = uniformArray(Array.from({ length: BANDS }, () => new THREE.Vector4()));
   private on: Record<Part, any> = Object.fromEntries(PARTS.map(p => [p, uniform(0)])) as any;
-  private want: Record<Part, number> = { towers: 1, lamps: 1, tiles: 1, moons: 0, causeway: 0, garden: 0, tumble: 0, works: 0 };
+  private want: Record<Part, number> = { towers: 1, lamps: 1, tiles: 1, moons: 0, causeway: 0, garden: 0, tumble: 0, works: 0, void: 0 };
   private meshes: Record<Part, THREE.Mesh[]> = Object.fromEntries(PARTS.map(p => [p, []])) as any;
   private hue = uniform(0.6); private light = uniform(1);
   private hit = new Float32Array(BANDS); private ends = new Float32Array(BANDS).fill(-1); private peakAt = new Float32Array(BANDS);
@@ -53,6 +54,9 @@ export class Fill {
   detail = 1; private flash = uniform(1); private flash2 = uniform(1);
   /** The floor, in place of plain dark glass. */
   readonly ground: THREE.Mesh;
+  /** How much of the floor is there: in one place it goes, a tile at a time, and comes back. */
+  get floor() { return 1 - this.gone.value; }
+  private gone = uniform(0);
 
   constructor() {
     for (const up of [1, -1]) { this.put('towers', this.towers(up)); }
@@ -90,7 +94,8 @@ export class Fill {
     const here = PLACES[this.place_], F = this.flash2; for (const p of PARTS) this.want[p] = p === 'tiles' || (here.parts as readonly string[]).includes(p) ? 1 : 0;
     // (Another size of tile comes in while the floor is dark.)
     if (this.size.value !== here.tile) { F.value = Math.max(0, F.value - dt / 0.2); if (!F.value) this.size.value = here.tile; } else F.value = Math.min(1, F.value + dt / 0.25);
-    this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
+    this.gone.value = Math.max(0, Math.min(1, this.gone.value + (here.reach ? -dt / 0.9 : dt / 1.8)));
+    if (here.reach) this.reach.value += (Math.min(here.reach, 130) - this.reach.value) * (1 - Math.exp(-dt / 0.25)); this.bright.value += (here.bright - this.bright.value) * (1 - Math.exp(-dt / 0.3));
     // Something big, or a new phrase in the same place: up they go, to land four beats later.
     leap ||= lifts.some(l => l.size > 0.3 && l.t <= s && l.t > s - 0.1); if (leap && this.up.to < s) { const next = score.beats.filter(b => b.t > s + 0.2).slice(0, 4).pop(); this.up = { from: s, to: Math.min(s + 3, next?.t ?? s + 2) }; }
     const u = (s - this.up.from) / (this.up.to - this.up.from); this.air.value.set(u > 0 && u < 1 ? u : 0, 1);
@@ -116,12 +121,12 @@ export class Fill {
       if (v.x >= v.y) { v.y = v.x; this.peakAt[i] = s; } else if (s - this.peakAt[i] > 0.45 || s < this.peakAt[i]) v.y = Math.max(v.x, v.y - dt * 0.7);
     }
     this.hue.value += (hue - this.hue.value) * (1 - Math.exp(-dt / 0.6)); this.light.value = light;
-    this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
+    AROUND.kick.value = K.y; this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
     const D = this.detail, from: Partial<Record<Part, number>> = { lamps: 0.2, moons: 0.4 }; this.flash.value += (0.35 + 0.65 * D - this.flash.value) * (1 - Math.exp(-dt / 0.5));
     for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * D));
     for (const p of PARTS) {
       const u = this.on[p], to = D >= (from[p] ?? 0) ? this.want[p] : 0; u.value += (to - u.value) * (1 - Math.exp(-dt / (to ? 0.28 : 0.2))); if (!to && u.value < 0.01) u.value = 0;
-      for (const m of this.meshes[p]) m.visible = warming || p === 'tiles' || u.value > 0;
+      for (const m of this.meshes[p]) m.visible = warming || (p === 'tiles' && this.gone.value < 1) || u.value > 0;
     }
   }
 
@@ -206,7 +211,7 @@ export class Fill {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }), p = positionWorld.xz, d = length(p), SIZE = this.size, q = p.div(SIZE), cell = floor(q), f = abs(fract(q).sub(0.5)).mul(2);
     const k = fract(sin(dot(cell, vec2(12.9898, 78.233))).mul(43758.5453)), k2 = fract(k.mul(57.31)), aa = length(vec2(fwidth(q.x), fwidth(q.y))).mul(2), lv = this.band(floor(k.mul(BANDS).min(BANDS - 1))).x;
     // (Far off, the tiles are smaller than the headset's dots: there they melt into an even glow.)
-    const e = max(f.x, f.y), inside = smoothstep(float(0.93), float(0.93).sub(aa).sub(0.05), e), blur = smoothstep(0.5, 1.6, aa), seam = smoothstep(aa.add(0.05), 0, abs(e.sub(0.97)));
+    const left = smoothstep(k2.mul(0.7), k2.mul(0.7).add(0.3), this.gone).oneMinus(), e = max(f.x, f.y).div(left.max(0.001)), inside = smoothstep(float(0.93), float(0.93).sub(aa).sub(0.05), e), blur = smoothstep(0.5, 1.6, aa), seam = smoothstep(aa.add(0.05), 0, abs(e.sub(0.97)));
     const rand = (c: any, n: any) => fract(sin(dot(c, vec2(12.9898, 78.233)).add(n.mul(37.719))).mul(43758.5453)), par = (x: any) => fract(x.mul(0.5)).mul(2);
     // Whose turn it is. Every pattern is lit and dark in place (one that marched along would feel like the floor moving), and
     // no tile lights on two kicks running, so however fast the drums, each flashes at half their rate.
@@ -229,7 +234,7 @@ export class Fill {
     m.colorNode = mix(tiles.mul(lit), even, blur).add(this.paint(this.hue).mul(seam).mul(blur.oneMinus()).mul(0.06)).mul(exp(d.mul(-0.022))).mul(this.flash).mul(this.flash2).mul(this.bright).mul(this.on.tiles).mul(this.light);
     // (You see more of the sky and of the mirrored things at a low angle, as on any wet floor.)
     const low = normalize(cameraPosition.sub(positionWorld)).y.abs(); // (In some places it is only a piece of floor: whole tiles, out as far as `reach`.)
-    const far = length(cell.add(0.5).mul(SIZE)); m.opacityNode = mix(float(0.66), float(0.9), smoothstep(0.05, 0.6, low)).mul(max(step(far, this.reach), step(120, this.reach)));
+    const far = length(cell.add(0.5).mul(SIZE)); m.opacityNode = mix(float(0.66), float(0.9), smoothstep(0.05, 0.6, low)).mul(max(step(far, this.reach), step(120, this.reach))).mul(mix(step(max(f.x, f.y), left.mul(1.001)), left, blur));
     const g = new THREE.Mesh(new THREE.CircleGeometry(900, 64).rotateX(-Math.PI / 2), m); g.position.y = FLOOR; g.renderOrder = -6;
     return g;
   }

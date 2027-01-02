@@ -65,11 +65,14 @@ drops solid gems, and the bass hoops, knots and spools, that hide what is behind
 oscilloscope's curve) are built of beads up to the size of a building, and its lasers are beams standing in the ground. The
 ground under you never moves.
 
-The show moves between five settings during a song (`src/places.ts`; `PLACE=0` to `4` holds one): a disco of light towers
+The show moves between six settings during a song (`src/places.ts`; `PLACE=0` to `5` holds one): a disco of light towers
 (`src/fill.ts`), a bowl of stone columns, a garden of giant flowers, solid things thrown from place to place that land on the
-kicks, and clockwork that turns a tooth a beat. What makes up one flies apart as the next flies together, every piece its own
+kicks, clockwork that turns a tooth a beat, and the void, where the floor goes tile by tile and leaves you among stars. What makes up one flies apart as the next flies together, every piece its own
 way. The floor plays the kick, snare and hats, and glows where you look. Now and
 then a shape opens to one side with something in it (`src/openings.ts`; `OPENING=mirror` holds one kind).
+
+Solid things come in seven skins (`src/skins.ts`; `SKIN=1` holds one): gloss, mirror, glass, plasma, contours, windows onto
+stars, and lava. The mirrors show the real place, from a small picture of it in six directions, one drawn every third frame.
 
 Every so often one big idea leads for a phrase or two (`src/solos.ts`, `--solo flame` holds one): a globe of beads that falls
 into line on the phrase, the tune as a path of cubes in eight mirrors, a fractal flame, dust that forms each note as it

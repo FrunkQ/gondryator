@@ -24,6 +24,7 @@ import { sectionAt, type Score } from '../../src/score/types';
 import { Fill } from './fill';
 import { Openings } from './openings';
 import { FLOOR, Room, addsLight } from './room';
+import { AROUND } from './skins';
 import { SOLOS, SOLO_FOR, Solos, type Solo } from './solos';
 
 /** Elements of the show that break the rules (indices into ELEMENTS): see each one's reason. */
@@ -99,7 +100,7 @@ export class CalmShow {
     vis.group.remove(vis.stage.group); vis.stage = null; // (its solos are flat: ours stand in the room)
     vis.planned = true;                                 // (the curtains are drawn on the finished picture, which a headset can't use)
     this.solos = new Solos(this.V); this.openings = new Openings(this.solos.hears); this.openings.only = (process.env.OPENING as any) ?? null; // (OPENING=mirror holds one kind, for trying it out)
-    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 to 4 holds one place)
+    this.group.add(this.solos.group); if (process.env.PLACE) this.fill.only = Number(process.env.PLACE); // (PLACE=0 to 5 holds one place)
     vis.castSolo = (s: number, label: string) => this.cast(s, label); vis.pickInk = () => null;
     const orchestrate = vis.orchestrate, applyScene = vis.applyScene;
     vis.orchestrate = (s: number, suits: (e: number) => boolean = () => true) => orchestrate.call(vis, s, (e: number) => allowed(e) && suits(e));
@@ -187,7 +188,12 @@ export class CalmShow {
   }
 
   /** Called before the eyes are drawn: what the mirrors show. */
-  views(renderer: any, scene: THREE.Object3D) { if (this.group.visible && (this.mode === 0 || this.warming)) this.openings.views(renderer, scene, this.sky, this.drawn++, this.warming); }
+  views(renderer: any, scene: THREE.Object3D) { if (this.group.visible && (this.mode === 0 || this.warming)) {
+    // (Never more than one small picture a frame: two for what the openings show, then one for what the mirrors and the glass do.)
+    const turn = this.drawn++ % 3;
+    if (this.warming || turn) this.openings.views(renderer, scene, this.sky, this.drawn, this.warming);
+    if (this.warming || (!turn && AROUND.wanted)) AROUND.draw(renderer, scene, this.sky, this.warming);
+  } }
 
   /** A scene, held to the rules. */
   private calm(sc: any) {
@@ -258,11 +264,11 @@ export class CalmShow {
     const light = show ? 0.75 + vis.arcLvl * 0.5 : 1;
     for (const k of this.kicks) k.update(s, light);
     this.openings.update(s, score.beats, this.at.yaw, show ? light : 0, this.warming); this.motes.update(s, light); this.sparks.update(s, light * 0.8);
-    const stars = this.mode === 3 ? 1 : this.mode === 1 || this.mode === 2 ? 0 : 0.22;
+    const stars = this.mode === 3 ? 1 : this.mode === 1 || this.mode === 2 ? 0 : 1 - 0.78 * this.fill.floor;
     // (An empty pool still costs a draw for each eye.)
     for (const p of [...vis.pools, ...this.kicks, this.motes, this.sparks]) p.mesh.visible = this.warming || p.items.some(Boolean);
     this.starLight.opacity += (stars - this.starLight.opacity) * (1 - Math.exp(-dt / 0.4));
-    const ground = show ? 0.55 : this.mode === 3 ? 0.8 : 0;
+    const ground = show ? 0.55 * this.fill.floor : this.mode === 3 ? 0.8 : 0;
     this.floorLight.opacity += (ground - this.floorLight.opacity) * (1 - Math.exp(-dt / 0.4)); this.floor.visible = this.warming || this.floorLight.opacity > 0.01; 
     this.stars.visible = this.warming || this.starLight.opacity > 0.01;
     const check = this.mode === 4;
@@ -280,8 +286,8 @@ export class CalmShow {
       if (show) {
         if (e.kind === 'note') { if (e.pitch !== null) this.drop(e.t, e.pitch, e.vel, e.dur, e.stem === 'bass'); continue; }
         const energy = sectionAt(this.score, e.t).section?.energy ?? 0.5, n = this.kicked++, side = (r() < 0.5 ? -1 : 1) * (0.45 + r() * 1.1), hue = this.vis.palHue().hue;
-        // (Sparing, and to the sides: every eighth kick opens something worth looking into, and two others an outline. The floor has all of them.)
-        if (n % 8 === 0 && this.detail > 0.2 && this.openings.count < (energy > 0.55 && this.detail > 0.6 ? 3 : this.detail > 0.4 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
+        // (Every fourth kick opens something worth looking into, where you will see it but not in the very middle; two in eight an outline, further out. The floor has all of them.)
+        if (n % 4 === 0 && this.detail > 0.2 && this.openings.count < (this.detail > 0.6 ? (energy > 0.55 ? 3 : 2) : this.detail > 0.4 ? 2 : 1)) this.openings.add(e.t, 3.5 + r() * 3, a.yaw, a.pitch, this.solos.where, this.detail > 0.4);
         else if (n % 8 === 3 || n % 8 === 6) this.kicks[(n >> 1) % 4].add({ t0: e.t, life: 0.85, pop: 0.3, fadeOut: 0.7, grow: 0.35, wobble: 0, spin: (r() - 0.5) * 1.2, vAz: 0, vEl: 0,
           az: a.yaw + side, el: 0.15 + (r() - 0.5) * 1.1, size: (4 + r() * 5) * (0.6 + e.vel * 0.5), hue, sat: 0.7, vel: 0.35 + e.vel * 0.5 });
       } else if (this.mode < 4) for (let i = 0; i < 3; i++) {
@@ -294,7 +300,7 @@ export class CalmShow {
   /** A note, as something solid: the tune in gems, high notes high; the bass in hoops that stand on the ground. */
   private drop(t: number, pitch: number, vel: number, dur: number, bass: boolean) {
     const { room, at } = this, r = Math.random, on = this.vis.target as Float32Array, stay = Math.min(5, 0.5 + dur * 1.2);
-    if (r() > 0.4 + this.detail * 0.6 || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
+    if (r() > (bass ? 0.35 + this.detail * 0.4 : 0.25 + this.detail * 0.35) || (bass ? on[17] > 0 : on[12] > 0 && r() < 0.5)) return; // (the bubbles or the flowers have it)
     const axis = new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize(), turn = r() * 6, hue = this.vis.palHue().hue;
     if (bass) {
       const d = 6 * Math.pow(10, r()), yaw = at.yaw + (r() - 0.5) * 2.4, size = 0.22 * Math.pow(d, 0.8) * (0.7 + vel * 0.5);
