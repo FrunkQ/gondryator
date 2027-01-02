@@ -45,7 +45,7 @@ const RANGE = 'bass mountains', GALAXY = 'galaxy';
 const STANDS: Record<string, { stage: Stage; backs?: string[] }> = {
   'LED wall': { stage: 'floor' }, circuits: { stage: 'circuit', backs: [GALAXY] }, reef: { stage: 'sea' },
   meadow: { stage: 'horizon', backs: [RANGE] }, desert: { stage: 'horizon', backs: [GALAXY, ''] },
-  'neon city': { stage: 'city' }, 'hill town': { stage: 'city', backs: [GALAXY] }, 'city above': { stage: 'city' },
+  'neon city': { stage: 'city', backs: ['fireworks', ''] }, 'hill town': { stage: 'city', backs: [GALAXY] }, 'city above': { stage: 'city' },
 };
 export const PLACES: { name: string; parts: readonly string[]; tile: number; reach: number; bright: number; wild: number; /** What it is to stand there (shape.ts). */ stage: Stage; /** Kept for the finale. */ only?: 'finale'; /** Full of plain solid shapes. */ solid?: boolean; round?: boolean; /** What may stand far behind it (skies.ts), one at a time; '' is nothing. */ backs?: readonly string[]; /** Chosen sooner than the rest. */ often?: number }[] = [
   { name: 'the disco', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1, wild: 0.7, stage: 'floor', backs: [RANGE, GALAXY, ''] },
@@ -56,7 +56,7 @@ export const PLACES: { name: string; parts: readonly string[]; tile: number; rea
   { name: 'the works', parts: ['works'], tile: 3, reach: 900, bright: 0.8, wild: 0.8, stage: 'floor', backs: [RANGE, ''] },
   { name: 'the void', parts: ['void', 'moons'], tile: 1.5, reach: 0, bright: 1, wild: 0.45, stage: 'space', backs: [GALAXY] },
   { name: 'the deep', parts: ['deep'], tile: 1.5, reach: 0, bright: 1, wild: 0.1, stage: 'space', backs: ['great galaxy+stars below', 'planets+stars below', 'galaxy+stars below'] },
-  { name: 'the finale', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1.15, wild: 1, stage: 'floor', only: 'finale', backs: [`${RANGE}+${GALAXY}`] },
+  { name: 'the finale', parts: ['towers', 'lamps'], tile: 1.5, reach: 900, bright: 1.15, wild: 1, stage: 'floor', only: 'finale', backs: [`${RANGE}+fireworks`] },
   // (For after the last note: endings.ts puts something on it.)
   { name: 'the empty floor', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'floor', only: 'finale', backs: [''] },
   { name: 'still water', parts: [], tile: 1.5, reach: 900, bright: 0.25, wild: 0, stage: 'horizon', only: 'finale', backs: [''] },

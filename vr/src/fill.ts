@@ -130,7 +130,7 @@ export class Fill {
       if (v.x >= v.y) { v.y = v.x; this.peakAt[i] = s; } else if (s - this.peakAt[i] > 0.45 || s < this.peakAt[i]) v.y = Math.max(v.x, v.y - dt * 0.7);
     }
     this.hue.value += (hue - this.hue.value) * (1 - Math.exp(-dt / 0.6)); this.light.value = light;
-    AROUND.kick.value = K.y; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
+    AROUND.kick.value = K.y; this.forms.shells.yaw = at.yaw; this.forms.update(s, dt, score, frontier); this.places.update(s, score, frontier, K.x, K.y, this.want.tumble > 0);
     const D = this.detail, from: Partial<Record<Part, number>> = { lamps: 0.2, moons: 0.4 }; this.flash.value += (0.35 + 0.65 * D - this.flash.value) * (1 - Math.exp(-dt / 0.5));
     for (const m of this.meshes.towers) m.geometry.instanceCount = BLOCKS * Math.round(TOWERS * (0.35 + 0.65 * this.most));
     this.grow.value += (Math.min(1, 0.12 + this.level * 1.15) - this.grow.value) * (1 - Math.exp(-dt / 0.5)); if (warming) this.grow.value = 1;

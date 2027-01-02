@@ -454,9 +454,9 @@ export class CalmShow {
     if (this.liftPtr > lifts.length) this.liftPtr = 0;
     while (this.liftPtr < lifts.length && lifts[this.liftPtr].t < s - 0.1) this.liftPtr++;
     while (this.liftPtr > 0 && lifts[this.liftPtr - 1].t >= s) this.liftPtr--;
-    // In the finale a shell bursts somewhere on every beat, and the last note is the biggest of all.
+    // The finale has its fireworks (fireworks.ts). In the mirrors after it, a small ball of sparks bursts on every beat instead; and the last note is the biggest of all.
     const { shape } = this, B = this.score.beats; if (s < shape.finale - 1) this.shells = 0;
-    if (s > shape.finale - 0.3) for (; this.shells < B.length && B[this.shells].t < s + 0.3; this.shells++) { const t = B[this.shells].t; if (t < s - 0.1 || t > shape.bow - 0.2) continue; const r = Math.random; this.burst(t, this.at.yaw + (r() - 0.5) * 2.6, 0.2 + r() * 0.6, this.vis.palHue().hue + r() * 0.4, this.detail > 0.4 ? 20 : 10, 0.24 + r() * 0.16, 16 * Math.pow(5, r()), true); }
+    if (s > shape.finale - 0.3) for (; this.shells < B.length && B[this.shells].t < s + 0.3; this.shells++) { const t = B[this.shells].t; if (t < s - 0.1 || t > shape.bow - 0.2 || this.fill.back.includes('fireworks')) continue; const r = Math.random; this.burst(t, this.at.yaw + (r() - 0.5) * 2.6, 0.2 + r() * 0.6, this.vis.palHue().hue + r() * 0.4, this.detail > 0.4 ? 12 : 8, 0.24 + r() * 0.16, 16 * Math.pow(5, r()), true); }
     const l = shape.bow > s - 0.1 && shape.bow - s < 2.6 ? { t: shape.bow, size: 1 } : lifts[this.liftPtr];
     if (!l || l.size < 0.45 || l.t - s > 2.4 || this.gathered === l.t) return;
     this.gathered = l.t;
