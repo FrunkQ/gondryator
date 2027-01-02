@@ -450,6 +450,8 @@ const circuits: Form['make'] = (F, S, on) => {
 
 // ------------------------------------------------------------------ what the landscapes share
 const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+/** Ground is drawn after what stands on it, so that none is worked out where it can't be seen. */
+const under = (m: THREE.Mesh) => { m.renderOrder = 1; return m; };
 /** Ground as far as `size` metres, in hoops that lie closer together near you; `land` says how high it is. */
 const rolling = (land: (x: number, z: number) => number, spokes: number, hoops: number, size: number) => {
   const P: number[] = [], I: number[] = []; for (let i = 0; i <= hoops; i++) for (let j = 0; j < spokes; j++) { const a = (j / spokes) * TAU, q = size * Math.pow(i / hoops, 2.25), x = Math.sin(a) * q, z = -Math.cos(a) * q; P.push(x, land(x, z), z); if (i < hoops) { const p = i * spokes + j, o = i * spokes + ((j + 1) % spokes); I.push(p, o, p + spokes, o, o + spokes, p + spokes); } }
@@ -706,13 +708,13 @@ const reef: Form['make'] = (F, S, on) => {
 
   // ---- All round, the water itself, with the underside of the waves high overhead.
   const dm = solid(THREE.BackSide), dir = normalize(positionWorld.sub(cameraPosition));
-  dm.colorNode = Fn(() => { Discard(hash(floor(dir.x.mul(70)).add(300).mul(157).add(floor(dir.y.mul(70)).add(300).mul(311)).add(floor(dir.z.mul(70)).add(300))).greaterThan(on.mul(1.02))); const p = dir.xz.div(dir.y.max(0.08)), high = smoothstep(0.1, 0.55, dir.y), w = net(p.mul(13)); return water(dir).add(vec3(0.5, 0.95, 0.9).mul(w).mul(high).mul(pow(max(dot(dir, SUN), 0), 2).mul(0.5).add(0.05)).mul(D)).mul(S.light); })();
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(460, 48, 32), dm); out.push(dome);
+  dm.colorNode = Fn(() => { Discard(hash(floor(dir.x.mul(70)).add(300).mul(157).add(floor(dir.y.mul(70)).add(300).mul(311)).add(floor(dir.z.mul(70)).add(300))).greaterThan(on.mul(1.02))); const p = dir.xz.div(dir.y.max(0.08)), high = smoothstep(0.1, 0.55, dir.y), w = float(0).toVar(); If(dir.y.greaterThan(0.1), () => { w.assign(net(p.mul(13))); }); return water(dir).add(vec3(0.5, 0.95, 0.9).mul(w).mul(high).mul(pow(max(dot(dir, SUN), 0), 2).mul(0.5).add(0.05)).mul(D)).mul(S.light); })();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(460, 48, 32), dm); dome.renderOrder = 2; out.push(dome); // (Last of the solid things, so that it is only worked out where nothing hides it.)
 
   // ---- The sea bed.
   const g = solid(THREE.DoubleSide), w = positionWorld, gn = varying(normalGeometry, 'vN'), q0 = soft(w.xz.mul(0.037)), q1 = soft(w.xz.mul(0.33)), phase = w.x.mul(3.3).add(w.z.mul(5.2)).add(q0.r.mul(30)), rip = sin(phase).mul(smoothstep(1.5, 0.4, fwidth(phase)));
   g.colorNode = Fn(() => { Discard(on.lessThan(0.3)); return wet(mix(vec3(0.5, 0.42, 0.3), vec3(0.25, 0.3, 0.24), smoothstep(0.45, 0.7, q0.g)).mul(q1.g.mul(0.5).add(0.6)).mul(rip.mul(0.16).add(0.85)), normalize(gn), hue(0.1).mul(F.spread(w.x, w.z)).mul(q1.r).mul(dark.mul(0.28).add(0.06))); })();
-  out.push(new THREE.Mesh(rolling(bed, 120, 52, 420), g));
+  out.push(under(new THREE.Mesh(rolling(bed, 120, 52, 420), g)));
 
   // ---- Corals. Where each colony stands:
   const spots: [number, number, number][] = []; for (let i = 0; i < 600 && spots.length < 150; i++) { const a = rnd() * TAU, q = 2.6 + 62 * Math.pow(rnd(), 1.25), x = Math.sin(a) * q, z = -Math.cos(a) * q, r = 0.5 + q * 0.022; if (spots.some(o => Math.hypot(o[0] - x, o[1] - z) < (o[2] + r) * 0.9)) continue; spots.push([x, z, r]); }
@@ -869,10 +871,12 @@ const city = (kind: 'neon' | 'hill' | 'above'): Form['make'] => (F, S, on) => {
     Discard(on.lessThan(hash(floor(w.x.mul(1.5)).mul(151).add(floor(w.z.mul(1.5)).mul(313)).add(70000)).mul(0.7).add(0.02)));
     const cell = w.xz.div(mix(1.2, 0.34, isHill)).add(vec2(floor(w.z.div(mix(1.2, 0.34, isHill))).mul(0.5), 0)), aa = fwidth(cell.x).add(fwidth(cell.y)), joint = smoothstep(0.5, 0.43, max(abs(fract(cell.x).sub(0.5)), abs(fract(cell.y).sub(0.5)))), slab = mix(joint.mul(0.6).add(0.4), float(0.85), smoothstep(0.15, 0.6, aa)), tone = hash(floor(cell.x).mul(37).add(floor(cell.y).mul(91)).add(50000)).mul(0.35).add(0.75);
     const wetness = smoothstep(0.35, 0.62, gq.r).mul(mix(1, 0.45, isHill)), f = pow(eye.y.abs().oneMinus(), 3).mul(0.9).add(0.06), a = atan(w.x.add(eye.x.mul(16)), w.z.add(eye.z.mul(16))).mul(15).add(gf.r.sub(0.5).mul(0.55)), i = floor(a), streak = smoothstep(0.5, 0.12, abs(fract(a).sub(0.5))), lit = S.band(i.add(200).mul(7).mod(20)).x.mul(0.85).add(0.1), reach_ = gf.g.mul(0.7).add(0.5), mirror = mix(hue(hash(i.add(900)).mul(0.5)), vec3(1, 0.6, 0.28), isHill.mul(0.7)).mul(streak).mul(lit).mul(f).mul(reach_).mul(wetness.mul(0.85).add(0.15));
+    // (Overhead it is too far off for paving to show.)
+    if (top) return haze(vec3(0.028, 0.03, 0.038).mul(0.68).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(0.1)), gd, w.y).mul(S.light);
     const dropAt = floor(w.xz.mul(1.3)), h = hash(dropAt.x.add(500).mul(71).add(dropAt.y.add(500).mul(211))), age = fract(t.mul(0.9).add(h.mul(13))), drop_ = smoothstep(0.045, 0, abs(length(fract(w.xz.mul(1.3)).sub(0.5)).sub(age.mul(0.42)))).mul(age.oneMinus()).mul(step(0.45, h)).mul(exp(gd.mul(-0.12))).mul(isHill.oneMinus()).mul(step(KIND, 0.5));
     return haze(mix(vec3(0.028, 0.03, 0.038), vec3(0.13, 0.105, 0.085), isHill).mul(slab).mul(tone).mul(gf.g.mul(0.5).add(0.6)).add(mirror).add(hue(0.5).mul(drop_).mul(wetness).mul(0.28)).add(hue(0.1).mul(F.spread(w.x, w.z)).mul(slab).mul(tone).mul(0.17)), gd, w.y).mul(S.light);
   })(); return m; };
-  out.push(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
+  out.push(under(new THREE.Mesh(rolling(land, 110, 46, hill ? 260 : 430), ground(false)))); if (above) { const c = new THREE.Mesh(new THREE.CircleGeometry(330, 64).rotateX(Math.PI / 2).translate(0, Y + 96, 0), ground(true)); out.push(c); }
 
   // ---- Signs. The letters are made up as they are needed: five dots by seven, the same on the left as on the right.
   if (SA.length) {
