@@ -12,6 +12,7 @@
 //     stained glass  panes hung at four distances, from across a street to across a valley, so their colours mix, each lit by its own note
 //     kaleidoscope   crystals in forty-eight mirrors, and you in the middle
 //     LED wall       cubes of lights with a new pattern every bar, and the Kefrens bars as leaning towers
+//     circuits       you stand on a circuit board as big as a town, and every note runs away along its own tracks (this one has no flat form)
 //   in the sky or on the horizon (round whatever place it is)
 //     caustics       the surface of the water, over your head, with light coming down through it
 //     fire           flames with depth, as tall as the bass
@@ -47,7 +48,7 @@ export interface Scene3 {
   /** Where the floor is (m, below 0). */ floor: number;
 }
 export interface Form {
-  /** Its name and number in ELEMENTS (visualiser.ts), which is its flat form. */ name: string; element: number;
+  /** Its name and number in ELEMENTS (visualiser.ts), which is its flat form; -1 if it has none. */ name: string; element: number;
   /** `round`: a place to be in. `sky`: goes round other things. */ where: 'round' | 'sky';
   /** What part of a song it suits: 0 the calmest, 1 full on. (For a place to be in, places.ts says.) */ wild?: number;
   make: (F: Forms, S: Scene3, on: any) => THREE.Mesh[];
@@ -84,7 +85,7 @@ const turnBy = (p: any, q: any) => p.add(cross(q.xyz, cross(q.xyz, p).add(p.mul(
 const turnAbout = (p: any, axis: any, a: any) => { const c = cos(a); return p.mul(c).add(cross(axis, p).mul(sin(a))).add(axis.mul(dot(axis, p)).mul(c.oneMinus())); };
 const far = (d: any, k = 0.011) => exp(d.mul(-k));
 
-const RIPPLES = 8, STRIKES = 9;
+const RIPPLES = 8, STRIKES = 9, LINES = 24;
 /** What a form's surface can be made of: its own look, or another effect's. */
 export const COATS = ['its own', 'plasma', 'lava', 'stars', 'sparks', 'water light', 'aurora'] as const;
 const WEARS: Record<string, number[]> = {
@@ -93,6 +94,9 @@ const WEARS: Record<string, number[]> = {
 export class Forms {
   /** Where the last bolts of lightning came down: which way round (radians), how far (m), its own number, how long ago (s). */
   strikes = uniformArray(Array.from({ length: STRIKES }, () => new THREE.Vector4(0, 250, 0, 99)));
+  /** The last notes on each of 24 lines: how long ago the newest was (s), how hard, and the same for the one before. Lines 0-2 the kick, 3-4 the snare, 5-6 the hats, 7-11 the bass from low to high, 12-23 the tune by the name of the note. */
+  runs = uniformArray(Array.from({ length: LINES }, () => new THREE.Vector4(99, 0, 99, 0)));
+  private ran = 0;
   private struck = 0; private snares = 0; private lastStrike = -9;
   /** What each wears now. It changes its clothes only while nobody can see it. */
   private worn = new Map<string, { on: any; coat: any; at: number; out: boolean }>();
@@ -146,7 +150,7 @@ export class Forms {
 
   update(s: number, dt: number, score: Score, frontier: number) {
     const B = score.beats, ev = score.events, R = this.ripples.array;
-    if (s < this.last - 0.05 || s > this.last + 1) { this.beat = this.ptr = 0; while (this.ptr < ev.length && ev[this.ptr].t < s) this.ptr++; for (const r of R) r.w = 99; }
+    if (s < this.last - 0.05 || s > this.last + 1) { this.beat = this.ptr = 0; for (const n of this.runs.array) n.set(99, 0, 99, 0); while (this.ptr < ev.length && ev[this.ptr].t < s) this.ptr++; for (const r of R) r.w = 99; }
     this.last = s;
     while (this.beat < B.length && B[this.beat].t <= s) this.beat++;
     const since = this.beat ? s - B[this.beat - 1].t : 0, k = Math.min(1, since / 0.22); this.cog.value = this.beat + k * k * (3 - 2 * k); this.bar.value = Math.floor(Math.max(0, this.beat - 1) / 4);
@@ -159,10 +163,14 @@ export class Forms {
       const e = ev[this.snares]; if (e.kind !== 'snare' || e.t < s - 0.1 || e.t - this.lastStrike < 0.42) continue; this.lastStrike = e.t; const a = Math.random() * TAU;
       for (let i = 0; i < 3; i++) K[this.struck++ % STRIKES].set(a + (i + Math.random() * 0.6) * (TAU / 3), 235 + Math.random() * 75, Math.random() * 50, s + 0.05 - e.t);
     }
-    for (const r of R) r.w += dt;
-    for (; this.ptr < ev.length && ev[this.ptr].t <= s && ev[this.ptr].t < frontier; this.ptr++) if (ev[this.ptr].kind === 'kick') for (let i = 0; i < 2; i++) {
+    for (const r of R) r.w += dt; for (const n of this.runs.array) { n.x += dt; n.z += dt; }
+    for (; this.ptr < ev.length && ev[this.ptr].t <= s && ev[this.ptr].t < frontier; this.ptr++) {
+      const e = ev[this.ptr], line = e.kind === 'kick' ? this.ran++ % 3 : e.kind === 'snare' ? 3 + (this.ran++ % 2) : e.kind === 'hat' ? 5 + (this.ran++ % 2) : e.pitch === null ? -1 : e.stem === 'bass' ? 7 + Math.max(0, Math.min(4, Math.round((e.pitch - 28) / 5))) : 12 + (Math.round(e.pitch) % 12);
+      if (line >= 0) { const n = this.runs.array[line]; n.set(s - e.t, 0.5 + e.vel * 0.5, n.x, n.y); }
+      if (e.kind === 'kick') for (let i = 0; i < 2; i++) {
       // (Two to a kick, on opposite sides: it never spreads from one point for the whole view.)
       const q = this.next++, y = chance(q * 3.1) * 1.3 - 0.35, a = q * 2.4 + chance(q) * 0.9 + i * 1.2, r = Math.sqrt(Math.max(0, 1 - y * y)); R[q % RIPPLES].set(Math.sin(a) * r, y, -Math.cos(a) * r, s - ev[this.ptr].t);
+    }
     }
   }
 }
@@ -341,6 +349,85 @@ const lights: Form['make'] = (F, S, on) => {
   return [cubes, new THREE.Mesh(copies(new THREE.BoxGeometry(2, 1, 2, 6, 1, 1), { aA: K, aB: L }), k)];
 };
 
+// ------------------------------------------------------------------ circuits
+const circuits: Form['make'] = (F, S, on) => {
+  const Y = S.floor, rnd = (() => { let k = 7; return () => chance(k++ * 1.37); })(), full = new Set<string>(), key = (x: number, z: number) => `${Math.floor(x / 0.9)},${Math.floor(z / 0.9)}`, box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  // Chips first, each on its own ground; then the tracks, which keep clear of them and of each other.
+  const chips: { x: number; z: number; w: number; d: number; h: number; line: number }[] = [];
+  for (let i = 0; i < 900 && chips.length < 46; i++) {
+    const a = rnd() * TAU, q = 8 + 105 * Math.pow(rnd(), 1.3), big = 2.2 + q * 0.055, x = Math.sin(a) * q, z = -Math.cos(a) * q, w = big * (1 + rnd()), d = big * (1 + rnd()), h = 0.7 + q * 0.02 + (rnd() < 0.3 ? q * 0.09 : 0);
+    if (Math.hypot(x, z) - Math.max(w, d) * 0.7 < 5 || chips.some(c => Math.abs(c.x - x) < (c.w + w) / 2 + 3 && Math.abs(c.z - z) < (c.d + d) / 2 + 3)) continue;
+    chips.push({ x, z, w, d, h, line: chips.length % LINES }); for (let u = -w / 2 - 0.5; u <= w / 2 + 0.5; u += 0.8) for (let v = -d / 2 - 0.5; v <= d / 2 + 0.5; v += 0.8) full.add(key(x + u, z + v));
+  }
+  const P: number[] = [], K: number[] = [], N: number[] = [], pads: number[] = [], padK: number[] = [], DIR = Array.from({ length: 8 }, (_, i) => [Math.round(Math.sin(i * TAU / 8)), -Math.round(Math.cos(i * TAU / 8))].map((c, _, v) => c / Math.hypot(v[0], v[1])));
+  for (let n = 0, buses = 0; n < 16000 && buses < 420; n++) {
+    // A bundle of tracks side by side: out of a chip or from anywhere, straight, a bend of 45 degrees, straight again.
+    const c = n < 3000 ? chips[n % chips.length] : null, a = rnd() * TAU, q = 2.2 + 114 * Math.pow(rnd(), 1.5); let way = Math.floor(rnd() * (c ? 4 : 8)) * (c ? 2 : 1);
+    let x = c ? c.x + DIR[way][0] * (c.w / 2 + 0.6) + DIR[way][1] * (rnd() - 0.5) * c.w * 0.5 : Math.sin(a) * q, z = c ? c.z + DIR[way][1] * (c.d / 2 + 0.6) + DIR[way][0] * (rnd() - 0.5) * c.d * 0.5 : -Math.cos(a) * q;
+    const many = 1 + Math.floor(rnd() * 6), gap = 0.34 + Math.hypot(x, z) * 0.011, pts = [[x, z]], ways: number[] = [], legs = n < 6000 ? 2 + Math.floor(rnd() * 4) : 1 + Math.floor(rnd() * 2);
+    for (let i = 0; i < legs; i++) { const l = (3 + rnd() * 11) * (0.7 + Math.hypot(x, z) * 0.018); x += DIR[way][0] * l; z += DIR[way][1] * l; pts.push([x, z]); ways.push(way); way = (way + (rnd() < 0.5 ? 1 : 7)) % 8; }
+    const half = (many * gap) / 2 + 0.3, cells = new Set<string>(); let ok = true;
+    pts.slice(1).forEach((b, i) => { const p = pts[i], l = Math.hypot(b[0] - p[0], b[1] - p[1]), D = DIR[ways[i]]; for (let u = 0; u <= l && ok; u += 0.7) for (let v = -half; v <= half; v += 0.7) { const X = p[0] + D[0] * u - D[1] * v, Z = p[1] + D[1] * u + D[0] * v, k = key(X, Z); if (full.has(k) || Math.hypot(X, Z) < 1.6 || Math.hypot(X, Z) > 150) { ok = false; break; } cells.add(k); } });
+    if (!ok) continue; buses++; for (const k of cells) full.add(k);
+    const base = Math.floor(rnd() * LINES);
+    for (let t = 0; t < many; t++) {
+      const o = (t - (many - 1) / 2) * gap, line = (base + t) % LINES, side = pts.map((p, i) => { const A = DIR[ways[Math.max(0, i - 1)]], B = DIR[ways[Math.min(ways.length - 1, i)]], m = [-(A[1] + B[1]), A[0] + B[0]], l = Math.hypot(m[0], m[1]), cosine = (m[0] * -A[1] + m[1] * A[0]) / l; return { p, m: [m[0] / l / cosine, m[1] / l / cosine] }; });
+      let along = 0; const at = (i: number, e: number) => { const { p, m } = side[i], w = 0.055 + Math.hypot(p[0], p[1]) * 0.0021; return [p[0] + m[0] * (o + e * w), p[1] + m[1] * (o + e * w)]; };
+      const total = pts.slice(1).reduce((u, b, i) => u + Math.hypot(b[0] - pts[i][0], b[1] - pts[i][1]), 0);
+      for (let i = 0; i < pts.length - 1; i++) { const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); for (const [j, e] of [[0, -1], [0, 1], [1, 1], [0, -1], [1, 1], [1, -1]]) { const v = at(i + j, e); P.push(v[0], Y + 0.02, v[1]); K.push(along + j * l, line, total, chance(n * 3.3)); } along += l; }
+      for (const [i, far_] of [[0, 0], [pts.length - 1, total]]) { const v = at(i, 0); pads.push(v[0], Y + 0.03, v[1], 0.13 + Math.hypot(v[0], v[1]) * 0.0042); padK.push(far_, line, total, 0); }
+    }
+  }
+  const go = 24, LEFT = (along: any, line: any) => { const n = F.runs.element(int(line)), one = (age: any, v: any) => { const x = along.sub(age.mul(go)); return step(x, 0).mul(exp(x.mul(0.085))).mul(v).mul(exp(age.mul(-0.45))); }; return one(n.x, n.y).add(one(n.z, n.w)); };
+  const tint = (line: any) => S.paint(S.hue.add(select(line.lessThan(6.5), float(0.5), select(line.lessThan(11.5), float(0.12), float(0.25)))).add(line.mul(0.021)));
+  // The board: dark lacquer, with the fine copper under it just showing. (It goes and comes a square at a time.)
+  const b = solid(), w = positionWorld, d = length(w.xz), q = w.xz.div(1.8), cell = floor(q), h = hash(cell.x.mul(157).add(cell.y.mul(311)).add(90000)), f = fract(q), aa = fwidth(q.x).add(fwidth(q.y)), line = (x: any) => smoothstep(aa.add(0.02), 0.01, abs(x.sub(0.5))), under = mix(line(f.x), line(f.y), step(0.5, h)).mul(smoothstep(0.7, 0.1, aa)), eye = normalize(cameraPosition.sub(w)), sheen = pow(eye.y.max(0).oneMinus(), 5);
+  b.colorNode = Fn(() => { Discard(on.lessThan(h.mul(0.8).add(0.02))); const c = S.paint(S.hue.add(0.42)); return c.mul(0.02).add(vec3(0.004, 0.008, 0.008)).add(c.mul(under).mul(0.03)).add(S.paint(S.hue.add(0.2)).mul(sheen).mul(0.05)).add(S.paint(S.hue.add(0.5)).mul(S.band(20).x).mul(exp(d.mul(-0.09))).mul(0.03)).mul(S.light); })();
+  const board = new THREE.Mesh(new THREE.CircleGeometry(430, 64).rotateX(-Math.PI / 2).translate(0, Y, 0), b);
+  // The tracks.
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); tg.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4));
+  const t = solid(THREE.DoubleSide), k = attribute('aK', 'vec4'), v = varying(k, 'vK'), lineOf = floor(v.y.add(0.5)), run = LEFT(v.x, lineOf), dist = length(positionWorld.xz), c = tint(lineOf);
+  t.polygonOffset = true; t.polygonOffsetFactor = -2; t.polygonOffsetUnits = -2;
+  t.colorNode = Fn(() => { Discard(on.lessThan(v.w.mul(0.6).add(0.3))); return c.mul(run.mul(2.6).add(0.2)).add(run.mul(run).mul(0.5)).mul(exp(dist.mul(-0.007))).mul(S.light); })();
+  // A ring of solder at each end, which lights as the note leaves and again as it gets there.
+  const o = solid(THREE.DoubleSide), oa = attribute('aA', 'vec4'), ob = attribute('aB', 'vec4'), oline = varying(ob.y, 'vL'), hit = varying(LEFT(ob.x, ob.y), 'vH'), od = varying(length(oa.xz), 'vD');
+  o.polygonOffset = true; o.polygonOffsetFactor = -3; o.polygonOffsetUnits = -3;
+  o.positionNode = positionGeometry.mul(oa.w).mul(hit.mul(0.35).add(1)).mul(grown(on)).add(oa.xyz); o.colorNode = tint(floor(oline.add(0.5))).mul(hit.mul(2.6).add(0.32)).add(hit.mul(0.5)).mul(exp(od.mul(-0.007))).mul(S.light);
+  // Chips, and their legs.
+  const A: number[] = [], B: number[] = [], LA: number[] = [], LB: number[] = [];
+  chips.forEach((c, i) => {
+    A.push(c.x, c.z, c.w, c.d); B.push(c.h, c.line, chance(i + 3), chance(i + 70)); const pitch = 0.5 + Math.hypot(c.x, c.z) * 0.012;
+    for (const s of [-1, 1]) { for (let u = -c.w / 2 + pitch / 2; u < c.w / 2; u += pitch) { LA.push(c.x + u, c.z + s * (c.d / 2 + 0.12), pitch * 0.45, 0.55); LB.push(c.h * 0.4, c.line, chance(i + 3), 0); } for (let u = -c.d / 2 + pitch / 2; u < c.d / 2; u += pitch) { LA.push(c.x + s * (c.w / 2 + 0.12), c.z + u, 0.55, pitch * 0.45); LB.push(c.h * 0.4, c.line, chance(i + 3), 0); } }
+  });
+  const block = (data: number[], data2: number[], light: (n: any, e: any, q: any) => any) => {
+    const m = solid(), a = attribute('aA', 'vec4'), e = attribute('aB', 'vec4'), up = smoothstep(0, 0.9, on);
+    m.positionNode = vec3(positionGeometry.x.mul(a.z), positionGeometry.y.mul(e.x), positionGeometry.z.mul(a.w)).mul(up).add(vec3(a.x, Y, a.y)).add(flown(e.z, on)); m.colorNode = light(varying(normalGeometry, 'vN'), varying(e, 'vE'), varying(vec4(positionGeometry, length(a.xy)), 'vQ')).mul(S.light);
+    return new THREE.Mesh(copies(box, { aA: data, aB: data2 }), m);
+  };
+  const chip = block(A, B, (n, e, q) => {
+    // On its lid, sixteen columns of lamps: what its instrument has been playing. Round its edge, a line that lights with its own note.
+    const lid = step(0.5, n.y), u = q.xz.add(0.5), edge = max(abs(q.x), abs(q.z)).mul(2), note = F.runs.element(int(floor(e.y.add(0.5)))), lit = exp(note.x.mul(-4)).mul(note.y), g = u.sub(0.5).mul(1.45).add(0.5), i = floor(g.x.mul(16)), j = floor(g.y.mul(8)), inside = step(0, min(min(g.x, g.y), min(g.x.oneMinus(), g.y.oneMinus()))), dot_ = smoothstep(0.42, 0.3, max(abs(fract(g.x.mul(16)).sub(0.5)), abs(fract(g.y.mul(8)).sub(0.5))));
+    const lamp = step(j.add(0.5).div(8), S.band(i.add(floor(e.w.mul(5))).mod(20)).x).mul(dot_).mul(inside), c = tint(floor(e.y.add(0.5))), rim = smoothstep(0.9, 0.93, edge).mul(smoothstep(0.99, 0.96, edge)).mul(lid), side = lid.oneMinus().mul(smoothstep(0.1, 0.04, abs(q.y.sub(0.5)))), sky = dot(n, LAMP).mul(0.5).add(0.5);
+    return vec3(0.03, 0.032, 0.042).mul(sky).add(c.mul(rim.add(side)).mul(lit.mul(1.9).add(0.2))).add(S.paint(S.hue.add(i.mul(0.02)).add(0.25)).mul(lamp).mul(lid).mul(1.1)).mul(exp(q.w.mul(-0.006)));
+  });
+  const legs = block(LA, LB, (n, e, q) => { const sky = dot(n, LAMP).mul(0.5).add(0.5), note = F.runs.element(int(floor(e.y.add(0.5)))); return mix(vec3(0.2, 0.2, 0.22), S.paint(S.hue.add(0.2)), 0.3).mul(sky.mul(sky)).mul(0.5).add(tint(floor(e.y.add(0.5))).mul(exp(note.x.mul(-6))).mul(note.y).mul(0.5)).mul(exp(q.w.mul(-0.006))); });
+  // Capacitors: cans that stand about in clumps, with bands of light as high as their note is loud.
+  const C: number[] = [], D: number[] = []; for (let i = 0; i < 2200 && C.length < 4 * 110; i++) { const a = rnd() * TAU, q = 10 + 120 * Math.pow(rnd(), 1.1), x = Math.sin(a) * q, z = -Math.cos(a) * q, r = 0.45 + q * 0.012, cells: string[] = []; for (let u = -r; u <= r; u += 0.6) for (let v = -r; v <= r; v += 0.6) cells.push(key(x + u, z + v)); if (cells.some(k => full.has(k))) continue; for (const k of cells) full.add(k); C.push(x, z, r, 0); D.push(r * (2.5 + rnd() * 4.5), (i * 7) % 20, chance(i + 5), chance(i + 9)); }
+  const can = solid(), ca = attribute('aA', 'vec4'), cb = attribute('aB', 'vec4'), cn = varying(normalGeometry, 'vN'), cy = varying(positionGeometry.y, 'vY'), ce = varying(cb, 'vE'), cl = varying(S.band(cb.y).x, 'vL'), cd = varying(length(ca.xy), 'vD');
+  can.positionNode = vec3(positionGeometry.x.mul(ca.z), positionGeometry.y.mul(cb.x), positionGeometry.z.mul(ca.z)).mul(smoothstep(0, 0.9, on)).add(vec3(ca.x, Y, ca.y)).add(flown(cb.z, on));
+  const rung = cy.mul(9), bar = smoothstep(0.34, 0.26, abs(fract(rung).sub(0.5))).mul(step(cn.y, 0.5)), lit = step(floor(rung).add(0.5).div(9), cl), face = dot(cn, LAMP).mul(0.5).add(0.5);
+  can.colorNode = mix(vec3(0.05, 0.055, 0.07), S.paint(S.hue.add(0.42)), 0.25).mul(face.mul(face)).mul(0.5).add(S.paint(S.hue.add(ce.w.mul(0.3)).add(cy.mul(0.25))).mul(bar).mul(lit.mul(1.1).add(0.03))).mul(exp(cd.mul(-0.006))).mul(S.light);
+  // And, all along the horizon, more boards standing on edge in their slots, busy with small lights.
+  const W: number[] = [], V: number[] = []; for (let i = 0; i < 26; i++) { const a = (i / 26) * TAU + (chance(i) - 0.5) * 0.12, q = 165 + chance(i + 40) * 110, wide = 26 + chance(i + 20) * 34; W.push(Math.sin(a) * q, -Math.cos(a) * q, wide, a); V.push(22 + Math.pow(chance(i + 60), 1.5) * 75, i, chance(i + 11), q); }
+  const wall = solid(THREE.DoubleSide), wa = attribute('aA', 'vec4'), wb = attribute('aB', 'vec4'), we = varying(wb, 'vE'), ww = varying(wa.z, 'vW');
+  wall.positionNode = Fn(() => { const x = positionGeometry.x.mul(wa.z); return vec3(x.mul(cos(wa.w)).add(wa.x), positionGeometry.y.mul(wb.x).mul(on).add(Y), x.mul(sin(wa.w)).add(wa.y)); })();
+  const uv = varying(positionGeometry.xy, 'vU'), m2 = vec2(uv.x.mul(ww), uv.y.mul(we.x)).div(1.7), ic = floor(m2), fc = abs(fract(m2).sub(0.5)), r1 = hash(ic.x.add(300).mul(71).add(ic.y.mul(1013)).add(we.y.mul(5077))), r2 = fract(r1.mul(57.3)), led = smoothstep(0.34, 0.22, max(fc.x, fc.y)), busy = step(0.52, r1), edge = smoothstep(0.985, 0.995, max(abs(uv.x).mul(2), uv.y));
+  const lane = step(0.6, hash(ic.x.add(floor(ic.y.div(9)).mul(37)).add(we.y.mul(91)).add(500))).mul(smoothstep(0.1, 0.04, fc.x)), pulse = LEFT(m2.y.mul(1.7), floor(r1.mul(0).add(hash(ic.x.add(we.y.mul(33)).add(700)).mul(LINES - 0.01))));
+  wall.colorNode = S.paint(S.hue.add(0.42)).mul(0.01).add(S.paint(S.hue.add(r2.mul(0.3)).add(we.z.mul(0.25))).mul(led).mul(busy).mul(S.band(floor(r2.mul(19.9))).x.mul(0.75).add(0.03))).add(S.paint(S.hue.add(0.25)).mul(lane).mul(pulse.mul(1.2).add(0.02))).add(S.paint(S.hue.add(0.5)).mul(edge).mul(0.18)).mul(S.light);
+  const ring = new THREE.RingGeometry(0.5, 1, 14).rotateX(-Math.PI / 2);
+  return [board, new THREE.Mesh(tg, t), new THREE.Mesh(copies(ring, { aA: pads, aB: padK }), o), chip, legs, new THREE.Mesh(copies(new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, 0.5, 0), { aA: C, aB: D }), can), new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), { aA: W, aB: V }), wall)];
+};
+
 // ------------------------------------------------------------------ caustics
 const water: Form['make'] = (F, S, on) => {
   const HIGH = 15, m = glowing(), g = new THREE.RingGeometry(0.5, 120, 72, 26).rotateX(Math.PI / 2);
@@ -510,6 +597,7 @@ export const FORMS: Form[] = [
   { name: 'stained glass', element: 27, where: 'round', make: glass },
   { name: 'fractal kaleidoscope', element: 16, where: 'round', make: mirrors },
   { name: 'LED wall', element: 46, where: 'round', make: lights },
+  { name: 'circuits', element: -1, where: 'round', make: circuits },
   { name: 'bass mountains', element: 9, where: 'sky', wild: 0.45, make: mountains },
   { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
   { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },
