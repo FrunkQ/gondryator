@@ -13,6 +13,7 @@
 //     kaleidoscope   crystals in forty-eight mirrors, and you in the middle
 //     LED wall       cubes of lights with a new pattern every bar, and the Kefrens bars as leaning towers
 //     circuits       you stand on a circuit board as big as a town, and every note runs away along its own tracks (this one has no flat form)
+//     meadow         a night meadow: flowers that open on their own notes, trees the bass runs up into the leaves of, ponds, mushrooms, butterflies, fireflies (no flat form)
 //   in the sky or on the horizon (round whatever place it is)
 //     caustics       the surface of the water, over your head, with light coming down through it
 //     fire           flames with depth, as tall as the bass
@@ -428,6 +429,151 @@ const circuits: Form['make'] = (F, S, on) => {
   return [board, new THREE.Mesh(tg, t), new THREE.Mesh(copies(ring, { aA: pads, aB: padK }), o), chip, legs, new THREE.Mesh(copies(new THREE.CylinderGeometry(1, 1, 1, 18).translate(0, 0.5, 0), { aA: C, aB: D }), can), new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), { aA: W, aB: V }), wall)];
 };
 
+// ------------------------------------------------------------------ meadow
+/** One curved petal or leaf: x across (-0.5 to 0.5), y along (0 to 1). */
+const PETAL = () => new THREE.PlaneGeometry(1, 1, 2, 5).translate(0, 0.5, 0);
+const meadow: Form['make'] = (F, S, on) => {
+  const Y = S.floor, rnd = (() => { let k = 11; return () => chance(k++ * 1.73); })(), t = S.t, up = smoothstep(0, 0.95, on), night = vec3(0.1, 0.2, 0.17);
+  // The lie of the land: level where you stand, rolling further off. Ponds lie in it.
+  const PONDS = [[7.5, -10, 4.6], [-15, -13, 6], [-9, 15, 5], [22, 12, 8], [4, -44, 13]], wet = (x: number, z: number) => Math.min(...PONDS.map(([a, b, q]) => Math.hypot(x - a, z - b) - q * (1 + 0.13 * Math.sin(Math.atan2(z - b, x - a) * 3 + a))));
+  const ease = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+  const land = (x: number, z: number) => { const q = Math.hypot(x, z), k = ease((q - 9) / 55) * (1 - ease((q - 150) / 60)); return Y + k * ease(wet(x, z) / 9) * (2.4 + 2.4 * Math.sin(x * 0.043 + 1) * Math.cos(z * 0.051) + 1.1 * Math.sin(x * 0.11 + z * 0.07)); };
+  // How brightly the last notes on a line still ring there; and, for a thing with length, the note running along it.
+  const rings = (line: any, fade = 1.1) => { const n = F.runs.element(int(line)), one = (a: any, v: any) => smoothstep(0, 0.07, a).mul(exp(a.mul(-fade))).mul(v); return one(n.x, n.y).add(one(n.z, n.w).mul(0.6)).min(1.3); };
+  const climbs = (along: any, line: any, go: number, tail: number) => { const n = F.runs.element(int(line)), one = (a: any, v: any) => { const x = along.sub(a.mul(go)); return step(x, 0).mul(exp(x.mul(tail))).mul(v).mul(exp(a.mul(-0.5))); }; return one(n.x, n.y).add(one(n.z, n.w)); };
+  // Each kick spreads through the grass as a ring of light, from one of three places.
+  const FROM = [[-6, -13], [13, -5], [-5, 12]], pulse = (x: any, z: any) => { let f: any = float(0); FROM.forEach(([a, b], i) => { const n = F.runs.element(int(i)), d = length(vec2(x.sub(a), z.sub(b))), one = (age: any, v: any) => { const e = d.sub(age.mul(15)); return exp(e.mul(e).mul(-0.35)).mul(exp(age.mul(-1.5))).mul(v); }; f = f.add(one(n.x, n.y)).add(one(n.z, n.w)); }); return f.min(1.4); };
+  const haze = (c: any, d: any) => mix(c, S.paint(S.hue.add(0.45)).mul(0.035), d.mul(-0.011).exp().oneMinus());
+  const breeze = (x: any, z: any, h: any) => vec2(sin(t.mul(0.9).add(h.mul(6.28))).add(sin(x.mul(0.21)).mul(sin(t.mul(0.55)))), cos(t.mul(0.77).add(h.mul(9))).add(sin(z.mul(0.19)).mul(cos(t.mul(0.47)))));
+
+  // ---- The ground, and the ponds in it.
+  const gP: number[] = [], gI: number[] = [], SPOKES = 120, HOOPS = 56, reach = (i: number) => 440 * Math.pow(i / HOOPS, 2.3);
+  for (let i = 0; i <= HOOPS; i++) for (let j = 0; j < SPOKES; j++) { const a = (j / SPOKES) * TAU, x = Math.sin(a) * reach(i), z = -Math.cos(a) * reach(i); gP.push(x, land(x, z), z); if (i < HOOPS) { const p = i * SPOKES + j, q = i * SPOKES + ((j + 1) % SPOKES); gI.push(p, q, p + SPOKES, q, q + SPOKES, p + SPOKES); } }
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(gP, 3)); gg.setIndex(gI);
+  const g = solid(THREE.DoubleSide), w = positionWorld, gd = length(w.xz), patch = soft(w.xz.mul(0.021)), fine = soft(w.xz.mul(0.23)), eye = normalize(cameraPosition.sub(w));
+  let shore: any = float(99), rain: any = float(0);
+  PONDS.forEach(([a, b, q], i) => {
+    const v = w.xz.sub(vec2(a, b)), d = length(v), ang = atan(v.y, v.x); shore = min(shore, d.sub(ang.mul(3).add(a).sin().mul(0.13).add(1).mul(q)));
+    // A drop in each on its own bass note.
+    const n = F.runs.element(int(7 + i)), e = length(v.sub(vec2(q * 0.25, -q * 0.2))), one = (age: any, k: any) => { const x = e.sub(age.mul(2.6)); return sin(x.mul(7)).mul(exp(x.mul(x).mul(-1.1))).mul(exp(age.mul(-0.9))).mul(k); }; rain = rain.add(one(n.x, n.y)).add(one(n.z, n.w));
+  });
+  g.colorNode = Fn(() => {
+    Discard(on.lessThan(hash(floor(w.x.mul(2)).mul(151).add(floor(w.z.mul(2)).mul(313)).add(70000)).mul(0.7).add(0.02)));
+    const earth = night.mul(0.17).add(S.paint(S.hue.add(0.3)).mul(0.006)).mul(patch.r.mul(0.9).add(0.35)).mul(fine.g.mul(0.9).add(0.5)).mul(0.75), ring = S.paint(S.hue.add(0.1)).mul(pulse(w.x, w.z)).mul(fine.r).mul(0.16);
+    // Water: the sky lying in it, broken by the rings.
+    const wave = soft(w.xz.mul(0.16).add(vec2(sin(t.mul(0.21)), cos(t.mul(0.17))).mul(0.12))), f = pow(eye.y.max(0).oneMinus(), 3), star = pow(wave.a, 9).mul(1.6), water = S.paint(S.hue.add(0.5)).mul(0.018).add(mix(S.paint(S.hue.add(0.55)), S.paint(S.hue.add(0.2)), wave.r).mul(f.mul(0.26).add(0.02)).mul(wave.g.add(0.4))).add(star.mul(0.18)).add(S.paint(S.hue.add(0.62)).add(0.2).mul(max(rain, 0)).mul(0.75));
+    const bank = smoothstep(0.35, 0.02, abs(shore.sub(0.1))).mul(0.1);
+    return mix(haze(earth.add(ring).add(S.paint(S.hue.add(0.5)).mul(bank)), gd), haze(water, gd), smoothstep(0.06, -0.06, shore)).mul(S.light);
+  })();
+  const ground = new THREE.Mesh(gg, g);
+
+  // ---- Grass: thick about your feet, thinner and broader further off.
+  const A: number[] = [], B: number[] = [];
+  for (let i = 0; i < 46000 && A.length < 4 * 30000; i++) { const a = rnd() * TAU, q = 0.7 + 62 * Math.pow(rnd(), 1.35), x = Math.sin(a) * q, z = -Math.cos(a) * q; if (wet(x, z) < 0.15) continue; const tuft = 0.55 + 0.9 * Math.abs(Math.sin(x * 0.7 + Math.sin(z * 0.5) * 2) * Math.cos(z * 0.6)); A.push(x, land(x, z) - 0.02, z, (0.16 + rnd() * 0.3) * tuft * (1 + q * 0.022)); B.push(0.011 + q * 0.0013, rnd() * TAU, rnd(), 0.25 + rnd() * 0.6); }
+  const blade = new THREE.BufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -0.8, 0.5, 0, 0.8, 0.5, 0, 0, 1, 0], 3)); blade.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4]);
+  const gm = solid(THREE.DoubleSide), ga = attribute('aA', 'vec4'), gb = attribute('aB', 'vec4'), gy = positionGeometry.y, sway = breeze(ga.x, ga.z, gb.z), lean = vec2(sin(gb.y.mul(3)), cos(gb.y.mul(5))).mul(gb.w).add(sway.mul(0.12)).mul(ga.w).mul(gy.mul(gy)), glowG = varying(pulse(ga.x, ga.z), 'vP'), gh = varying(vec4(gy, gb.z, length(ga.xz), 0), 'vG');
+  gm.positionNode = ga.xyz.add(vec3(positionGeometry.x.mul(gb.x).mul(cos(gb.y)).add(lean.x), gy.mul(ga.w).mul(up), positionGeometry.x.mul(gb.x).mul(sin(gb.y)).add(lean.y)));
+  gm.colorNode = haze(mix(vec3(0.05, 0.17, 0.09), vec3(0.11, 0.2, 0.06), gh.y).add(S.paint(S.hue.add(0.3).add(gh.y.mul(0.1))).mul(0.035)).mul(pow(gh.x, 1.5).mul(1.25).add(0.1)).mul(0.62).add(S.paint(S.hue.add(0.1).add(gh.y.mul(0.08))).mul(glowG).mul(gh.x.mul(gh.x)).mul(0.9)), gh.z).mul(S.light);
+  const grass = new THREE.Mesh(copies(blade, { aA: A, aB: B }), gm);
+
+  // ---- Flowers. Each listens for one note of the scale, and opens when it is played.
+  // Kinds: petals in a ring, rings, how wide, how far it opens, how far its petals curl back, how long they are.
+  const KINDS = [[7, 2, 0.52, 0.75, 0.5, 1], [15, 1, 0.24, 1.35, 0.15, 0.85], [5, 1, 1.05, 1.0, 0.35, 0.95], [6, 1, 0.4, 0.95, 1.5, 1.25], [9, 3, 0.42, 1.15, 0.3, 1.1]];
+  const PA: number[] = [], PB: number[] = [], PC: number[] = [], SA: number[] = [], SB: number[] = [], HA: number[] = [], HB: number[] = [], spots: number[][] = [];
+  const flower = (x: number, z: number, tall: number, big: number, kind: number, line: number) => {
+    const y = land(x, z), h = rnd(), [n, layers, wide, open, curl, long] = KINDS[kind], turn = rnd() * TAU;
+    for (let l = 0; l < layers; l++) for (let i = 0; i < n; i++) { PA.push(x, y, z, tall); PB.push(big * long * (1 - l * 0.2), turn + ((i + l * 0.5) / n) * TAU, line, h); PC.push(wide, open * (1 - l * 0.28), curl, 0); }
+    if (tall > 0.3) for (let i = 0; i < 2 + (tall > 1.4 ? 2 : 0); i++) { PA.push(x, y + tall * 0.04 * i, z, 0); PB.push(tall * (0.34 + rnd() * 0.16), rnd() * TAU, line, h); PC.push(0.17, 0.5 + rnd() * 0.3, 0.9, 1); }
+    SA.push(x, y, z, tall); SB.push(0.012 + big * 0.045, line, h, 0); HA.push(x, y, z, tall); HB.push(big * (kind === 1 ? 0.3 : 0.17), line, h, kind);
+  };
+  // In drifts of one kind, as they would seed themselves; the tallest stand back from you.
+  for (let c = 0; c < 84; c++) {
+    const a = (c * 2.39996) % TAU, q = 2.8 + 50 * Math.pow((c + 0.5) / 84, 0.95), kind = c % KINDS.length, line = 12 + ((c * 5) % 12), giant = q > 6 && c % 4 === 1, many = giant ? 3 : 8 + Math.floor(rnd() * 8);
+    for (let i = 0; i < many; i++) { const b = rnd() * TAU, v = Math.sqrt(rnd()) * (giant ? 3.5 : 1.4 + q * 0.07), x = Math.sin(a) * q + Math.sin(b) * v, z = -Math.cos(a) * q - Math.cos(b) * v, k = 1 + q * 0.018; if (wet(x, z) < 0.3 || Math.hypot(x, z) < 1.7 || spots.some(o => Math.hypot(o[0] - x, o[1] - z) < 0.3 * k + (giant ? 1 : 0))) continue; spots.push([x, z]); flower(x, z, giant ? 2.4 + rnd() * 2.6 : (0.35 + rnd() * 0.75) * k, giant ? 0.85 + rnd() * 0.6 : (0.2 + rnd() * 0.15) * k, kind, giant ? line : 12 + ((line - 12 + (i % 3)) % 12)); }
+  }
+  // And lilies on the water, with their pads.
+  const LA: number[] = [], LB: number[] = []; PONDS.forEach(([a, b, q], i) => { for (let k = 0; k < 5 + q; k++) { const v = rnd() * TAU, u = Math.sqrt(rnd()) * q * 0.78, x = a + Math.cos(v) * u, z = b + Math.sin(v) * u, big = 0.3 + rnd() * 0.3 + q * 0.03; LA.push(x, Y + 0.015 + k * 0.0006, z, big); LB.push(rnd() * TAU, 7 + i, rnd(), 0); if (k % 2 === 0) flower(x, z, 0.06, big * 0.55, 4, 12 + ((i * 3 + k) % 12)); } });
+  const tint = (line: any, h: any) => S.paint(S.hue.add(line.sub(12).mul(0.045)).add(h.mul(0.05)));
+  const top = (a: any, h: any, y: any) => { const b = breeze(a.x, a.z, h), l = vec2(sin(h.mul(40)), cos(h.mul(57))).mul(0.16).add(b.mul(0.022)).mul(a.w).mul(y.mul(y)); return vec3(l.x, a.w.mul(y), l.y).mul(up).add(a.xyz); };
+  const pm = solid(THREE.DoubleSide), pa = attribute('aA', 'vec4'), pb = attribute('aB', 'vec4'), pc = attribute('aC', 'vec4'), v = positionGeometry.y, lit = rings(pb.z).mul(pc.w.oneMinus()), open = select(pc.w.greaterThan(0.5), float(1), mix(0.52, 1.05, lit.min(1)));
+  const th0 = mix(0.06, pc.y, open), th = th0.add(pc.z.mul(open).sub(0.35).mul(v)), mid = th0.add(pc.z.mul(open).sub(0.35).mul(v).mul(0.5)), width = pow(sin(pow(v, 0.72).mul(3.1).add(0.04)), 0.72).mul(pc.x), u = positionGeometry.x.mul(width), cup = u.mul(u).mul(1.3);
+  const along = sin(mid).mul(v).sub(cos(th).mul(cup)).add(0.05), high = cos(mid).mul(v).add(sin(th).mul(cup)), ca = cos(pb.y), sa = sin(pb.y), out = (x: any, y: any, z: any) => vec3(x.mul(ca).sub(z.mul(sa)), y, x.mul(sa).add(z.mul(ca))), grow = pb.x.mul(up).mul(lit.mul(0.16).add(1));
+  pm.positionNode = top(pa, pb.w, float(1)).add(out(along, high, u).mul(grow));
+  const pn = varying(out(cos(th).negate(), sin(th), u.mul(-1.6)), 'vN'), pk = varying(vec4(v, positionGeometry.x, pb.z, pb.w), 'vK'), pl = varying(vec4(lit, pc.w, length(pa.xz), pa.w), 'vL');
+  pm.colorNode = (() => {
+    const n = normalize(pn), c = tint(floor(pk.z.add(0.5)), pk.w), face = abs(dot(n, LAMP)).mul(0.6).add(0.25), vein = smoothstep(0.1, 0, abs(pk.y)).mul(0.3).add(smoothstep(0.5, 0.2, abs(pk.y.abs().sub(0.28)).mul(4)).mul(0.08)).add(0.85), rim = pow(abs(dot(n, normalize(cameraPosition.sub(positionWorld)))).oneMinus().clamp(0, 1), 3);
+    // (A petal is thin: light comes through it, most of all near the heart of the flower.)
+    const petal = mix(c.mul(0.5), c.add(0.12), pk.x).mul(face).mul(vein).mul(0.85).add(c.mul(exp(pk.x.mul(-2.6))).mul(pl.x.mul(2.6).add(0.5))).add(c.add(0.1).mul(pl.x).mul(0.62)).add(c.add(0.2).mul(rim).mul(pl.x.mul(0.5).add(0.12)));
+    const leaf = vec3(0.05, 0.19, 0.09).add(S.paint(S.hue.add(0.3)).mul(0.03)).mul(face).mul(vein).mul(pk.x.mul(0.7).add(0.3)).mul(0.9);
+    return haze(mix(petal, leaf, step(0.5, pl.y)), pl.z).mul(S.light);
+  })();
+  const petals = new THREE.Mesh(copies(PETAL(), { aA: PA, aB: PB, aC: PC }), pm);
+  // Their stems, which the light climbs, and their hearts.
+  const sm = solid(), sA = attribute('aA', 'vec4'), sB = attribute('aB', 'vec4'), sy = positionGeometry.y, sv = varying(vec4(sy, sB.z, rings(sB.y, 1.6), length(sA.xz)), 'vS'), sl = varying(sB.y, 'vI'), sn = varying(normalGeometry, 'vN');
+  sm.positionNode = top(sA, sB.z, sy).add(vec3(positionGeometry.x, 0, positionGeometry.z).mul(sB.x).mul(sy.mul(-0.4).add(1)).mul(up));
+  sm.colorNode = haze(vec3(0.06, 0.19, 0.09).add(S.paint(S.hue.add(0.3)).mul(0.03)).mul(dot(sn, LAMP).mul(0.5).add(0.55)).mul(0.7).add(tint(floor(sl.add(0.5)), sv.y).mul(sv.z).mul(sv.x.pow(3)).mul(0.7)), sv.w).mul(S.light);
+  const stems = new THREE.Mesh(copies(new THREE.CylinderGeometry(1, 1, 1, 6, 7, true).translate(0, 0.5, 0), { aA: SA, aB: SB }), sm);
+  const hm = solid(), hl = varying(rings(sB.y), 'vH'), hc = varying(vec4(sB.y, sB.z, length(sA.xz), positionGeometry.y), 'vC');
+  hm.positionNode = top(sA, sB.z, float(1)).add(positionGeometry.mul(vec3(1, 0.7, 1)).mul(sB.x).mul(up)); hm.colorNode = haze(S.paint(S.hue.add(0.13)).add(vec3(0.3, 0.2, 0)).mul(hc.w.mul(0.3).add(0.35)).mul(hl.mul(2).add(0.3)), hc.z).mul(S.light);
+  const hearts = new THREE.Mesh(copies(new THREE.SphereGeometry(1, 10, 6), { aA: HA, aB: HB }), hm);
+  const padShape = new THREE.CircleGeometry(1, 20, 0.2, TAU - 0.45).rotateX(-Math.PI / 2), dm = solid(THREE.DoubleSide), da = attribute('aA', 'vec4'), db = attribute('aB', 'vec4'), dp = varying(positionGeometry.xz, 'vD'), dl = varying(vec3(rings(db.y), db.z, length(da.xz)), 'vE');
+  dm.positionNode = vec3(positionGeometry.x.mul(cos(db.x)).sub(positionGeometry.z.mul(sin(db.x))), sin(t.mul(0.8).add(db.z.mul(20))).mul(0.006), positionGeometry.x.mul(sin(db.x)).add(positionGeometry.z.mul(cos(db.x)))).mul(vec3(da.w.mul(up), 1, da.w.mul(up))).add(da.xyz);
+  dm.colorNode = haze(vec3(0.04, 0.12, 0.07).mul(smoothstep(0.08, 0, abs(fract(atan(dp.y, dp.x).mul(1.9)).sub(0.5))).mul(0.6).add(0.55)).add(S.paint(S.hue.add(0.62)).mul(smoothstep(0.84, 0.98, length(dp))).mul(dl.x.mul(1.1).add(0.1))), dl.z).mul(S.light);
+  const pads = new THREE.Mesh(copies(padShape, { aA: LA, aB: LB }), dm);
+
+  // ---- Trees: real limbs, each thinner than the last. A bass note goes up the trunk and out along every one into the leaves.
+  const TP: number[] = [], TN: number[] = [], TK: number[] = [], FA: number[] = [], FB: number[] = [], FC: number[] = [], V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const limb = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, from: number, line: number, id: number) => {
+    const d = b.clone().sub(a), l = d.length(), n = d.clone().normalize(), e = Math.abs(n.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0), x = e.cross(n).normalize(), z = n.clone().cross(x), at = (i: number, q: number) => { const k = (i / 6) * TAU, o = x.clone().multiplyScalar(Math.cos(k)).addScaledVector(z, Math.sin(k)), p = (q ? b : a).clone().addScaledVector(o, q ? rb : ra); TP.push(p.x, p.y, p.z); TN.push(o.x, o.y, o.z); TK.push(from + q * l, line, id, Math.hypot(p.x, p.z)); };
+    for (let i = 0; i < 6; i++) for (const [j, q] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) at(i + j, q); return from + l;
+  };
+  for (let i = 0; i < 24; i++) {
+    const a = i * 2.39996 + 0.5, q = 12 + 70 * Math.pow((i + 0.5) / 24, 1.1), x = Math.sin(a) * q, z = -Math.cos(a) * q; if (wet(x, z) < 0.8) continue;
+    const size = (8 + rnd() * 4) * (1 + q * 0.011), willow = i % 3 === 1, line = 7 + (i % 5), id = rnd(), root = V(x, land(x, z) - 0.2, z), leaf = 0.2 + size * 0.022 + q * 0.003, mid_ = V(x, root.y + size * 0.72, z);
+    const put = (p: THREE.Vector3, along_: number, k: number) => { FA.push(p.x, p.y, p.z, leaf * (0.7 + rnd() * 0.7) * k); FB.push(along_, line, rnd(), id); const o = p.clone().sub(mid_).divideScalar(size * 0.55); FC.push(o.x, o.y, o.z, willow ? 1 : 0); };
+    const go = (p: THREE.Vector3, dir: THREE.Vector3, l: number, rad: number, depth: number, from: number) => {
+      // (Each limb in two pieces, so that it bends.)
+      const m = p.clone().addScaledVector(dir, l * 0.5), dir2 = dir.clone().add(V(rnd() - 0.5, (rnd() - 0.3) * 0.5, rnd() - 0.5).multiplyScalar(0.45)).normalize(), b = m.clone().addScaledVector(dir2, l * 0.5); let s_ = limb(p, m, rad, rad * 0.84, from, line, id); s_ = limb(m, b, rad * 0.84, rad * 0.66, s_, line, id);
+      if (depth === 0) {
+        if (willow) { const n = 7 + Math.floor(rnd() * 8), step_ = leaf * 1.15; for (let k = 0; k < n && b.y - k * step_ > root.y + 0.7; k++) put(V(b.x + dir2.x * 0.12 * Math.sqrt(k), b.y - k * step_, b.z + dir2.z * 0.12 * Math.sqrt(k)), s_ + k * step_, 0.85); }
+        else for (let k = 0; k < 9; k++) put(b.clone().add(V(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(size * 0.16)), s_ + rnd(), 1.1);
+        return;
+      }
+      const n = depth > 2 ? 4 : 3, spin = rnd() * TAU; for (let k = 0; k < n; k++) { const e = spin + (k / n) * TAU, side = V(Math.cos(e), 0, Math.sin(e)), out_ = 0.62 + rnd() * 0.35; go(b, dir2.clone().multiplyScalar(0.85).addScaledVector(side, out_).add(V(0, willow ? 0.1 : 0.22, 0)).normalize(), l * (0.66 + rnd() * 0.12), rad * 0.62, depth - 1, s_); }
+    };
+    go(root, V((rnd() - 0.5) * 0.25, 1, (rnd() - 0.5) * 0.25).normalize(), size * 0.36, size * 0.042, 3, 0);
+  }
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.Float32BufferAttribute(TP, 3)); tg.setAttribute('normal', new THREE.Float32BufferAttribute(TN, 3)); tg.setAttribute('aK', new THREE.Float32BufferAttribute(TK, 4));
+  const wood = solid(), k = varying(attribute('aK', 'vec4'), 'vK'), wn = varying(normalGeometry, 'vN'), wl = floor(k.y.add(0.5)), bark = soft(vec2(k.x.mul(0.13), atan(wn.z, wn.x).mul(0.45))), sap = climbs(k.x, wl, 17, 0.3), leafy = (line: any, h: any) => S.paint(S.hue.add(line.sub(7).mul(0.07)).add(h.mul(0.09)).add(0.55));
+  wood.positionNode = vec3(positionGeometry.x, mix(float(Y), positionGeometry.y, up), positionGeometry.z); wood.colorNode = Fn(() => { Discard(on.lessThan(0.08)); return haze(vec3(0.17, 0.14, 0.13).mul(dot(wn, LAMP).mul(0.5).add(0.5)).mul(bark.g.mul(1.3).add(0.3)).mul(0.8).add(leafy(wl, k.z).mul(sap).mul(bark.r.mul(1.2).add(0.15)).mul(0.9)), k.w).mul(S.light); })();
+  const trees = new THREE.Mesh(tg, wood);
+  const card = new THREE.BufferGeometry(); card.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.5, 0, 0.3, 0, 0.1, 0, 0.55, 0, -0.3, 0, 0.1], 3)); card.setIndex([0, 1, 2, 0, 2, 3]);
+  const lm = solid(THREE.DoubleSide), fa = attribute('aA', 'vec4'), fb = attribute('aB', 'vec4'), fc = attribute('aC', 'vec4'), spin = fb.z.mul(40).add(sin(t.mul(1.3).add(fb.z.mul(60))).mul(0.35)), tip = mix(sin(fb.z.mul(77)).mul(1.5), sin(t.mul(0.9).add(fb.z.mul(9))).mul(0.15), fc.w), l1 = vec3(positionGeometry.x, positionGeometry.y.mul(cos(tip)).sub(positionGeometry.z.mul(sin(tip))), positionGeometry.y.mul(sin(tip)).add(positionGeometry.z.mul(cos(tip)))), hang = breeze(fa.x, fa.z, fb.w).mul(0.06).mul(fc.w.mul(3).add(1)), lg = varying(climbs(fb.x, fb.y, 17, 0.17), 'vG'), li = varying(vec4(fb.y, fb.z, length(fa.xz), fc.w), 'vI2'), ln = varying(fc.xyz, 'vO'), ly = varying(positionGeometry.y, 'vY');
+  lm.positionNode = vec3(l1.x.mul(cos(spin)).sub(l1.z.mul(sin(spin))), l1.y, l1.x.mul(sin(spin)).add(l1.z.mul(cos(spin)))).mul(fa.w).mul(smoothstep(0.4, 1, on)).add(vec3(fa.x.add(hang.x), mix(float(Y), fa.y, up), fa.z.add(hang.y)));
+  lm.colorNode = (() => { const line = floor(li.x.add(0.5)), c = leafy(line, li.y), shadeIn = length(ln).clamp(0.25, 1).mul(dot(ln, LAMP).mul(0.45).add(0.6)).clamp(0.12, 1.1), green = vec3(0.06, 0.2, 0.12); return haze(mix(green, c, mix(0.5, 0.25, li.w)).mul(shadeIn).mul(ly.mul(0.4).add(0.8)).mul(li.y.mul(0.5).add(0.6)).mul(0.95).add(c.add(0.08).mul(lg).mul(li.y.mul(0.9).add(0.35))), li.z).mul(S.light); })();
+  const leaves = new THREE.Mesh(copies(card, { aA: FA, aB: FB, aC: FC }), lm);
+
+  // ---- Mushrooms, in rings and clumps, which light from inside on the snare.
+  const MA: number[] = [], MB: number[] = [];
+  for (let c = 0; c < 20; c++) { const a = c * 2.39996 + 1.2, q = 3.4 + c * 1.9, n = 4 + Math.floor(rnd() * 5), fairy = c % 4 === 0; for (let i = 0; i < n * (fairy ? 2 : 1); i++) { const b = fairy ? (i / (n * 2)) * TAU : rnd() * TAU, v_ = fairy ? 1.3 + q * 0.03 : rnd() * (0.5 + q * 0.03), x = Math.sin(a) * q + Math.cos(b) * v_, z = -Math.cos(a) * q + Math.sin(b) * v_; if (wet(x, z) < 0.2 || Math.hypot(x, z) < 1.8) continue; MA.push(x, land(x, z), z, (0.1 + rnd() * 0.17) * (1 + q * 0.05)); MB.push(3 + (c % 2), rnd(), 0, 0); } }
+  const cap = mergeGeometries([new THREE.LatheGeometry([[0.001, 1.35], [0.3, 1.3], [0.58, 1.13], [0.74, 0.9], [0.76, 0.8], [0.5, 0.84], [0.1, 0.86]].map(([x, y]) => new THREE.Vector2(x, y)), 14), new THREE.CylinderGeometry(0.11, 0.17, 0.9, 8, 1, true).translate(0, 0.45, 0)]), mm = solid(THREE.DoubleSide), ma = attribute('aA', 'vec4'), mb = attribute('aB', 'vec4'), mp = varying(positionGeometry, 'vM'), mn = varying(normalGeometry, 'vN'), ml = varying(vec4(rings(mb.x, 2.2), mb.y, length(ma.xz), 0), 'vL');
+  mm.positionNode = positionGeometry.mul(vec3(1, ml.x.mul(0.1).add(1), 1)).mul(ma.w).mul(up).add(ma.xyz);
+  mm.colorNode = (() => { const isCap = smoothstep(0.86, 0.9, mp.y).add(step(0.3, length(mp.xz))).min(1), c = S.paint(S.hue.add(ml.y.mul(0.16)).add(0.8)), ang = atan(mp.z, mp.x), spot = smoothstep(0.17, 0.11, length(vec2(fract(ang.mul(1.11).add(floor(mp.y.mul(6)).mul(0.5))).sub(0.5), fract(mp.y.mul(6)).sub(0.5).mul(0.8)))).mul(step(0.9, mp.y)), s2 = dot(normalize(mn), LAMP).mul(0.5).add(0.5); return haze(mix(vec3(0.24, 0.22, 0.2).mul(s2).mul(0.6).add(c.mul(ml.x).mul(0.8)), c.mul(s2.mul(0.4).add(0.07)).add(c.mul(ml.x).mul(1.3)).add(spot.mul(c.add(0.5)).mul(ml.x.add(0.2)).mul(0.5)), isCap), ml.z).mul(S.light); })();
+  const shrooms = new THREE.Mesh(copies(cap, { aA: MA, aB: MB }), mm);
+
+  // ---- Butterflies, each about its own flowers: wings that beat in time and shine on the tune. And fireflies, for the hats.
+  const WA: number[] = [], WB: number[] = []; for (let i = 0; i < 44; i++) { const a = i * 2.39996, q = 3.5 + i * 0.55, x = Math.sin(a) * q, z = -Math.cos(a) * q, y = Y + 1 + rnd() * 2.6; for (const s_ of [-1, 1]) { WA.push(x, y, z, (0.1 + rnd() * 0.02) * (1 + q * 0.05)); WB.push(s_, 12 + (i % 12), chance(i + 7), chance(i + 31)); } }
+  const wing = new THREE.BufferGeometry(); { const o = [[0, 0], [0.25, 0.55], [0.85, 0.95], [1.05, 0.6], [0.8, 0.12], [0.55, 0], [0.75, -0.3], [0.55, -0.72], [0.22, -0.55]], P: number[] = []; for (let i = 1; i < o.length - 1; i++) P.push(0, 0, 0, o[i][0], 0, o[i][1], o[i + 1][0], 0, o[i + 1][1]); wing.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); }
+  const wm = solid(THREE.DoubleSide), wa = attribute('aA', 'vec4'), wb = attribute('aB', 'vec4'), r1 = wb.z.mul(6.28), loop = vec3(sin(t.mul(0.5).add(r1)).add(sin(t.mul(0.83).add(r1.mul(3))).mul(0.5)), sin(t.mul(0.9).add(r1.mul(2))).mul(0.35), cos(t.mul(0.43).add(r1.mul(5))).add(sin(t.mul(0.71).add(r1)).mul(0.5))), head = t.mul(wb.w.sub(0.5)).mul(0.9).add(r1), flap = sin(F.cog.mul(Math.PI * 2).add(t.mul(3)).add(r1)).mul(0.75).add(0.35), wx = positionGeometry.x.mul(wb.x), px = wx.mul(cos(flap)), py = positionGeometry.x.mul(sin(flap)), pz = positionGeometry.z, wp = varying(positionGeometry.xz, 'vW'), wi = varying(vec3(wb.y, wb.z, rings(wb.y)), 'vX');
+  wm.positionNode = vec3(px.mul(cos(head)).sub(pz.mul(sin(head))), py, px.mul(sin(head)).add(pz.mul(cos(head)))).mul(wa.w).mul(grown(on)).add(wa.xyz).add(loop); wm.colorNode = (() => { const c = S.paint(S.hue.add(wi.y.mul(0.3)).add(0.35)), d = length(wp), edge = smoothstep(0.75, 1.0, d), eye_ = smoothstep(0.16, 0.1, length(wp.sub(vec2(0.68, 0.55)))); return c.mul(edge.oneMinus().mul(0.5).add(0.06)).mul(wi.z.mul(1.8).add(0.55)).add(c.add(0.4).mul(eye_).mul(0.7)).mul(S.light); })();
+  const flies = new THREE.Mesh(copies(wing, { aA: WA, aB: WB }), wm);
+  const XA: number[] = []; for (let i = 0; i < 420; i++) { const a = rnd() * TAU, q = 2.5 + 55 * Math.pow(rnd(), 1.2); XA.push(Math.sin(a) * q, land(Math.sin(a) * q, -Math.cos(a) * q) + 0.25 + Math.pow(rnd(), 1.6) * (2 + q * 0.1), -Math.cos(a) * q, rnd()); }
+  const fm = glowing(), xa = attribute('aA', 'vec4'), xh = xa.w.mul(6.28), xp = xa.xyz.add(vec3(sin(t.mul(0.37).add(xh)), sin(t.mul(0.53).add(xh.mul(3))).mul(0.4), cos(t.mul(0.31).add(xh.mul(7)))).mul(0.8)), right = cameraWorldMatrix.mul(vec4(1, 0, 0, 0)).xyz, above = cameraWorldMatrix.mul(vec4(0, 1, 0, 0)).xyz, blink = rings(float(5).add(step(0.5, xa.w)), 3).mul(1.5).add(pow(sin(t.mul(0.8).add(xh.mul(11))).mul(0.5).add(0.5), 6).mul(0.8)).add(0.12), fd = length(xa.xz), xv = varying(positionGeometry.xy, 'vF'), xb = varying(blink, 'vB'), xc = varying(xa.w, 'vQ');
+  fm.positionNode = xp.add(right.mul(positionGeometry.x).add(above.mul(positionGeometry.y)).mul(fd.mul(0.0042).add(0.045)).mul(grown(on))); fm.colorNode = (() => { const d = length(xv).mul(2), g_ = exp(d.mul(d).mul(-26)).mul(3).add(exp(d.mul(-5)).mul(0.5)).mul(smoothstep(1, 0.6, d)); return mix(vec3(0.9, 0.95, 0.35), S.paint(S.hue.add(xc.mul(0.2))), 0.4).mul(g_).mul(xb).mul(S.light); })();
+  const sparks = new THREE.Mesh(copies(new THREE.PlaneGeometry(1, 1), { aA: XA }), fm);
+  return [ground, grass, trees, leaves, stems, petals, hearts, pads, shrooms, flies, sparks];
+};
+
 // ------------------------------------------------------------------ caustics
 const water: Form['make'] = (F, S, on) => {
   const HIGH = 15, m = glowing(), g = new THREE.RingGeometry(0.5, 120, 72, 26).rotateX(Math.PI / 2);
@@ -598,6 +744,7 @@ export const FORMS: Form[] = [
   { name: 'fractal kaleidoscope', element: 16, where: 'round', make: mirrors },
   { name: 'LED wall', element: 46, where: 'round', make: lights },
   { name: 'circuits', element: -1, where: 'round', make: circuits },
+  { name: 'meadow', element: -1, where: 'round', make: meadow },
   { name: 'bass mountains', element: 9, where: 'sky', wild: 0.45, make: mountains },
   { name: 'aurora', element: 14, where: 'sky', wild: 0.15, make: aurora },
   { name: 'nebula', element: 15, where: 'sky', wild: 0.2, make: clouds },

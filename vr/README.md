@@ -92,7 +92,7 @@ stars, and lava. The mirrors show the real place, from a small picture of it in 
 Some of those settings are the website's own backgrounds, built solid so that you stand inside them
 (`src/render/solid-forms.ts`, which pairs each with its flat form): the plasma as a room of swelling beads, the truchet tiles
 as a maze of pipes that turns on the beat, the honeycomb, stained glass at four distances, a kaleidoscope with you in the
-middle, and the LED wall as cubes of lights. One is new: a circuit board as big as a town, where every note runs away along its own tracks. Seven more go in the sky of the other settings when the show calls for them
+middle, and the LED wall as cubes of lights. Some are new: a circuit board as big as a town, where every note runs away along its own tracks; and a night meadow, whose flowers open on their own notes while the bass climbs the trees. Seven more go in the sky of the other settings when the show calls for them
 (`src/skies.ts`): bass mountains with peaks behind them that light up like level meters, lightning, the aurora, clouds, six galaxies, fire, and the surface of the water over your head. Nothing in
 them drifts one way: they boil where they are. `--bench --compare` times each by itself.
 
